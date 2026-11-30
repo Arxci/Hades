@@ -1,6 +1,7 @@
 ﻿#include "ModularUIHoldTimer.h"
 #include "ModularUIInput.h"
 #include "Widgets/ModularKeyCapture.h"
+#include "Widgets/ModularPromptTypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -38,6 +39,11 @@ BEGIN_DEFINE_SPEC(FModularUIInputSpec, "ModularUI.Input", EAutomationTestFlags::
 		default:
 			return TEXT("None");
 		}
+	}
+
+	static FString ConfirmStyleName(EModularConfirmStyle Style)
+	{
+		return Style == EModularConfirmStyle::Hold ? TEXT("Hold") : TEXT("Prompt");
 	}
 
 	static FString ResultName(EModularKeyCaptureResult Result)
@@ -316,6 +322,25 @@ void FModularUIInputSpec::Define()
 			TestEqual(TEXT("No key"), ResultName(ModularUI::ClassifyCapturedKey(FKey(), false, NoKeys, NoKeys, true)), FString(TEXT("Ignore")));
 			TestEqual(TEXT("A mouse button, not allowed"), ResultName(ModularUI::ClassifyCapturedKey(EKeys::LeftMouseButton, false, NoKeys, NoKeys, false)), FString(TEXT("Ignore")));
 			TestEqual(TEXT("A mouse button, allowed"), ResultName(ModularUI::ClassifyCapturedKey(EKeys::LeftMouseButton, false, NoKeys, NoKeys, true)), FString(TEXT("Bind")));
+		});
+	});
+
+	Describe("Confirm style", [this]()
+	{
+		It("is the entry's own, or the menu's for Menu Default", [this]()
+		{
+			TestEqual(TEXT("Menu Default, in a Prompt menu"), ConfirmStyleName(ModularUI::ResolveConfirmStyle(EModularEntryConfirmStyle::MenuDefault, EModularConfirmStyle::Prompt)), FString(TEXT("Prompt")));
+			TestEqual(TEXT("Menu Default, in a Hold menu"), ConfirmStyleName(ModularUI::ResolveConfirmStyle(EModularEntryConfirmStyle::MenuDefault, EModularConfirmStyle::Hold)), FString(TEXT("Hold")));
+			TestEqual(TEXT("Hold, in a Prompt menu"), ConfirmStyleName(ModularUI::ResolveConfirmStyle(EModularEntryConfirmStyle::Hold, EModularConfirmStyle::Prompt)), FString(TEXT("Hold")));
+			TestEqual(TEXT("Prompt, in a Hold menu"), ConfirmStyleName(ModularUI::ResolveConfirmStyle(EModularEntryConfirmStyle::Prompt, EModularConfirmStyle::Hold)), FString(TEXT("Prompt")));
+		});
+
+		It("holds only for a yes or no, never for a count to choose", [this]()
+		{
+			TestTrue(TEXT("A yes or no, held"), ModularUI::ConfirmsByHold(EModularPromptKind::Confirm, EModularEntryConfirmStyle::Hold, EModularConfirmStyle::Prompt));
+			TestTrue(TEXT("A yes or no, in a Hold menu"), ModularUI::ConfirmsByHold(EModularPromptKind::Confirm, EModularEntryConfirmStyle::MenuDefault, EModularConfirmStyle::Hold));
+			TestFalse(TEXT("A yes or no, prompted"), ModularUI::ConfirmsByHold(EModularPromptKind::Confirm, EModularEntryConfirmStyle::Prompt, EModularConfirmStyle::Hold));
+			TestFalse(TEXT("A count, held"), ModularUI::ConfirmsByHold(EModularPromptKind::Quantity, EModularEntryConfirmStyle::Hold, EModularConfirmStyle::Hold));
 		});
 	});
 }

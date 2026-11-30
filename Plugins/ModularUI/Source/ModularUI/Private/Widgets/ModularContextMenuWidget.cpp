@@ -17,6 +17,7 @@
 #include "Input/CommonUIInputTypes.h"
 #include "InputCoreTypes.h"
 #include "Layout/WidgetPath.h"
+#include "UObject/ObjectKey.h"
 
 #include "Layers/ModularUISubsystem.h"
 #include "ModularUI.h"
@@ -129,6 +130,9 @@ namespace
 UModularContextMenuWidget::UModularContextMenuWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	bIsBackHandler = true;
+
+	// The arrow keys and a gamepad stay on the menu, going round from its last entry to its first, as menus do.
+	NavigationEdge = EModularNavigationEdge::Wrap;
 
 	// Whatever is under the menu keeps its actions to itself while the menu is open, even in a stack inside a screen.
 	bIsModal = true;
@@ -301,9 +305,13 @@ UCommonButtonBase* UModularContextMenuWidget::AddEntry(const FModularMenuEntry& 
 	Button->SetIsEnabled(Entry.bEnabled);
 	Button->OnClicked().AddUObject(this, &ThisClass::HandleMadeEntryClicked, MadeEntries.Num());
 
+	// A yes or no can be asked by holding the entry instead, as Confirm Style says.
+	const bool bWantsHold = Entry.bEnabled && Entry.bAskFirst && ModularUI::ConfirmsByHold(Entry.Prompt.Kind, Entry.ConfirmStyle, ConfirmStyle);
+
 	FMadeEntry& Made = MadeEntries.AddDefaulted_GetRef();
 	Made.Button = Button;
 	Made.Entry = Entry;
+	Made.bConfirmsByHold = SetEntryConfirmsByHold(*Button, bWantsHold);
 	MadeEntryButtons.Add(Button);
 
 	// Added while open: placed again for its new size, and the first entry on screen is highlighted if none was.
@@ -349,7 +357,9 @@ void UModularContextMenuWidget::HandleMadeEntryClicked(int32 Index)
 	{
 		return;
 	}
-	if (!Entry.bAskFirst)
+
+	// An entry that confirms by being held was held to be clicked at all, so it's chosen without its question.
+	if (!Entry.bAskFirst || MadeEntries[Index].bConfirmsByHold)
 	{
 		ChooseEntry(Entry.Id, 0, Entry.bKeepsMenuOpen);
 		return;
@@ -654,8 +664,57 @@ FText UModularContextMenuWidget::GetDescriptionOf(const UWidget& Widget) const
 	{
 		return FText::GetEmpty();
 	}
-	const FText EntryDescription = Entry && IsEntry(Entry) ? GetEntryDescription(Entry) : FText::GetEmpty();
-	return !EntryDescription.IsEmpty() ? EntryDescription : Super::GetDescriptionOf(Widget);
+	const bool bEntry = Entry && IsEntry(Entry);
+	const FText EntryDescription = bEntry ? GetEntryDescription(Entry) : FText::GetEmpty();
+	const FText Description = !EntryDescription.IsEmpty() ? EntryDescription : Super::GetDescriptionOf(Widget);
+
+	// An entry that has to be held says so, as Hold Description Format puts it, so the player knows before pressing it.
+	if (bEntry && Entry->GetRequiresHold())
+	{
+		return FText::TrimPrecedingAndTrailing(FText::FormatNamed(HoldDescriptionFormat, TEXT("Description"), Description));
+	}
+	return Description;
+}
+
+bool UModularContextMenuWidget::SetEntryConfirmsByHold(UCommonButtonBase& Entry, bool bConfirmsByHold)
+{
+	// The Requires Hold the button had before the menu first changed it, such as one ticked in the designer, to go back to. Buttons that went,
+	// such as entries made for the last opening, are forgotten.
+	for (auto It = DesignedRequiresHold.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	const TWeakObjectPtr<UCommonButtonBase> Key(&Entry);
+	const bool* Found = DesignedRequiresHold.Find(Key);
+	const bool bDesigned = Found ? *Found : DesignedRequiresHold.Add(Key, Entry.GetRequiresHold());
+
+	if (!bConfirmsByHold)
+	{
+		Entry.SetRequiresHold(bDesigned);
+		return false;
+	}
+
+	// The hold time is the one for the input method in use, from the button's Hold Data, or else the project's Default Hold Data.
+	Entry.SetRequiresHold(true);
+	if (Entry.GetRequiredHoldTime() > 0.0f)
+	{
+		return true;
+	}
+
+	// Without a hold time, Common UI never completes a hold and refuses every click, so the button could never be pressed.
+	Entry.SetRequiresHold(bDesigned);
+	static TSet<FObjectKey> Warned;
+	bool bAlreadyWarned = false;
+	Warned.Add(FObjectKey(Entry.GetClass()), &bAlreadyWarned);
+	if (!bAlreadyWarned)
+	{
+		UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] %s: %s has no hold time, so its entry asks with the prompt instead of being held. Give it Hold Data, or set Default Hold Data in Project Settings > Game > Common Input Settings, with a Hold Time for each input method."),
+			*GetPathNameSafe(this), *GetNameSafe(Entry.GetClass()));
+	}
+	return false;
 }
 
 bool UModularContextMenuWidget::IsEntry(UCommonButtonBase* Button) const
@@ -862,8 +921,25 @@ FReply UModularContextMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeom
 
 	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
 	const bool bMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard;
-	if (bMouse && FindHoveredButton() && FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept)
+	UCommonButtonBase* Hovered = bMouse ? FindHoveredButton() : nullptr;
+	if (Hovered && FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept)
 	{
+		// An entry that has to be held is pressed as Accept goes down and let go as it comes up, which a click can't do. So Accept goes on to it
+		// once it has focus, as it does once the mouse moved onto it; otherwise this Accept gives it focus, and the next one holds it.
+		if (Hovered->GetRequiresHold())
+		{
+			if (Hovered->HasAnyUserFocus() || Hovered->HasFocusedDescendants())
+			{
+				return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+			}
+			if (!InKeyEvent.IsRepeat())
+			{
+				HighlightEntry(Hovered, /*bFocus*/ false);
+				Hovered->SetFocus();
+			}
+			return FReply::Handled();
+		}
+
 		if (!InKeyEvent.IsRepeat())
 		{
 			ClickAtCursor(GetOwningLocalPlayer());

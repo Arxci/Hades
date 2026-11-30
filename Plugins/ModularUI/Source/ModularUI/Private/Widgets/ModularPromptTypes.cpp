@@ -6,6 +6,29 @@
 
 #include "Widgets/ModularButton.h"
 
+namespace ModularUI
+{
+	EModularConfirmStyle ResolveConfirmStyle(EModularEntryConfirmStyle EntryStyle, EModularConfirmStyle MenuStyle)
+	{
+		switch (EntryStyle)
+		{
+		case EModularEntryConfirmStyle::Prompt:
+			return EModularConfirmStyle::Prompt;
+		case EModularEntryConfirmStyle::Hold:
+			return EModularConfirmStyle::Hold;
+		case EModularEntryConfirmStyle::MenuDefault:
+			break;
+		}
+		return MenuStyle;
+	}
+
+	bool ConfirmsByHold(EModularPromptKind Kind, EModularEntryConfirmStyle EntryStyle, EModularConfirmStyle MenuStyle)
+	{
+		// A hold can't choose a count.
+		return Kind == EModularPromptKind::Confirm && ResolveConfirmStyle(EntryStyle, MenuStyle) == EModularConfirmStyle::Hold;
+	}
+}
+
 void FModularPromptView::Show(const FModularPromptRequest& InRequest)
 {
 	// Whatever the request says, there's a range to choose from.

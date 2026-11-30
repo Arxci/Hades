@@ -526,15 +526,25 @@ void UInventoryGridWidget::HandleRegistryChanged(const FInventoryChangeSet& Chan
 // Mouse
 FReply UInventoryGridWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// Cells under items never see the mouse, so a held item follows the mouse from here. Gamepad focus aims for itself.
+	// Cells under items never see the mouse, so a held item follows the mouse from here. Gamepad focus aims for itself, and so does the
+	// keyboard, until the mouse moves.
 	UInventoryUISubsystem* Interaction = GetInteraction();
 	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
 	const bool bGamepad = Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
-	if (Interaction && Interaction->IsHolding() && Container.IsSet() && !bGamepad)
+	if (Interaction && Interaction->IsHolding() && Container.IsSet() && !bGamepad && !Interaction->ShouldMouseWait())
 	{
 		Interaction->SetTarget(Container, GetDropPlacement(InMouseEvent.GetScreenSpacePosition()));
 	}
 	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+// Navigation: reached when focus would leave the grid from one of its cells, so Horizontal Edge and Vertical Edge say whether it may.
+FNavigationReply UInventoryGridWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
+{
+	const FNavigationReply Reply = Super::NativeOnNavigation(MyGeometry, InNavigationEvent, InDefaultReply);
+	const EUINavigation Direction = InNavigationEvent.GetNavigationType();
+	const bool bHorizontal = Direction == EUINavigation::Left || Direction == EUINavigation::Right;
+	return ModularUI::MakeEdgeReply(bHorizontal ? HorizontalEdge : VerticalEdge, Direction, Reply);
 }
 
 bool UInventoryGridWidget::IsDropOperation(const UDragDropOperation* Operation) const

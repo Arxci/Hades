@@ -5,9 +5,12 @@
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "Components/TextBlock.h"
+#include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/CommonUIInputTypes.h"
+#include "Input/NavigationReply.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Layout/WidgetPath.h"
@@ -23,8 +26,10 @@
 #include "InputAction.h"
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
+#include "InventoryWidgetHelpers.h"
 #include "Layers/ModularUISubsystem.h"
 #include "ModularInventory.h"
+#include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUIInput.h"
 #include "Widgets/InventoryCellWidget.h"
@@ -127,6 +132,44 @@ namespace
 		}
 		const EVisibility Visibility = SlateWidget->GetVisibility();
 		return Visibility.IsHitTestVisible() || Visibility.AreChildrenHitTestVisible();
+	}
+
+	/** Every grid cell, list entry and slot among Parent's widgets and inside the user widgets among them. */
+	void ForEachCellWidgetIn(const UUserWidget& Parent, TFunctionRef<void(UInventoryCellWidget&)> Callback)
+	{
+		if (!Parent.WidgetTree)
+		{
+			return;
+		}
+
+		Parent.WidgetTree->ForEachWidget([&Callback](UWidget* Widget)
+		{
+			if (UInventoryCellWidget* Cell = Cast<UInventoryCellWidget>(Widget))
+			{
+				Callback(*Cell);
+			}
+			else if (const UUserWidget* Group = Cast<UUserWidget>(Widget))
+			{
+				ForEachCellWidgetIn(*Group, Callback);
+			}
+		});
+	}
+
+	/**
+	 * Whether the cell is under the point, drawn now, and can be aimed at, as for IsPressableAt. An item drawn over the cell doesn't count:
+	 * cells under items never see the mouse, so this is how they're found under it.
+	 */
+	bool IsCellAt(const UInventoryCellWidget& Cell, const FVector2D& ScreenPosition)
+	{
+		const TSharedPtr<SWidget> SlateWidget = Cell.GetCachedWidget();
+		if (!SlateWidget || !Cell.GetIsEnabled() || !Cell.GetCachedGeometry().IsUnderLocation(ScreenPosition))
+		{
+			return false;
+		}
+
+		FWidgetPath Path;
+		return FSlateApplication::Get().FindPathToWidget(SlateWidget.ToSharedRef(), Path) && Path.Widgets.Num() > 0
+			&& Path.Widgets.Last().Geometry.IsUnderLocation(ScreenPosition);
 	}
 
 	/** Whether Root is, or holds at any depth, a widget that shows a container's items: a grid, a list or a slot. */
@@ -322,11 +365,21 @@ UInventoryItemMenuWidget* UInventoryScreenWidget::OpenItemMenuWith(FInventoryIte
 	}
 
 	// The last menu, if it's still closing, such as the one whose action opens this one, goes at once. Covered by the new one in its stack,
-	// it would only be put aside, and come back as the new one closes.
+	// it would only be put aside, and come back as the new one closes. Its closing isn't the end of the menus, so nothing is hovered again for it.
 	UInventoryItemMenuWidget* Previous = OpenedMenu.Get();
+	const bool bReplacesForSameItem = Previous && Previous->IsClosing() && Previous->GetItem() == Item;
 	if (Previous && Previous->IsClosing())
 	{
+		Previous->OnDeactivated().RemoveAll(this);
 		Previous->CloseMenuNow();
+	}
+
+	// Whether the keyboard aims as the menu opens, so its item stays hovered as it closes. A menu replacing one for the same item, such as one
+	// opened by the other's action, carries that on.
+	if (!bReplacesForSameItem)
+	{
+		const UInventoryUISubsystem* Interaction = GetInteraction();
+		bItemMenuOpenedByFocus = Interaction && Interaction->IsFocusAiming();
 	}
 
 	UInventoryItemMenuWidget* Opened = PushItemMenu(MenuClass, [this, Item, &InitMenu](UInventoryItemMenuWidget& Menu)
@@ -335,8 +388,47 @@ UInventoryItemMenuWidget* UInventoryScreenWidget::OpenItemMenuWith(FInventoryIte
 		Menu.SetScreen(this);
 		Menu.SetItem(Item, FindItemWidget(Item));
 	});
+	if (Opened)
+	{
+		Opened->OnDeactivated().RemoveAll(this);
+		Opened->OnDeactivated().AddUObject(this, &ThisClass::HandleItemMenuDeactivated, TWeakObjectPtr<UInventoryItemMenuWidget>(Opened));
+	}
 	OpenedMenu = Opened;
 	return Opened;
+}
+
+void UInventoryScreenWidget::HandleItemMenuDeactivated(TWeakObjectPtr<UInventoryItemMenuWidget> Menu)
+{
+	UInventoryItemMenuWidget* Closed = Menu.Get();
+	if (Closed)
+	{
+		Closed->OnDeactivated().RemoveAll(this);
+	}
+	if (!Closed || Closed != OpenedMenu.Get() || !IsActivated())
+	{
+		return;
+	}
+
+	// With Keep Last Hovered Item off, nothing stays hovered once the mouse has left it. The menu covered the items, so the mouse leaving the
+	// item meanwhile never ended its hover: only an item under the cursor stays hovered now. A menu opened while the keyboard aimed leaves its
+	// item hovered, as focus comes back to its cell, and on a gamepad focus decides.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
+	const bool bMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard;
+	if (!Interaction || !bMouse || bItemMenuOpenedByFocus || Interaction->GetStyle().bKeepLastHoveredItem || Interaction->IsHolding() || !IsInventoryShown())
+	{
+		return;
+	}
+	const TOptional<FVector2D> CursorPos = GetCursorPosition();
+	const UInventoryItemWidget* Under = CursorPos.IsSet() ? FindItemWidgetAt(CursorPos.GetValue()) : nullptr;
+	Interaction->SetHoveredItem(Under ? Under->GetItem() : FInventoryItemHandle());
+}
+
+TOptional<FVector2D> UInventoryScreenWidget::GetCursorPosition() const
+{
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	return SlateUser ? TOptional<FVector2D>(FVector2D(SlateUser->GetCursorPosition())) : TOptional<FVector2D>();
 }
 
 UInventoryItemMenuWidget* UInventoryScreenWidget::PushItemMenu(TSubclassOf<UInventoryItemMenuWidget> MenuClass, TFunctionRef<void(UInventoryItemMenuWidget&)> InitMenu)
@@ -407,15 +499,32 @@ void UInventoryScreenWidget::ReturnToItems()
 			return;
 		}
 
-		// Focus goes back with any input, so keys reach the items again: with a gamepad it aims at the cell, which hovers its item. The mouse
-		// aims where it points, so the item it left is hovered again instead.
-		const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-		const bool bGamepad = Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
-		if (UWidget* Target = GetDesiredFocusTarget())
+		// Focus goes back with any input, so keys reach the items again. While the keyboard steps the selection, focus shows there, as on a
+		// gamepad. While the mouse points, the cursor stays where it is, whatever changed the page, a click on a tab or a tab key.
+		ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+		const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(LocalPlayer);
+		UInventoryUISubsystem* Interaction = GetInteraction();
+		const bool bGamepad = InventoryWidgets::IsGamepadInUse(LocalPlayer);
+		const bool bByKeys = !bGamepad && Cursor && Interaction && Cursor->IsKeyboardNavigating();
+		if (bByKeys)
+		{
+			// First, so the cell aims as focus comes to it.
+			Interaction->BeginFocusAim();
+		}
+		UWidget* Target = GetDesiredFocusTarget();
+		if (Target)
 		{
 			Target->SetFocus();
 		}
-		if (!bGamepad)
+		if (bByKeys)
+		{
+			// Focus may have been on it already, so it got no focus to aim with.
+			if (UInventoryCellWidget* Cell = Cast<UInventoryCellWidget>(Target))
+			{
+				Cell->ShowFocusAim();
+			}
+		}
+		else if (!bGamepad)
 		{
 			RestoreHover();
 		}
@@ -431,18 +540,13 @@ void UInventoryScreenWidget::RestoreHover()
 		return;
 	}
 
-	// The item hovered as the items were left, while it's still on the screen, as the mouse would have left it with Keep Last Hovered Item.
-	const bool bKeepsHover = Interaction->GetStyle().bKeepLastHoveredItem || bAimOnOpen;
+	// The item selected as the items were left, while it's still on the screen, as the mouse left it with Keep Last Hovered Item. Without it,
+	// nothing is lit for the mouse until it points at something, as anywhere else.
 	const bool bOnScreen = Inventory->IsValidItem(LastHoveredItem) && FindItemWidget(LastHoveredItem) != nullptr;
-	if (bKeepsHover && bOnScreen)
+	if (Interaction->GetStyle().bKeepLastHoveredItem && bOnScreen)
 	{
 		TGuardValue<bool> Aiming(bAimingAtStart, true);
-		Interaction->SetTarget(Inventory->GetItemContainer(LastHoveredItem), Inventory->GetItemPlacement(LastHoveredItem));
 		Interaction->SetHoveredItem(LastHoveredItem);
-	}
-	else if (bAimOnOpen)
-	{
-		AimAtStart();
 	}
 }
 
@@ -539,6 +643,19 @@ UInventoryItemWidget* UInventoryScreenWidget::FindItemWidgetAt(const FVector2D& 
 	return Found;
 }
 
+UInventoryCellWidget* UInventoryScreenWidget::FindCellWidgetAt(const FVector2D& ScreenPosition) const
+{
+	UInventoryCellWidget* Found = nullptr;
+	ForEachCellWidgetIn(*this, [&Found, &ScreenPosition](UInventoryCellWidget& Cell)
+	{
+		if (!Found && IsCellAt(Cell, ScreenPosition))
+		{
+			Found = &Cell;
+		}
+	});
+	return Found;
+}
+
 // Mouse: clicks and the wheel that nothing on the screen used come here.
 FReply UInventoryScreenWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
@@ -601,6 +718,7 @@ void UInventoryScreenWidget::NativeOnActivated()
 		Interaction->OnHoveredItemChanged.AddUniqueDynamic(this, &ThisClass::HandleHoveredItemChanged);
 		Interaction->OnSelectedItemChanged.AddUniqueDynamic(this, &ThisClass::HandleSelectedItemChanged);
 		Interaction->OnHoldEvent.AddUniqueDynamic(this, &ThisClass::HandleHoldEvent);
+		Interaction->OnFocusAimChanged.AddUObject(this, &ThisClass::HandleFocusAimChanged);
 	}
 	if (UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer()))
 	{
@@ -624,9 +742,18 @@ void UInventoryScreenWidget::NativeOnActivated()
 			PageSwitcher->SetPageTransitionsEnabled(bPageTransitions);
 		}
 	}
-	if (bAimOnOpen && IsInventoryShown())
+	// What shows as it opens follows how the player moves the selection. Stepping with the keyboard, focus shows where it starts, with the
+	// cursor hidden on it; with a gamepad, Common UI's focus does the same. Pointing with the mouse, the cursor stays where it is, and only an
+	// item kept by Keep Last Hovered Item is selected again.
+	const UModularUICursorSubsystem* CursorSub = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	const bool bGamepad = InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer());
+	if (IsInventoryShown() && CursorSub && CursorSub->IsKeyboardNavigating() && !bGamepad)
 	{
 		AimAtStart();
+	}
+	else if (IsInventoryShown() && !bGamepad)
+	{
+		RestoreHover();
 	}
 	RefreshActions();
 	RefreshDescription();
@@ -643,6 +770,7 @@ void UInventoryScreenWidget::NativeOnDeactivated()
 		Interaction->OnHoveredItemChanged.RemoveDynamic(this, &ThisClass::HandleHoveredItemChanged);
 		Interaction->OnSelectedItemChanged.RemoveDynamic(this, &ThisClass::HandleSelectedItemChanged);
 		Interaction->OnHoldEvent.RemoveDynamic(this, &ThisClass::HandleHoldEvent);
+		Interaction->OnFocusAimChanged.RemoveAll(this);
 
 		// Closed on another page, the items were left already, with the item hovered then.
 		if (IsInventoryShown())
@@ -659,10 +787,15 @@ void UInventoryScreenWidget::NativeOnDeactivated()
 	}
 
 	// Common UI reuses closed screens, so a chest's container and the last cell aimed at mustn't carry over to the next opening. Neither does
-	// what Description Text said, which the base forgets.
+	// what Description Text said, which the base forgets. The item menu closes with the screen, which hovers nothing again.
 	TransferContainer = FInventoryContainerHandle();
 	LastAimedContainer = FInventoryContainerHandle();
+	if (UInventoryItemMenuWidget* Menu = OpenedMenu.Get())
+	{
+		Menu->OnDeactivated().RemoveAll(this);
+	}
 	OpenedMenu.Reset();
+	bItemMenuOpenedByFocus = false;
 
 	Super::NativeOnDeactivated();
 }
@@ -702,15 +835,29 @@ UWidget* UInventoryScreenWidget::NativeGetDesiredFocusTarget() const
 		return nullptr;
 	}
 
-	// Back where the player was, such as on the item whose menu just closed, rather than on the first cell.
+	// On the item hovered, such as the one whose menu just closed, or the one the mouse left with Keep Last Hovered Item, so the keyboard and a
+	// gamepad go on from where the mouse was: on the cell of it aimed at last, when that's one of its cells, or else on its first.
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	const UInventoryUISubsystem* Interaction = GetInteraction();
 	UInventoryCellWidget* LastAimed = LastAimedContainer.IsSet() ? FindCellWidgetIn(*this, LastAimedContainer, LastAimedPlacement) : nullptr;
+	const FInventoryItemHandle Hovered = Interaction && !Interaction->IsHolding() ? Interaction->GetHoveredItem() : FInventoryItemHandle();
+	if (Inventory && Inventory->IsValidItem(Hovered))
+	{
+		UInventoryCellWidget* ItemCell = LastAimed && LastAimed->GetItem() == Hovered ? LastAimed
+			: FindCellWidgetIn(*this, Inventory->GetItemContainer(Hovered), Inventory->GetItemPlacement(Hovered));
+		if (ItemCell && ItemCell->IsVisible() && ItemCell->GetIsEnabled())
+		{
+			return ItemCell;
+		}
+	}
+
+	// Back where the player was, such as on the empty cell aimed at last, rather than on the first cell.
 	if (LastAimed && LastAimed->IsVisible() && LastAimed->GetIsEnabled())
 	{
 		return LastAimed;
 	}
 
 	// Then on the item hovered as the screen last closed, wherever it is now.
-	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
 	if (bStartOnLastItem && Inventory && LastHoveredItem.IsSet())
 	{
 		const FInventoryContainerHandle Container = Inventory->GetItemContainer(LastHoveredItem);
@@ -729,6 +876,13 @@ void UInventoryScreenWidget::AimAtStart()
 	const UInventoryCellWidget* Start = Interaction && IsInventoryShown() && !Interaction->IsHolding() ? Cast<UInventoryCellWidget>(GetDesiredFocusTarget()) : nullptr;
 	if (Start)
 	{
+		// Focus aims here: the keyboard's, while it moves the selection, or with the mouse, until the mouse moves, so the start shows the focus
+		// look and a cursor resting anywhere doesn't take the aim back meanwhile. Then the mouse aims where it points.
+		if (!InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer()))
+		{
+			const UModularUICursorSubsystem* CursorSub = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+			Interaction->BeginFocusAim(/*bByKeys*/ CursorSub && CursorSub->IsKeyboardNavigating());
+		}
 		TGuardValue<bool> Aiming(bAimingAtStart, true);
 		Interaction->SetTarget(Start->GetContainer(), Start->GetPlacement());
 		Interaction->SetHoveredItem(Start->GetItem());
@@ -759,12 +913,14 @@ void UInventoryScreenWidget::HandleItemMenuRequested(FInventoryItemHandle Item)
 void UInventoryScreenWidget::RefreshActions()
 {
 	// By Mode, what's bound changes only as the player starts or stops holding or choosing an item, so action bars, which rebuild each time
-	// it changes, stay still as the cursor moves. By Target, it follows what's aimed at.
+	// it changes, stay still as the cursor moves. By Item, each item action follows the item aimed at or held. By Target, every action
+	// follows what's aimed at, even whether the held item would fit there turned.
 	const UInventoryUISubsystem* Interaction = GetInteraction();
 	const bool bUsable = Interaction && IsInventoryShown() && !IsClosing();
 	const bool bHolding = bUsable && Interaction->IsHolding();
 	const bool bBrowsing = bUsable && !bHolding && !Interaction->IsChoosingItem();
 	const bool bByTarget = ActionAvailability == EInventoryActionAvailability::ByTarget;
+	const bool bFollowsAim = bByTarget || ActionAvailability == EInventoryActionAvailability::ByItem;
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
 	const FInventoryItemHandle Hovered = Interaction ? Interaction->GetHoveredItem() : FInventoryItemHandle();
 
@@ -772,20 +928,24 @@ void UInventoryScreenWidget::RefreshActions()
 	// the mouse is, so Confirm's key acts on the hovered item itself. Which of the two is bound changes only with the input method.
 	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
 	const bool bMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard;
-	SetConfirmShown(!bMouse && !IsClosing());
-	SetConfirmBound(bUsable && bMouse && (!bByTarget || Interaction->CanActivateAimed()));
+	const bool bCanActivate = !bFollowsAim || (bUsable && Interaction->CanActivateAimed());
+	SetConfirmShown(!bMouse && !IsClosing() && bCanActivate);
+	SetConfirmBound(bUsable && bMouse && bCanActivate);
 
-	const bool bCanMove = bByTarget ? bUsable && Interaction->CanPickUpOrPlace() : bBrowsing || bHolding;
+	const bool bCanMove = bFollowsAim ? bUsable && Interaction->CanPickUpOrPlace() : bBrowsing || bHolding;
 	SetActionBound(MoveHandle, MoveInputAction, bCanMove, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleMoveAction));
 
-	const bool bCanOpenItemMenu = bBrowsing && (!bByTarget || (Inventory && Inventory->IsValidItem(Hovered)));
+	const bool bCanOpenItemMenu = bBrowsing && (!bFollowsAim || (Inventory && Inventory->IsValidItem(Hovered)));
 	SetActionBound(ItemMenuHandle, ItemMenuInputAction, bCanOpenItemMenu, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleItemMenuAction));
 
 	const bool bCanRotate = bHolding && (bByTarget ? Interaction->CanRotateHeld() : Interaction->CanEverRotateHeld());
 	SetActionBound(RotateHandle, RotateInputAction, bCanRotate, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleRotateAction));
-	SetActionBound(SplitHandle, SplitInputAction, bHolding && Interaction->CanSplitHeld(), FSimpleDelegate::CreateUObject(this, &ThisClass::HandleSplitAction));
 
-	const bool bCanTransfer = bBrowsing && (bByTarget ? Interaction->CanTransferItem(Hovered) : TransferContainer.IsSet());
+	// Browsing, as Split While Browsing says for the input method in use, so on a gamepad it shows in action bars for players to find.
+	const bool bCanSplitBrowsing = bBrowsing && CanSplitWhileBrowsing() && (!bFollowsAim || Interaction->CanSplitHovered());
+	SetActionBound(SplitHandle, SplitInputAction, (bHolding && Interaction->CanSplitHeld()) || bCanSplitBrowsing, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleSplitAction));
+
+	const bool bCanTransfer = bBrowsing && (bFollowsAim ? Interaction->CanTransferItem(Hovered) : TransferContainer.IsSet());
 	SetActionBound(TransferHandle, TransferInputAction, bCanTransfer, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleTransferAction));
 	SetActionBound(TakeAllHandle, TakeAllInputAction, bUsable && Interaction->CanTakeAll(), FSimpleDelegate::CreateUObject(this, &ThisClass::HandleTakeAllAction));
 	SetActionBound(SortHandle, SortInputAction, bUsable && !Interaction->IsChoosingItem() && GetSortContainer().IsSet(),
@@ -970,6 +1130,111 @@ void UInventoryScreenWidget::HandleInputMethodChanged(ECommonInputType InputType
 	RefreshActions();
 }
 
+// Handing over between the mouse and the keys or a gamepad, as console games on PC do: one selection, which either moves. The first direction
+// after the mouse shows it where it is, the mouse takes it back by moving, and while the keyboard steps it, Modular UI keeps the cursor on it,
+// hidden.
+bool UInventoryScreenWidget::ShowSelectionForFirstPress(UInventoryCellWidget* From, FNavigationReply& OutReply)
+{
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	UModularUICursorSubsystem* CursorSub = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	if (!Interaction || !CursorSub || !IsActivated() || IsClosing() || !IsInventoryShown())
+	{
+		return false;
+	}
+
+	// On the item hovered, else the cell aimed at last, else where focus starts. Asked last, as only a press shown here counts as shown.
+	UWidget* Target = GetDesiredFocusTarget();
+	if (!Target || Target == this || !ModularUI::IsWidgetDrawn(*Target) || !CursorSub->ConsumeFirstPress())
+	{
+		return false;
+	}
+	if (Target == From)
+	{
+		// The player already sees the selection here, such as under the mouse, so the press moves on from it.
+		if (IsSelectionShownOn(*From))
+		{
+			return false;
+		}
+		From->ShowFocusAim();
+		OutReply = FNavigationReply::Stop();
+		return true;
+	}
+
+	// Somewhere else, such as on the item the mouse left: focus goes there as navigation, which aims there.
+	OutReply = FNavigationReply::Explicit(Target->TakeWidget());
+	return true;
+}
+
+bool UInventoryScreenWidget::IsSelectionShownOn(const UInventoryCellWidget& Cell) const
+{
+	// Aimed at, such as under the mouse, or showing the item hovered.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	if (!Interaction)
+	{
+		return false;
+	}
+	const bool bAimedAt = Interaction->GetTargetContainer().IsSet() && Interaction->GetTargetContainer() == Cell.GetContainer()
+		&& Interaction->GetTargetPlacement() == Cell.GetPlacement();
+	const FInventoryItemHandle Hovered = Interaction->GetHoveredItem();
+	const bool bShowsHovered = Inventory && Inventory->IsValidItem(Hovered) && Cell.GetItem() == Hovered;
+	return bAimedAt || bShowsHovered;
+}
+
+FNavigationReply UInventoryScreenWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
+{
+	// Focus on the screen itself, rather than anything on it, reaches nothing in any direction, so a press goes to where focus should be.
+	if (ModularUI::GetFocusPlace(*this, GetOwningLocalPlayer()) == ModularUI::EFocusPlace::WidgetItself)
+	{
+		FNavigationReply ShowReply = InDefaultReply;
+		if (ShowSelectionForFirstPress(nullptr, ShowReply))
+		{
+			return ShowReply;
+		}
+		UWidget* Target = IsInventoryShown() ? GetDesiredFocusTarget() : nullptr;
+		if (Target && Target != this && ModularUI::IsWidgetDrawn(*Target))
+		{
+			return FNavigationReply::Explicit(Target->TakeWidget());
+		}
+	}
+	return Super::NativeOnNavigation(MyGeometry, InNavigationEvent, InDefaultReply);
+}
+
+void UInventoryScreenWidget::AimFromCursor()
+{
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	const TOptional<FVector2D> CursorPos = GetCursorPosition();
+	if (!Interaction || !CursorPos.IsSet() || !IsActivated() || IsClosing() || !IsInventoryShown() || InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer()))
+	{
+		return;
+	}
+
+	// The cell under the cursor, even one under an item, which never sees the mouse, or one the cursor reached while it waited, which it
+	// won't enter again.
+	const FInventoryInteractionStyle ActiveStyle = Interaction->GetStyle();
+	const UInventoryCellWidget* Cell = FindCellWidgetAt(CursorPos.GetValue());
+	if (Cell)
+	{
+		Interaction->SetTarget(Cell->GetContainer(), Cell->GetPlacement());
+	}
+	else if (!(ActiveStyle.bSnapHeldItem && Interaction->IsHolding()))
+	{
+		// As a cell does when the mouse leaves it. A snapped held item stays on the cells last aimed at.
+		Interaction->ClearTarget();
+	}
+
+	// Items aren't drawn hovered while one is held. Over nothing, the hover stays with Keep Last Hovered Item.
+	if (!Interaction->IsHolding())
+	{
+		const UInventoryItemWidget* ItemUnder = FindItemWidgetAt(CursorPos.GetValue());
+		const FInventoryItemHandle Under = ItemUnder ? ItemUnder->GetItem() : Cell ? Cell->GetItem() : FInventoryItemHandle();
+		if (Under.IsSet() || !ActiveStyle.bKeepLastHoveredItem)
+		{
+			Interaction->SetHoveredItem(Under);
+		}
+	}
+}
+
 void UInventoryScreenWidget::SetConfirmShown(bool bShown)
 {
 	if (bShown && !ConfirmShownHandle.IsValid() && HasConfirmAction())
@@ -1038,9 +1303,64 @@ void UInventoryScreenWidget::HandleRotateAction()
 
 void UInventoryScreenWidget::HandleSplitAction()
 {
-	if (UInventoryUISubsystem* Interaction = GetInteraction())
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (!Interaction)
+	{
+		return;
+	}
+	if (Interaction->IsHolding())
 	{
 		Interaction->SplitHeld();
+		return;
+	}
+
+	// Bound By Mode whatever is hovered, so it does nothing where it can't.
+	if (!CanSplitWhileBrowsing() || !Interaction->CanSplitHovered())
+	{
+		return;
+	}
+
+	// The mouse's stack is held by the cell under the cursor, as a drag would hold it. Focus's is held by the focused cell, which is aimed at.
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
+	const bool bByMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard && !Interaction->IsFocusAiming();
+	const TOptional<FVector2D> CursorPos = bByMouse ? GetCursorPosition() : TOptional<FVector2D>();
+	const UInventoryItemWidget* Under = CursorPos.IsSet() ? FindItemWidgetAt(CursorPos.GetValue()) : nullptr;
+	if (Inventory && Under && Under->GetItem() == Interaction->GetHoveredItem())
+	{
+		Interaction->SetTarget(Inventory->GetItemContainer(Under->GetItem()), Under->GetPlacementAt(CursorPos.GetValue()));
+	}
+	Interaction->SplitHovered();
+}
+
+bool UInventoryScreenWidget::CanSplitWhileBrowsing() const
+{
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
+	const bool bGamepad = Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
+	switch (SplitWhileBrowsing)
+	{
+	case EInventorySplitWhileBrowsing::FocusedStack:
+		// The stack focus is on: a gamepad's, or the keyboard's once it has aimed and until the mouse moves.
+		return Interaction && (bGamepad || Interaction->IsFocusAiming());
+	case EInventorySplitWhileBrowsing::FocusedOrHoveredStack:
+		return Interaction != nullptr;
+	case EInventorySplitWhileBrowsing::Off:
+		break;
+	}
+	return false;
+}
+
+void UInventoryScreenWidget::HandleFocusAimChanged()
+{
+	// Whether Split works while browsing can follow the keyboard aiming.
+	RefreshActions();
+
+	// The mouse took the aim back: it aims where it points. While the keyboard aims, Modular UI keeps the cursor on the focused cell.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && !Interaction->IsFocusAiming())
+	{
+		AimFromCursor();
 	}
 }
 

@@ -71,7 +71,6 @@ protected:
 	TObjectPtr<UTextBlock> NameText;
 
 private:
-	UFUNCTION()
 	void HandleTargetChanged();
 
 	UFUNCTION()

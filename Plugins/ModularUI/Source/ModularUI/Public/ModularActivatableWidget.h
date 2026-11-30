@@ -7,16 +7,21 @@
 #include "Input/CommonUIInputTypes.h"
 #include "Input/UIActionBindingHandle.h"
 
+#include "ModularUIFocus.h"
 #include "ModularUIReveal.h"
 #include "ModularUITransition.h"
 
 #include "ModularActivatableWidget.generated.h"
 
 class FModularUIClosingGuard;
+class FWeakWidgetPath;
+class FWidgetPath;
+class SWidget;
 class UInputAction;
 class USoundBase;
 class UTextBlock;
 class UWidgetAnimation;
+struct FFocusEvent;
 struct FUIInputConfig;
 
 
@@ -88,6 +93,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Focus")
 	void FocusWhenDrawn(UWidget* Target);
 
+	/** Whether it keeps keyboard and gamepad focus on itself while it's open, as Keep Focus says. */
+	UFUNCTION(BlueprintPure, Category = "Modular UI|Focus")
+	bool KeepsFocus() const { return bKeepFocus; }
+
 	// Description
 	/**
 	 * Says Description in Description Text instead of what's highlighted, such as what to do in a mode the widget is in, "Select an item
@@ -156,6 +165,7 @@ protected:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FNavigationReply NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply) override;
 	//~ End UUserWidget Interface
 
 	//~ Begin UCommonActivatableWidget Interface
@@ -221,33 +231,51 @@ protected:
 
 	// Input
 	/** Whether input reaches the game, the UI or both while this is active. Default leaves it to whatever else is active. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	EModularUIInputMode InputConfig = EModularUIInputMode::Default;
 
 	/** How the mouse behaves while the game gets input. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (EditCondition = "InputConfig == EModularUIInputMode::Game || InputConfig == EModularUIInputMode::GameAndMenu"))
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input", meta = (EditCondition = "InputConfig == EModularUIInputMode::Game || InputConfig == EModularUIInputMode::GameAndMenu"))
 	EMouseCaptureMode GameMouseCaptureMode = EMouseCaptureMode::CapturePermanently;
 
 	/**
 	 * What Accept does here, such as Select, shown in action bars beside Accept's key. Accept is Common UI's, set once in the project's Common
 	 * UI Input Data, so there's no key to set here. Empty shows nothing.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	FText ConfirmDisplayName;
 
 	/**
 	 * Input actions that close this as Back does, such as the key that opened it, so the same key toggles it: I for an inventory, or M for a
 	 * map. Shown in action bars only with Show Close Input Actions.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	TArray<TObjectPtr<const UInputAction>> CloseInputActions;
 
 	/**
 	 * Close Input Actions show in action bars too, each by its Description beside its key, such as Resume beside the gamepad's Start on a
 	 * pause menu. Off, they work without showing, as for a key that opened the screen.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	bool bShowCloseInputActions = false;
+
+	/**
+	 * While it's on top and only the UI takes input, keyboard and gamepad focus stays on it, so the arrow keys, Tab and the gamepad always
+	 * reach something: when focus is lost to nothing, to the game viewport, or to this widget itself rather than anything on it, such as
+	 * after a click on its empty space, or as it opens before its Desired Focus Target is drawn, focus goes back to its Desired Focus Target
+	 * once that's drawn. Focus that something else takes, such as a dialog over it, or another window, such as the editor's, is left there.
+	 * It doesn't move the mouse's hover. Off, focus stays wherever Slate and Common UI leave it.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
+	bool bKeepFocus = true;
+
+	/**
+	 * What the arrow keys and a gamepad's directions do at its edges, so focus stays on it while it's open: Stop, the default, keeps focus
+	 * on it, Wrap goes round to the far side, such as from a menu's last entry to its first, and Leave lets focus go to whatever is beside it,
+	 * such as a screen under a menu. Navigation set in the designer on the widgets inside it, and on its root, stands.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
+	EModularNavigationEdge NavigationEdge = EModularNavigationEdge::Stop;
 
 	/** Whether Confirm has anything to show: a Confirm Display Name, and an Accept in the project's Common UI Input Data. */
 	bool HasConfirmAction() const;
@@ -257,7 +285,7 @@ protected:
 
 	// Pause
 	/** The world stops while this is open. It starts again as the close begins, so the world comes back while this goes. */
-	UPROPERTY(EditDefaultsOnly, Category = "Pause")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Pause")
 	bool bPauseGame = false;
 
 	// Transition
@@ -265,18 +293,18 @@ protected:
 	 * The parts that come in as this opens, each once its own Delay has passed, such as a panel, then its title, then its text. Each names
 	 * a widget in the designer. Leave their render opacity and render transform to the reveal.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (TitleProperty = "Widget"))
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition", meta = (TitleProperty = "Widget"))
 	TArray<FModularUIRevealStep> OpenReveal;
 
 	/**
 	 * Closing sends the parts back the way they came, all at once, from wherever they got to, and plays OpenAnimation backwards unless
 	 * there's a CloseAnimation. Off, the parts all go with Close Transition.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition")
 	bool bCloseReversesOpen = true;
 
 	/** How the parts all go as this closes, from however they look then, such as a quick fade. */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (EditCondition = "!bCloseReversesOpen", EditConditionHides))
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition", meta = (EditCondition = "!bCloseReversesOpen", EditConditionHides))
 	FModularUITransition CloseTransition;
 
 	/** Played as this opens, along with the reveal. Name an animation OpenAnimation to use one. */
@@ -288,11 +316,11 @@ protected:
 	TObjectPtr<UWidgetAnimation> CloseAnimation;
 
 	// Sound
-	UPROPERTY(EditDefaultsOnly, Category = "Sound")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Sound")
 	TObjectPtr<USoundBase> OpenSound;
 
 	/** Played as the close starts, however it closes. */
-	UPROPERTY(EditDefaultsOnly, Category = "Sound")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Sound")
 	TObjectPtr<USoundBase> CloseSound;
 
 	// Description
@@ -302,25 +330,25 @@ protected:
 	 * a held item; else what the highlighted button does, such as "Adjust mouse and keyboard control settings."; else Default Description.
 	 * Never what a thing is, such as an item's description: that goes in a details panel.
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Description", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Modular UI|Description", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> DescriptionText;
 
 	/** Shown while there's a description, and hidden, not collapsed, while there isn't, so nothing around it moves. Put Description Text inside it. */
-	UPROPERTY(BlueprintReadOnly, Category = "Description", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Modular UI|Description", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> DescriptionPanel;
 
 	/**
 	 * What Description Text says while nothing else does, such as what the screen is for. Empty, as an inventory's line is while the
 	 * player browses it, hides Description Panel then.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Description", meta = (MultiLine = true))
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Description", meta = (MultiLine = true))
 	FText DefaultDescription;
 
 	/**
 	 * Description Text keeps describing the last thing highlighted until something else is, as console menus do, so the mouse crossing a
 	 * gap leaves it as it was. Off, it goes back to Default Description as soon as the mouse or focus leaves what it describes.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Description")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Description")
 	bool bKeepLastDescription = true;
 
 private:
@@ -344,6 +372,29 @@ private:
 	 */
 	bool IsTakingInput() const;
 
+	// Keep Focus: Slate's focus changes are watched while it's open, and each is checked on the next frame, once it has settled.
+	void StartKeepingFocus();
+	void StopKeepingFocus();
+	void HandleSlateFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget,
+		const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
+	void ScheduleFocusCheck();
+
+	/** Gives its Desired Focus Target focus back, once it's drawn, if focus has been lost, as Keep Focus says. */
+	void ReturnFocusIfLost();
+
+	/** Whether Keep Focus applies now: it's on, this is open, not closing and taking input, and only the UI takes input. */
+	bool ShouldKeepFocusNow() const;
+
+	/**
+	 * For a press that only shows where focus is, the first of stepping after the mouse, as First Press Shows Focus says: the reply showing it,
+	 * on the widget on this one under the cursor, or else where focus is, without moving it, or, with focus on this one itself, on its Desired
+	 * Focus Target. False to navigate as usual.
+	 */
+	bool ShowFocusForFirstPress(FNavigationReply& OutReply);
+
+	/** Whether focus has been lost, so it should come back to its Desired Focus Target. */
+	bool HasLostFocus() const;
+
 	/**
 	 * Moves the reveal on, and watches the close animation, from the core ticker, so both play with the game paused too. A close finishes
 	 * once neither has anything left.
@@ -363,6 +414,11 @@ private:
 	FModularUIReveal Reveal;
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle DrawnHandle;
+
+	// Keep Focus
+	FDelegateHandle FocusChangingHandle;
+	FTSTicker::FDelegateHandle FocusCheckHandle;
+	FTSTicker::FDelegateHandle FocusReturnHandle;
 
 	/** Keeps double-clicks from it while it closes. Registered with Slate only meanwhile. */
 	TSharedPtr<FModularUIClosingGuard> ClosingGuard;

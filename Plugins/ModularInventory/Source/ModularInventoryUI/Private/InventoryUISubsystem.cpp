@@ -1,6 +1,10 @@
 #include "InventoryUISubsystem.h"
 
+#include "CommonInputSubsystem.h"
 #include "Engine/LocalPlayer.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
@@ -9,6 +13,8 @@
 #include "InventoryComponent.h"
 #include "InventoryRegistry.h"
 #include "InventorySubsystem.h"
+#include "InventoryWidgetHelpers.h"
+#include "ModularUICursorSubsystem.h"
 
 namespace
 {
@@ -81,14 +87,83 @@ namespace
 	}
 }
 
+/**
+ * Watches a player's mouse for the moment it takes over from focus: its first move far enough, or a press, wherever the cursor is, not only
+ * over inventory widgets. It only watches, and never takes input from anything.
+ */
+class FInventoryMouseWatcher final : public IInputProcessor
+{
+public:
+	explicit FInventoryMouseWatcher(UInventoryUISubsystem& InOwner) : Owner(&InOwner)
+	{
+	}
+
+	//~ Begin IInputProcessor Interface
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+	{
+	}
+
+	virtual bool HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		if (UInventoryUISubsystem* Subsystem = Owner.Get())
+		{
+			Subsystem->HandlePointerMoved(MouseEvent);
+		}
+		return false;
+	}
+
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		if (UInventoryUISubsystem* Subsystem = Owner.Get())
+		{
+			Subsystem->HandlePointerPressed(MouseEvent);
+		}
+		return false;
+	}
+
+	virtual const TCHAR* GetDebugName() const override { return TEXT("InventoryMouseWatcher"); }
+	//~ End IInputProcessor Interface
+
+private:
+	TWeakObjectPtr<UInventoryUISubsystem> Owner;
+};
+
 UInventoryUISubsystem* UInventoryUISubsystem::Get(const ULocalPlayer* LocalPlayer)
 {
 	return LocalPlayer ? LocalPlayer->GetSubsystem<UInventoryUISubsystem>() : nullptr;
 }
 
+void UInventoryUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	// Modular UI moves the cursor onto the focused cell while the keyboard moves focus, and that's not the mouse moving.
+	if (UModularUICursorSubsystem* Cursor = Collection.InitializeDependency<UModularUICursorSubsystem>())
+	{
+		Cursor->OnCursorMoved.AddUObject(this, &ThisClass::HandleCursorMovedByUI);
+	}
+	Super::Initialize(Collection);
+
+	if (FSlateApplication::IsInitialized())
+	{
+		MouseWatcher = MakeShared<FInventoryMouseWatcher>(*this);
+		FSlateApplication::Get().RegisterInputPreProcessor(MouseWatcher);
+	}
+}
+
 void UInventoryUISubsystem::Deinitialize()
 {
 	RegistryListener.Unbind();
+	if (UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(GetLocalPlayer()))
+	{
+		Cursor->OnCursorMoved.RemoveAll(this);
+	}
+	if (MouseWatcher)
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(MouseWatcher);
+		}
+		MouseWatcher.Reset();
+	}
 
 	Super::Deinitialize();
 }
@@ -233,6 +308,35 @@ bool UInventoryUISubsystem::CanSplitHeld() const
 	const FInventoryRegistry* Registry = GetRegistry();
 	const FInventoryItemRecord* Record = Registry ? Registry->FindItem(HeldItem) : nullptr;
 	return Record && Record->Count > 1 && Record->Definition->CanSplit();
+}
+
+bool UInventoryUISubsystem::SplitHovered()
+{
+	if (!CanSplitHovered())
+	{
+		return false;
+	}
+
+	const FInventoryItemHandle Item = HoveredItem;
+	const FInventoryRegistry* Registry = GetRegistry();
+	const FInventoryItemRecord* Record = Registry->FindItem(Item);
+	const int32 Half = FMath::Max(1, Record->Count / 2);
+
+	// Held by the cell aimed at, such as the focused one. Otherwise by its middle cell, aimed where it lies, so it's drawn there until the
+	// cursor or focus moves on, as Pick Up Or Place does.
+	if (!GetTargetedCell(Item).IsSet())
+	{
+		const bool bInGrid = IsGrid(*Registry, Record->Container);
+		SetTarget(Record->Container, bInGrid ? FInventoryPlacement::AtCell(Record->Placement.Cell + GetMiddleCell(*Record)) : Record->Placement);
+	}
+	return BeginHold(Item, Half);
+}
+
+bool UInventoryUISubsystem::CanSplitHovered() const
+{
+	const FInventoryRegistry* Registry = GetRegistry();
+	const FInventoryItemRecord* Record = Registry ? Registry->FindItem(HoveredItem) : nullptr;
+	return !IsHolding() && Record && Record->Count > 1 && Record->Definition->CanSplit() && CanBeginHold(HoveredItem);
 }
 
 void UInventoryUISubsystem::SetHeldCount(int32 Count)
@@ -672,6 +776,90 @@ void UInventoryUISubsystem::SetHoveredItem(FInventoryItemHandle Item)
 	}
 }
 
+// Focus aim: the mouse's hovers wait while the cursor is still where it was as focus aimed, so something appearing or going under a still
+// cursor, such as a menu closing, never takes the aim from the keyboard. Moving the mouse, anywhere, or pressing it takes it back.
+void UInventoryUISubsystem::BeginFocusAim(bool bByKeys)
+{
+	const bool bWasAiming = FocusAimCursor.IsSet();
+	const bool bWasByKeys = bFocusAimByKeys;
+	FocusAimCursor = GetCursorPosition().Get(FVector2D::ZeroVector);
+
+	// The keyboard can take the aim over from a screen's opening aim, never the other way round.
+	bFocusAimByKeys = (bWasAiming && bWasByKeys) || bByKeys;
+	if (!bWasAiming || bFocusAimByKeys != bWasByKeys)
+	{
+		OnFocusAimChanged.Broadcast();
+	}
+}
+
+void UInventoryUISubsystem::EndFocusAim()
+{
+	if (FocusAimCursor.IsSet())
+	{
+		FocusAimCursor.Reset();
+		bFocusAimByKeys = false;
+		OnFocusAimChanged.Broadcast();
+	}
+}
+
+void UInventoryUISubsystem::HandlePointerMoved(const FPointerEvent& PointerEvent)
+{
+	if (FocusAimCursor.IsSet() && IsOwnPointerEvent(PointerEvent) && InventoryWidgets::HasMouseMoved(FocusAimCursor.GetValue(), FVector2D(PointerEvent.GetScreenSpacePosition())))
+	{
+		EndFocusAim();
+	}
+}
+
+void UInventoryUISubsystem::HandleCursorMovedByUI()
+{
+	// Where it was moved to is where the mouse takes over from.
+	if (FocusAimCursor.IsSet())
+	{
+		FocusAimCursor = GetCursorPosition().Get(FocusAimCursor.GetValue());
+	}
+}
+
+void UInventoryUISubsystem::HandlePointerPressed(const FPointerEvent& PointerEvent)
+{
+	// Not a gamepad's Accept, which Common UI turns into a press of the left mouse button at the focused widget.
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetLocalPlayer());
+	const bool bSimulated = Input && Input->GetIsGamepadSimulatedClick();
+	if (FocusAimCursor.IsSet() && !bSimulated && IsOwnPointerEvent(PointerEvent))
+	{
+		EndFocusAim();
+	}
+}
+
+bool UInventoryUISubsystem::IsOwnPointerEvent(const FPointerEvent& PointerEvent) const
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	return SlateUser && PointerEvent.GetUserIndex() == SlateUser->GetUserIndex();
+}
+
+bool UInventoryUISubsystem::ShouldMouseWait()
+{
+	if (!FocusAimCursor.IsSet())
+	{
+		return false;
+	}
+
+	const TOptional<FVector2D> Cursor = GetCursorPosition();
+	if (Cursor.IsSet() && !InventoryWidgets::HasMouseMoved(FocusAimCursor.GetValue(), Cursor.GetValue()))
+	{
+		return true;
+	}
+	EndFocusAim();
+	return false;
+}
+
+TOptional<FVector2D> UInventoryUISubsystem::GetCursorPosition() const
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	return SlateUser ? TOptional<FVector2D>(FVector2D(SlateUser->GetCursorPosition())) : TOptional<FVector2D>();
+}
+
 // Selection
 void UInventoryUISubsystem::SetSelectedItem(FInventoryItemHandle Item)
 {
@@ -829,4 +1017,5 @@ void UInventoryUISubsystem::ClearInteraction()
 	ClearTarget();
 	SetHoveredItem(FInventoryItemHandle());
 	SetSelectedItem(FInventoryItemHandle());
+	EndFocusAim();
 }

@@ -4,6 +4,8 @@
 
 #include "CommonButtonBase.h"
 
+#include "ModularButtonHold.h"
+
 #include "ModularButton.generated.h"
 
 class UImage;
@@ -34,6 +36,8 @@ enum class EModularButtonJustify : uint8
  * and buttons made from this class, and item menus their keys.
  * While the mouse is over it or focus is on it, its Description shows in the Description Text of the screen it's on, such as what an
  * option of an options menu does.
+ * With Requires Hold, it has to be held to be pressed, such as for hold to confirm: Hold Fill shows the hold, and the button's own key holds
+ * too, through the Modular UI Hold Subsystem. Buttons without Requires Hold behave as they always did.
  */
 UCLASS(Abstract)
 class MODULARUI_API UModularButton : public UCommonButtonBase
@@ -58,10 +62,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Modular Button")
 	FText GetDescription() const { return Description; }
 
+	/** What Hold Fill shows now, from 0 to 1: the hold's progress while the button is held, and full for a moment once a hold completes. */
+	UFUNCTION(BlueprintPure, Category = "Modular Button|Hold")
+	float GetHoldProgress() const { return Hold.GetProgress(); }
+
 protected:
 	//~ Begin UUserWidget Interface
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent) override;
 	virtual void NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent) override;
 	//~ End UUserWidget Interface
@@ -75,7 +84,21 @@ protected:
 	virtual void NativeOnDisabled() override;
 	virtual void NativeOnCurrentTextStyleChanged() override;
 	virtual void UpdateInputActionWidget() override;
+	virtual void UpdateHoldData(ECommonInputType CurrentInputType) override;
+	virtual void BindTriggeringInputActionToClick() override;
+	virtual void HandleTriggeringActionCommited(bool& bPassthrough) override;
+	virtual void HandleTriggeringActionCommited() override;
+	virtual void HandleButtonPressed() override;
+	virtual void NativeOnActionProgress(float HeldPercent) override;
+	virtual void HoldReset() override;
 	//~ End UCommonButtonBase Interface
+
+	/**
+	 * What Hold Fill shows changed, from 0 to 1: a hold's progress, its drop to 0 when it's let go early, and its emptying Completed Fill Time
+	 * after it completed. For anything else that shows the hold, such as a sound that rises with it.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Modular Button|Hold")
+	void OnHoldProgress(float Progress);
 
 	/**
 	 * Shows Icon Texture at the Image Size set on it in the designer, or the size of a Size Box around it, tinted Icon Color, or Lit Icon
@@ -124,7 +147,39 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modular Button", meta = (MultiLine = true))
 	FText Description;
 
+	/**
+	 * Shows the hold while the button requires one, such as for hold to confirm: an Image, whose material's Hold Progress Parameter goes from
+	 * 0 to 1 as the button is held, or a Progress Bar, whose Percent does. Collapsed while the button doesn't require a hold, so buttons that
+	 * never hold look as they did. Letting go early empties it at once, and a completed hold stays full for Completed Fill Time. Lay it over
+	 * the button's background and under its content, as the first child of the button's root Overlay, filling it, with an Image Size of 1 x 1
+	 * so it never sizes the button.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Modular Button|Hold", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> HoldFill;
+
+	/**
+	 * Hold Fill covers the button's whole background, under the button Style's Button Padding, while the icon, label and key stay padded. Its
+	 * slot's own Padding still applies, counted from the button's edges, and it follows the Style whenever it changes. Off, it stays inside
+	 * Button Padding with the content. Only for a Hold Fill in an Overlay.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Modular Button|Hold")
+	bool bHoldFillCoversPadding = true;
+
+	/** The scalar parameter of Hold Fill's material that follows the hold, from 0 to 1, when Hold Fill is an Image. */
+	UPROPERTY(EditAnywhere, Category = "Modular Button|Hold")
+	FName HoldProgressParameter = TEXT("Progress");
+
+	/** How long Hold Fill stays full once a hold completes, so the player sees it finish. 0 empties it at once. */
+	UPROPERTY(EditAnywhere, Category = "Modular Button|Hold", meta = (ClampMin = "0", Units = "s"))
+	float CompletedFillTime = 0.25f;
+
 private:
+	/** Presses the button once its key's hold completed, which Common UI only allows with a hold complete. */
+	void PressAfterKeyHold();
+
+	/** Fits Hold Fill to the button Style's Button Padding, as Hold Fill Covers Padding says. */
+	void FitHoldFill();
+
 	/** Tells the screen it's on that it's highlighted, or isn't any more, for its Description Text. */
 	void SetHighlightedForDescription(bool bHighlighted);
 
@@ -140,4 +195,6 @@ private:
 	UWidget* FindIconInRow() const;
 
 	bool bHoverLit = false;
+
+	FModularButtonHold Hold;
 };

@@ -1,10 +1,12 @@
 ﻿#include "ModularActivatableWidget.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "CommonUITypes.h"
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputTypes.h"
 #include "InputAction.h"
@@ -19,6 +21,7 @@
 #endif
 
 #include "ModularUI.h"
+#include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUIInput.h"
 #include "ModularUIPauseSubsystem.h"
@@ -247,10 +250,76 @@ void UModularActivatableWidget::NativeOnActivated()
 	}
 	StartTicker();
 	RefreshDescription();
+	StartKeepingFocus();
+}
+
+FNavigationReply UModularActivatableWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
+{
+	// Reached only when nothing inside it set navigation for the press.
+	FNavigationReply FirstPress = InDefaultReply;
+	if (ShowFocusForFirstPress(FirstPress))
+	{
+		return FirstPress;
+	}
+
+	// Navigation Edge keeps focus on it, or wraps it.
+	const FNavigationReply Reply = Super::NativeOnNavigation(MyGeometry, InNavigationEvent, InDefaultReply);
+	return ModularUI::MakeEdgeReply(NavigationEdge, InNavigationEvent.GetNavigationType(), Reply);
+}
+
+bool UModularActivatableWidget::ShowFocusForFirstPress(FNavigationReply& OutReply)
+{
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	UModularUICursorSubsystem* CursorSub = UModularUICursorSubsystem::Get(LocalPlayer);
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	if (!CursorSub || !SlateUser || !CursorSub->ConsumeFirstPress())
+	{
+		return false;
+	}
+
+	// The widget on this one the mouse is over that takes focus, such as a button: the keys go on from where the mouse was. Already focused,
+	// the player sees where focus is, so the press moves on from it.
+	const TSharedPtr<SWidget> Focused = SlateUser->GetFocusedWidget();
+	TSharedPtr<SWidget> UnderCursor;
+	const TSharedPtr<SWidget> Self = GetCachedWidget();
+	const FWidgetPath Path = FSlateApplication::Get().LocateWindowUnderMouse(FVector2D(SlateUser->GetCursorPosition()),
+		FSlateApplication::Get().GetInteractiveTopLevelWindows(), /*bIgnoreEnabledStatus*/ false, SlateUser->GetUserIndex());
+	if (Self && Path.ContainsWidget(Self.Get()))
+	{
+		for (int32 Index = Path.Widgets.Num() - 1; Index >= 0 && &Path.Widgets[Index].Widget.Get() != Self.Get(); --Index)
+		{
+			if (Path.Widgets[Index].Widget->SupportsKeyboardFocus())
+			{
+				UnderCursor = Path.Widgets[Index].Widget;
+				break;
+			}
+		}
+	}
+	if (UnderCursor && UnderCursor == Focused)
+	{
+		return false;
+	}
+
+	// Focus shows there, or stays where it is and shows: going to the widget it's on moves it nowhere. On this one itself, as after a click on
+	// its empty space, it shows on its Desired Focus Target, where it should be.
+	TSharedPtr<SWidget> ShowOn = UnderCursor ? UnderCursor : Focused;
+	if (ShowOn && ShowOn == Self)
+	{
+		UWidget* Target = GetDesiredFocusTarget();
+		ShowOn = Target && Target != this && ModularUI::IsWidgetDrawn(*Target) ? Target->GetCachedWidget() : TSharedPtr<SWidget>();
+	}
+	if (!ShowOn)
+	{
+		return false;
+	}
+	OutReply = FNavigationReply::Explicit(ShowOn);
+	return true;
 }
 
 void UModularActivatableWidget::NativeOnDeactivated()
 {
+	StopKeepingFocus();
+
 	// The reveal stops where it got to: hidden after a close, and cut short by anything else. The next opening starts it afresh.
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	TickHandle = FTSTicker::FDelegateHandle();
@@ -370,6 +439,98 @@ void UModularActivatableWidget::FocusWhenDrawn(UWidget* Target)
 	{
 		Drawn.SetFocus();
 	});
+}
+
+// Keep Focus: Slate sends a key only along the focused path, so a menu whose focus is on nothing, on the game viewport, or on the menu
+// itself, which reaches nothing focusable in any direction, ignores the arrow keys, Tab and the gamepad. Focus goes back to the Desired Focus
+// Target then, as Common UI gives it as the menu opens. Focus set this way isn't navigation, so it doesn't move the mouse's hover.
+void UModularActivatableWidget::StartKeepingFocus()
+{
+	StopKeepingFocus();
+	if (!bKeepFocus || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	FocusChangingHandle = FSlateApplication::Get().OnFocusChanging().AddUObject(this, &ThisClass::HandleSlateFocusChanging);
+
+	// As it opens, its Desired Focus Target may not be drawn yet, such as a cell on a page a switcher is still bringing in, and Common UI
+	// focuses something else then.
+	ScheduleFocusCheck();
+}
+
+void UModularActivatableWidget::StopKeepingFocus()
+{
+	if (FocusChangingHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnFocusChanging().Remove(FocusChangingHandle);
+	}
+	FocusChangingHandle.Reset();
+	if (FocusCheckHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(FocusCheckHandle);
+	}
+	FocusCheckHandle = FTSTicker::FDelegateHandle();
+	ModularUI::CancelCallWhenDrawn(FocusReturnHandle);
+}
+
+void UModularActivatableWidget::HandleSlateFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath,
+	const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget)
+{
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	if (SlateUser && FocusEvent.GetUser() == SlateUser->GetUserIndex())
+	{
+		ScheduleFocusCheck();
+	}
+}
+
+void UModularActivatableWidget::ScheduleFocusCheck()
+{
+	// On the next frame, so focus never changes in the middle of Slate changing it, and whatever changed it has finished.
+	if (FocusCheckHandle.IsValid())
+	{
+		return;
+	}
+	FocusCheckHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		FocusCheckHandle = FTSTicker::FDelegateHandle();
+		ReturnFocusIfLost();
+		return false;
+	}));
+}
+
+void UModularActivatableWidget::ReturnFocusIfLost()
+{
+	UWidget* Target = ShouldKeepFocusNow() && HasLostFocus() ? GetDesiredFocusTarget() : nullptr;
+	if (!Target || Target == this)
+	{
+		return;
+	}
+
+	// Once it can take focus. Lost focus is checked again then, as something else may have taken it meanwhile.
+	ModularUI::CallWhenDrawn(FocusReturnHandle, *this, Target, [this](UWidget& Drawn)
+	{
+		if (ShouldKeepFocusNow() && HasLostFocus())
+		{
+			Drawn.SetFocus();
+		}
+	}, ModularUI::PageDrawnTimeout);
+}
+
+bool UModularActivatableWidget::ShouldKeepFocusNow() const
+{
+	// Never while the game takes input too, so focus isn't taken from the game viewport during play. Only while this takes input, so a
+	// widget under a dialog leaves focus to the dialog.
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UCommonUIActionRouterBase* Router = LocalPlayer ? LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>() : nullptr;
+	return bKeepFocus && IsActivated() && !bClosing && Router && Router->GetActiveInputMode() == ECommonInputMode::Menu && IsTakingInput();
+}
+
+bool UModularActivatableWidget::HasLostFocus() const
+{
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	return ModularUI::ShouldFocusReturn(ModularUI::GetFocusPlace(*this, LocalPlayer), ModularUI::IsGameWindowActive(LocalPlayer));
 }
 
 void UModularActivatableWidget::CallWhenDrawn(UWidget* Target, TFunction<void(UWidget&)>&& Callback, float Timeout)

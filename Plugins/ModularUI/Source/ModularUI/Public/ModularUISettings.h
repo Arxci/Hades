@@ -11,6 +11,22 @@
 class UModularRootLayout;
 
 
+/** What the mouse cursor does in a menu while the keyboard moves focus. */
+UENUM(BlueprintType)
+enum class EModularKeyboardCursor : uint8
+{
+	/**
+	 * Moved onto the focused widget and hidden, as Common UI does with a gamepad, so only the focused widget is lit, by its hover look.
+	 * Moving the mouse shows it there and hands back to the mouse.
+	 */
+	HideOnFocus,
+	/** Moved onto the focused widget, and left showing. */
+	MoveToFocus,
+	/** Left where it is. What's under it keeps its hover look while the keyboard moves focus elsewhere. */
+	Leave
+};
+
+
 /** Project-wide Modular UI settings, under Project Settings > Plugins > Modular UI. Saved to DefaultGame.ini. */
 UCLASS(config = Game, defaultconfig, meta = (DisplayName = "Modular UI"))
 class MODULARUI_API UModularUISettings : public UDeveloperSettings
@@ -56,6 +72,24 @@ public:
 	/** The space bar presses the focused button, as Enter does. Off, the space bar is free for UI actions bound to it. */
 	UPROPERTY(config, EditAnywhere, Category = "Navigation")
 	bool bSpaceBarAccepts = true;
+
+	/**
+	 * What the cursor does in menus while the arrow keys or Tab move focus: Hide On Focus, the default, moves it onto the focused widget and
+	 * hides it there, as Common UI does with a gamepad, so only one thing is lit; Move To Focus leaves it showing there; Leave doesn't move it.
+	 * Moving the mouse, or pressing it, hands back to the mouse at once. Shortcut keys, such as I to open an inventory or Escape, never hide
+	 * the cursor: only the keys that move focus hand over to the keyboard.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Navigation")
+	EModularKeyboardCursor KeyboardCursor = EModularKeyboardCursor::HideOnFocus;
+
+	/**
+	 * The first arrow key, Tab or gamepad direction after the mouse shows where focus is, rather than moving it, when the player can't see
+	 * it: on what the mouse was over, or else where focus is. Each press after it moves, and so does a first press where focus already shows,
+	 * such as on a button under the cursor. Off, the first press moves at once from wherever focus was. In every menu, and in inventory
+	 * screens' grids.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Navigation")
+	bool bFirstPressShowsFocus = true;
 
 	// Input
 	/**

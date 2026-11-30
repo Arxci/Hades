@@ -13,6 +13,8 @@
 
 class UCommonActivatableWidgetStack;
 class UCommonAnimatedSwitcher;
+class FNavigationReply;
+class UInventoryCellWidget;
 class UInventoryGridWidget;
 class UInventoryItemAction;
 class UInventoryItemActionSet;
@@ -27,22 +29,48 @@ struct FInventoryItemActionContext;
 enum class ECommonInputType : uint8;
 
 
+/** What an inventory screen's Split does while nothing is held. Split always halves a held stack. */
+UENUM(BlueprintType)
+enum class EInventorySplitWhileBrowsing : uint8
+{
+	/** Nothing: Split only halves a held stack. */
+	Off,
+	/**
+	 * Picks up half the stack keyboard or gamepad focus is on, held by its focused cell, as Pick Up does: on a gamepad, or with the keyboard
+	 * once it has aimed and until the mouse moves. For a Split key the mouse uses as a modifier, such as Left Shift for Shift + drag.
+	 */
+	FocusedStack,
+	/**
+	 * As Focused Stack, and with the mouse, the stack under the cursor, held by the cell under it: for a Split key the mouse doesn't use as a
+	 * modifier, such as Left Ctrl.
+	 */
+	FocusedOrHoveredStack
+};
+
+
 /** Which of an inventory screen's actions are bound, and so shown in action bars, at a time. */
 UENUM(BlueprintType)
 enum class EInventoryActionAvailability : uint8
 {
 	/**
 	 * The actions for what the player is doing: browsing the items, holding one, or choosing one. Action bars stay as they are while the
-	 * cursor moves, as console games keep them, and an action that can't be done for what's aimed at, such as Move over an empty cell,
-	 * does nothing.
+	 * cursor moves, and an action that can't be done for what's aimed at, such as Split over an item that doesn't stack, does nothing.
 	 */
 	ByMode,
 	/**
-	 * Only the actions that can be done for what's aimed at now, such as Move only over an item. Action bars change as the cursor moves,
-	 * and a Common Bound Action Bar rebuilds its buttons each time.
+	 * Only the actions that can be done for what's aimed at now, such as Move only over an item, and while an item is held, Rotate only where
+	 * it would fit turned. Action bars change as the cursor moves, and a Common Bound Action Bar rebuilds its buttons each time.
 	 */
-	ByTarget
+	ByTarget,
+	/**
+	 * Each item action only for an item it works on, as console games show them: Select, Move and Item Menu over an item, Split over a stack
+	 * that can split, Transfer over an item that can go across, and while an item is held, Rotate for one that turns, wherever it's aimed.
+	 * Sort and Take All follow what the player is doing. Action bars change as the cursor moves from an empty cell to an item, or from one
+	 * kind of item to another, never as a held item moves.
+	 */
+	ByItem
 };
+
 
 
 /**
@@ -91,9 +119,9 @@ public:
 
 	/**
 	 * Whether the items are on screen, such as on a tabbed screen while their tab is open. While they aren't, item menus and the screen's
-	 * actions don't work, and whatever was held or chosen is dropped. Showing them again gives them focus back once they're drawn, and with
-	 * the mouse hovers the item hovered as they were left, or else aims at the start, as opening the screen does. Pages and Tab List call it
-	 * as pages change.
+	 * actions don't work, and whatever was held or chosen is dropped. Showing them again gives them focus back once they're drawn: while the
+	 * player steps with the keys or a gamepad, focus shows where it was left; while they point with the mouse, the cursor stays where it is,
+	 * and with Keep Last Hovered Item, the item selected as they were left is selected again. Pages and Tab List call it as pages change.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Screen")
 	void SetInventoryShown(bool bShown);
@@ -141,11 +169,19 @@ public:
 	UInventoryItemWidget* FindItemWidgetAt(const FVector2D& ScreenPosition) const;
 
 	/**
-	 * Aims at the spot focus starts on and hovers its item, so it's lit and shown in details panels with the mouse too, as Aim On Open
-	 * does as the screen opens. Showing the items again does it, when there's no item to hover again. Nothing while an item is held.
+	 * Aims at the spot focus starts on and hovers its item, as the screen does as it opens while the keyboard steps the selection. While the
+	 * mouse points, it aims there until the mouse moves, so it's lit and shown in details panels with the mouse too. Nothing while an item is
+	 * held.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Screen")
 	void AimAtStart();
+
+	/**
+	 * For a press of an arrow key, Tab or a gamepad direction on From, or on the screen itself with From null: whether it only shows where
+	 * focus is, rather than moving it, as Modular UI's First Press Shows Focus says for the first press after the mouse, with the reply that
+	 * does so in Out Reply: on the item hovered, else the cell aimed at last, else where focus starts. Cells call it as they're navigated from.
+	 */
+	bool ShowSelectionForFirstPress(UInventoryCellWidget* From, FNavigationReply& OutReply);
 
 	/** Runs an item action for an item on this screen if it can run, such as from a button of your own. It doesn't prompt. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Screen")
@@ -169,6 +205,7 @@ protected:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FNavigationReply NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply) override;
 	//~ End UUserWidget Interface
 
 	//~ Begin UCommonActivatableWidget Interface
@@ -263,24 +300,18 @@ protected:
 	// Focus
 	/**
 	 * Gamepad focus starts on its first cell, unless Get Desired Focus Target is implemented. When focus comes back to the screen, such
-	 * as after an item menu closes, it goes to the cell, entry or slot last aimed at instead, in any of the screen's grids, lists and slots.
-	 * Sort Items sorts its container.
+	 * as after an item menu closes, or as the keyboard or a gamepad takes over from the mouse, it goes to the item hovered, or else the cell,
+	 * entry or slot last aimed at, in any of the screen's grids, lists and slots. Sort Items sorts its container.
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory Screen|Focus", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory Screen|Interaction", meta = (BindWidgetOptional))
 	TObjectPtr<UInventoryGridWidget> MainGrid;
 
 	/**
-	 * As the screen opens, the spot focus starts on is aimed at and its item hovered, so an item is lit and shown in details panels with
-	 * the mouse too, as with a gamepad. The mouse takes over as it reaches another item. Off, with the mouse nothing is lit until then.
+	 * Stepping, with the keys or a gamepad, starts on the item that was selected when the screen last closed, while it's still on the screen,
+	 * rather than on Main Grid's first cell, so the player picks up where they left off. With Interaction Style's Keep Last Hovered Item, that
+	 * item is selected again for the mouse too as the screen opens.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Focus")
-	bool bAimOnOpen = false;
-
-	/**
-	 * Focus starts on the item that was hovered when the screen last closed, while it's still on the screen, rather than on Main Grid's
-	 * first cell, so the player picks up where they left off.
-	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Focus")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Interaction")
 	bool bStartOnLastItem = false;
 
 	// Pages
@@ -332,45 +363,58 @@ protected:
 	FInventoryUISounds Sounds;
 
 	/**
-	 * Which actions are bound, and so shown in action bars, at a time: By Mode, those for what the player is doing, browsing, holding an
-	 * item or choosing one, so action bars stay still as the cursor moves; By Target, only those that work for what's aimed at now.
+	 * Which actions are bound, and so shown in action bars, at a time: By Item, the default, each item action only for an item it works on,
+	 * as console games show them, such as Split only over a stack that can split; By Mode, those for what the player is doing, browsing,
+	 * holding an item or choosing one, so action bars stay still as the cursor moves; By Target, only those that work for what's aimed at
+	 * now, Rotate included.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
-	EInventoryActionAvailability ActionAvailability = EInventoryActionAvailability::ByMode;
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
+	EInventoryActionAvailability ActionAvailability = EInventoryActionAvailability::ByItem;
 
 	// Each action is an input action players can rebind, shown in action bars by its Description beside its key. Each is optional. A Hold
 	// trigger on one makes it a hold, such as to sort only once the key has been held for a moment. Confirm Display Name, with the screen's
 	// other input settings, is under Input: Accept's label. With a gamepad Confirm is only shown, as Accept goes to the focused cell; with the
 	// mouse, Accept's key does what a click on the hovered item does, or puts the held item down where it's aimed.
 	/** Picks up the item under the cursor or focus, or puts the held item down where it's aimed. How keys pick items up when Accept opens item menus. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
 	TObjectPtr<const UInputAction> MoveInputAction;
 
 	/**
 	 * Opens the menu of the item under the cursor or focus, while nothing is held, such as a gamepad face button or the keyboard's Menu key.
 	 * How gamepads and keys reach item menus when Accept picks items up.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
 	TObjectPtr<const UInputAction> ItemMenuInputAction;
 
 	/** Turns the held item, while it can turn and still fit. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
 	TObjectPtr<const UInputAction> RotateInputAction;
 
-	/** Halves the held stack, while it's a stack of more than one that can split. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
+	/**
+	 * Halves the held stack, while it's a stack of more than one that can split, or back to the whole stack from one. While nothing is held,
+	 * picks up half of a stack, as Split While Browsing says.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
 	TObjectPtr<const UInputAction> SplitInputAction;
 
+	/**
+	 * What Split does while nothing is held: Off, nothing; Focused Stack, picks up half the stack keyboard or gamepad focus is on; Focused Or
+	 * Hovered Stack, with the mouse the stack under the cursor too, for a Split key the mouse doesn't use as a modifier, such as Left Ctrl.
+	 * A drag that starts on a stack partly picked up this way carries the part picked up.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
+	EInventorySplitWhileBrowsing SplitWhileBrowsing = EInventorySplitWhileBrowsing::FocusedStack;
+
 	/** Moves the item under the cursor or focus to the other side, while there's a transfer container and it fits. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
 	TObjectPtr<const UInputAction> TransferInputAction;
 
 	/** Takes everything that fits from the transfer container into the player's storage, while it holds anything. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
 	TObjectPtr<const UInputAction> TakeAllInputAction;
 
 	/** Sorts the items with Sort Items, while they show. */
-	UPROPERTY(EditDefaultsOnly, Category = "Input|Inventory Actions")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Actions")
 	TObjectPtr<const UInputAction> SortInputAction;
 
 private:
@@ -398,13 +442,12 @@ private:
 	FInventoryItemActionContext MakeActionContext(FInventoryItemHandle Item) const;
 
 	/**
-	 * Focus goes back to the items once they're drawn, such as when their page shows again, which aims at the cell focused with a gamepad.
-	 * With the mouse, the item hovered as the items were left is hovered again, or else the spot focus starts on is aimed at, as Aim On
-	 * Open does.
+	 * Focus goes back to the items once they're drawn, such as when their page shows again. While the player steps, it shows there. While
+	 * they point with the mouse, the cursor stays where it is, and Restore Hover.
 	 */
 	void ReturnToItems();
 
-	/** With the mouse, hovers the item hovered as the items were last left, while it's on the screen, or else Aim At Start. */
+	/** With the mouse and Keep Last Hovered Item, selects again the item selected as the items were last left, while it's on the screen. */
 	void RestoreHover();
 
 	/** Whether the page open shows items, or there are no pages. */
@@ -416,6 +459,33 @@ private:
 	bool HandleHeldRightClick(const FPointerEvent& InMouseEvent);
 
 	void HandleInputMethodChanged(ECommonInputType InputType);
+	void HandleFocusAimChanged();
+
+	/**
+	 * The mouse took over from focus: it aims where it points now, at the cell or item under the cursor, even one it reached while it waited.
+	 * Over nothing, Keep Last Hovered Item says whether the hover stays.
+	 */
+	void AimFromCursor();
+
+
+	/** The grid cell, list entry or slot at a point in absolute space, drawn now where a press would reach it. Null over none. */
+	UInventoryCellWidget* FindCellWidgetAt(const FVector2D& ScreenPosition) const;
+
+	/** Whether the player sees the selection on the cell: it's aimed at, such as under the mouse, or shows the item hovered. */
+	bool IsSelectionShownOn(const UInventoryCellWidget& Cell) const;
+
+	/**
+	 * An item menu the screen opened closed. With the mouse in use and Keep Last Hovered Item off, only an item under the cursor stays
+	 * hovered: the menu covered the items, so the mouse leaving its item meanwhile never ended its hover. Not for a menu opened while the
+	 * keyboard aimed, nor one another replaced.
+	 */
+	void HandleItemMenuDeactivated(TWeakObjectPtr<UInventoryItemMenuWidget> Menu);
+
+	/** Whether Split picks up half a stack while nothing is held, as Split While Browsing says for the input method in use. */
+	bool CanSplitWhileBrowsing() const;
+
+	/** Where the cursor is, in absolute (desktop) space. Unset without one. */
+	TOptional<FVector2D> GetCursorPosition() const;
 
 	/** Binds Confirm only to show it, without taking Accept from the focused cell, while bShown. */
 	void SetConfirmShown(bool bShown);
@@ -454,6 +524,12 @@ private:
 
 	/** The menu Open Item Menu opened last, wherever Push Item Menu put it, to close at once if it's still closing as another opens. */
 	TWeakObjectPtr<UInventoryItemMenuWidget> OpenedMenu;
+
+	/**
+	 * The menu opened last was opened while the keyboard aimed, so its item stays hovered as it closes, as focus comes back to its cell. A menu
+	 * replacing one still closing for the same item carries it on.
+	 */
+	bool bItemMenuOpenedByFocus = false;
 
 	FUIActionBindingHandle ConfirmHandle;
 	FUIActionBindingHandle ConfirmShownHandle;

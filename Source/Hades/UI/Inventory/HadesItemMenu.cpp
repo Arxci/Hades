@@ -26,9 +26,11 @@ UHadesItemMenu::UHadesItemMenu(const FObjectInitializer& ObjectInitializer) : Su
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Equip>(TEXT("Equip")), TEXT("EquipButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Unequip>(TEXT("Unequip")), TEXT("UnequipButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Combine>(TEXT("Combine")), TEXT("CombineButton"));
+	// Discard is held to confirm, rather than asked about: the button fills as it's held, and letting go early does nothing.
 	UInventoryItemAction_Drop* Discard = CreateDefaultSubobject<UInventoryItemAction_Drop>(TEXT("Discard"));
 	Discard->DisplayName = LOCTEXT("DiscardName", "Discard");
 	Discard->PromptText = LOCTEXT("DiscardPrompt", "Discard {Item}?");
+	Discard->ConfirmBy = EModularEntryConfirmStyle::Hold;
 	AddAction(Discard, TEXT("DiscardButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Store>(TEXT("Store")), TEXT("StoreButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Take>(TEXT("Take")), TEXT("TakeButton"));
@@ -44,8 +46,10 @@ UHadesItemMenu::UHadesItemMenu(const FObjectInitializer& ObjectInitializer) : Su
 	bCloseReversesOpen = true;
 	ActionTiming = EInventoryMenuActionTiming::AsMenuCloses;
 
-	// A prompt, such as Discard's, starts on its first button, as the menu starts on its first entry.
+	// A prompt starts on its first button, as the menu starts on its first entry. An action held to confirm says so where it says what it
+	// does, so the player knows to hold it before pressing it.
 	bConfirmStartsOnCancel = false;
+	HoldDescriptionFormat = LOCTEXT("HoldDescriptionFormat", "{Description} Hold to confirm.");
 }
 
 FModularUITransition UHadesItemMenu::MakeTransition()

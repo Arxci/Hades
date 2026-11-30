@@ -82,11 +82,12 @@ void UInventoryItemMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& Comp
 		}
 		bAnyInputAction = true;
 
-		// An item action's key presses its button, so Modular UI never times a hold for it.
+		// An item action's key presses its button, which ignores the input action's triggers: the key only holds while the action confirms by
+		// holding its button, for the button's hold time.
 		if (ModularUI::GetHoldTime(Action->InputAction) > 0.0f)
 		{
 			const FText ActionName = Action->DisplayName.IsEmpty() ? FText::FromString(Action->GetName()) : Action->DisplayName;
-			CompileLog.Warning(FText::Format(LOCTEXT("ItemActionHold", "{0}'s input action, {1}, has a Hold trigger, but an item action's key presses its button, and Modular UI doesn't time holds for it. Remove the trigger, or give the action another input action."),
+			CompileLog.Warning(FText::Format(LOCTEXT("ItemActionHold", "{0}'s input action, {1}, has a Hold trigger, but an item action's key presses its button, which ignores the trigger. Remove the trigger, or give the action another input action. To make the action a hold, set its Prompt to Confirm and its Confirm By to Hold."),
 				ActionName, FText::FromString(Action->InputAction->GetName())));
 		}
 	}
@@ -298,6 +299,12 @@ void UInventoryItemMenuWidget::RefreshActions()
 			Button->SetTriggeringEnhancedInputAction(Action->InputAction);
 		}
 
+		// A yes or no can be asked by holding the action's button instead, as Confirm By, or else the menu's Confirm Style, says. Not while it
+		// can't run, so a press says why at once.
+		const bool bWantsHold = bAvailable && Action->Prompt == EInventoryActionPrompt::Confirm
+			&& ModularUI::ResolveConfirmStyle(Action->ConfirmBy, ConfirmStyle) == EModularConfirmStyle::Hold;
+		const bool bConfirmsByHold = SetEntryConfirmsByHold(*Button, bWantsHold);
+
 		// The mouse and focus highlight it as they reach it, as they do any entry.
 		const int32 Index = ShownActions.Num();
 		Button->OnClicked().AddUObject(this, &ThisClass::HandleActionClicked, Index);
@@ -307,6 +314,7 @@ void UInventoryItemMenuWidget::RefreshActions()
 		Shown.Button = Button;
 		Shown.bAvailable = bAvailable;
 		Shown.UnavailableReason = Reason;
+		Shown.bConfirmsByHold = bConfirmsByHold;
 	}
 
 	// Listed again while open: the first entry on screen, not the first listed, is highlighted again. Opening does this itself.
@@ -399,7 +407,8 @@ void UInventoryItemMenuWidget::HandleActionClicked(int32 Index)
 		return;
 	}
 
-	if (Action->Prompt == EInventoryActionPrompt::None)
+	// One that confirms by being held was held to be clicked at all, so it runs without its question.
+	if (Action->Prompt == EInventoryActionPrompt::None || Shown.bConfirmsByHold)
 	{
 		RunAction(Action, 0);
 		return;

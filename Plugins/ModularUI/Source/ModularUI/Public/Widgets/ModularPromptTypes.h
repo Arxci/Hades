@@ -20,6 +20,43 @@ enum class EModularPromptKind : uint8
 };
 
 
+/** How a context menu's entries that ask to confirm do so. */
+UENUM(BlueprintType)
+enum class EModularConfirmStyle : uint8
+{
+	/** A yes-or-no prompt, as the menu's Prompt Presentation says. */
+	Prompt,
+	/**
+	 * No question: the entry's button has to be held instead, through Common UI's Requires Hold, for the hold time of the button's Hold Data,
+	 * or else the project's Default Hold Data. Letting go early does nothing.
+	 */
+	Hold
+};
+
+
+/** How one entry that asks to confirm does so. */
+UENUM(BlueprintType)
+enum class EModularEntryConfirmStyle : uint8
+{
+	/** As the menu's Confirm Style says. */
+	MenuDefault,
+	/** A yes-or-no prompt, whatever the menu's Confirm Style. */
+	Prompt,
+	/** By holding the entry's button, whatever the menu's Confirm Style. */
+	Hold
+};
+
+
+namespace ModularUI
+{
+	/** How an entry confirms: its own Confirm Style, or the menu's when it's Menu Default. */
+	MODULARUI_API EModularConfirmStyle ResolveConfirmStyle(EModularEntryConfirmStyle EntryStyle, EModularConfirmStyle MenuStyle);
+
+	/** Whether an entry that asks Kind confirms by holding its button: a yes or no, whose confirm style is Hold. A count to choose always asks. */
+	MODULARUI_API bool ConfirmsByHold(EModularPromptKind Kind, EModularEntryConfirmStyle EntryStyle, EModularConfirmStyle MenuStyle);
+}
+
+
 /** A question for the player: what it says, what it asks for, and what its answers are called. */
 USTRUCT(BlueprintType)
 struct MODULARUI_API FModularPromptRequest

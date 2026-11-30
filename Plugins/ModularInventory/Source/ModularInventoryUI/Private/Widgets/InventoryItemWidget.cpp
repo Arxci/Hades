@@ -15,7 +15,10 @@
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
+#include "ModularUIFocus.h"
+#include "Widgets/InventoryCellWidget.h"
 #include "Widgets/InventoryDragDropOperation.h"
+#include "Widgets/InventoryGridWidget.h"
 #include "Widgets/InventoryItemDetailsWidget.h"
 
 #if WITH_EDITOR
@@ -209,8 +212,24 @@ int32 UInventoryItemWidget::GetCount() const
 		return Interaction->GetHeldCount();
 	}
 
+	// In its own spot, what's left while part of the stack is held.
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
-	return Inventory ? Inventory->GetItemCount(Item) : 0;
+	const int32 ItemCount = Inventory ? Inventory->GetItemCount(Item) : 0;
+	return InventoryWidgets::GetCountLeftInSpot(ItemCount, GetHeldCount());
+}
+
+int32 UInventoryItemWidget::GetHeldCount() const
+{
+	const UInventoryUISubsystem* Interaction = bPreview ? nullptr : GetInteraction();
+	if (!Interaction)
+	{
+		return 0;
+	}
+	if (bDragVisual)
+	{
+		return Interaction->GetHeldCount();
+	}
+	return Item.IsSet() && Interaction->GetHeldItem() == Item ? Interaction->GetHeldCount() : 0;
 }
 
 void UInventoryItemWidget::Refresh()
@@ -611,14 +630,28 @@ void UInventoryItemWidget::RefreshInteraction()
 	// A drag visual stands in for the held item, so it is never held or hovered itself.
 	const UInventoryUISubsystem* Interaction = bDragVisual || !Item.IsSet() ? nullptr : GetInteraction();
 
+	// Held whole, the item in its own spot fades as Held Opacity says. With only part of the stack held, the spot shows what's left, as it is.
 	bool bChanged = false;
-	const bool bNowHeld = Interaction && Interaction->GetHeldItem() == Item;
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	const int32 HeldNow = Interaction && Interaction->GetHeldItem() == Item ? Interaction->GetHeldCount() : 0;
+	const int32 ItemCount = Inventory ? Inventory->GetItemCount(Item) : 0;
+	const bool bNowHeld = HeldNow > 0 && HeldNow >= ItemCount;
+	const bool bNowPartlyHeld = HeldNow > 0 && !bNowHeld;
 	if (bNowHeld != bHeld)
 	{
 		bHeld = bNowHeld;
 		bChanged = true;
 		SetRenderOpacity(bHeld ? DefaultRenderOpacity * HeldOpacity : DefaultRenderOpacity);
 		OnHeldChanged(bHeld);
+	}
+
+	// What's left changed, such as after a split: Count Text and Value Displays show it.
+	if (bNowPartlyHeld != bPartlyHeld || (bNowPartlyHeld && HeldNow != ShownHeldCount))
+	{
+		bPartlyHeld = bNowPartlyHeld;
+		ShownHeldCount = bNowPartlyHeld ? HeldNow : 0;
+		bChanged = true;
+		Refresh();
 	}
 
 	// While something is held, its preview shows where it goes, and a drag sends no hover events to keep this up to date.
@@ -671,12 +704,24 @@ void UInventoryItemWidget::RefreshHighlight()
 // Mouse
 FReply UInventoryItemWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (bDragVisual)
+	const bool bLeft = InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+	const bool bRight = InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton;
+	if (bDragVisual || (!bLeft && !bRight))
 	{
 		return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 	}
 
-	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	// A press is the mouse taking over from keyboard focus, on the item it's on, even under a cursor that hasn't moved. Not a gamepad's
+	// Accept, which Common UI turns into a press at the focused cell.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && !InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer()))
+	{
+		Interaction->EndFocusAim();
+		Interaction->SetHoveredItem(Item);
+	}
+
+	FReply Reply = FReply::Unhandled();
+	if (bLeft)
 	{
 		// A touch is a left press too, and held long enough, it's a long press.
 		bPressed = true;
@@ -685,13 +730,23 @@ FReply UInventoryItemWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 		{
 			StartLongPress(InMouseEvent);
 		}
-		return FReply::Handled().DetectDrag(TakeWidget(), EKeys::LeftMouseButton);
+		Reply = FReply::Handled().DetectDrag(TakeWidget(), EKeys::LeftMouseButton);
 	}
-	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	else if (RightClick(InMouseEvent))
 	{
-		return RightClick(InMouseEvent) ? FReply::Handled() : FReply::Unhandled();
+		Reply = FReply::Handled();
 	}
-	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+
+	// Items take no focus, so Slate would give the press's focus to whatever around the item does, never a cell, and keys would then go on
+	// from there. The cell under the press takes it instead, as the mouse's focus, which neither aims nor moves the hover.
+	if (Reply.IsEventHandled())
+	{
+		if (UInventoryCellWidget* Cell = FindCellAt(InMouseEvent.GetScreenSpacePosition()))
+		{
+			Reply.SetUserFocus(Cell->TakeWidget(), EFocusCause::Mouse);
+		}
+	}
+	return Reply;
 }
 
 FReply UInventoryItemWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -752,14 +807,17 @@ void UInventoryItemWidget::Click(const FPointerEvent& MouseEvent)
 		return;
 	}
 
-	const bool bTransfer = MouseEvent.IsShiftDown() && Interaction->GetStyle().bShiftClickTransfers && Interaction->GetTransferContainer().IsSet();
+	// With a gamepad, the press is its Accept, which Common UI turns into a left press at the focused cell, reaching the item drawn over it.
+	const bool bGamepad = InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer());
+	const bool bTransfer = !bGamepad && MouseEvent.IsShiftDown() && Interaction->GetStyle().bShiftClickTransfers && Interaction->GetTransferContainer().IsSet();
 	if (bTransfer)
 	{
 		Interaction->TransferItem(Item);
 	}
 	else
 	{
-		Interaction->PressPlacement(Inventory->GetItemContainer(Item), GetPlacementAt(MouseEvent.GetScreenSpacePosition()), Interaction->GetStyle().LeftClick);
+		const EInventoryItemPress Press = InventoryWidgets::GetLeftPress(Interaction->GetStyle(), bGamepad);
+		Interaction->PressPlacement(Inventory->GetItemContainer(Item), GetPlacementAt(MouseEvent.GetScreenSpacePosition()), Press);
 	}
 }
 
@@ -808,7 +866,9 @@ void UInventoryItemWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const
 		DetailsTooltip->SetItem(Item);
 	}
 
-	if (UInventoryUISubsystem* Interaction = GetInteraction())
+	// After the keyboard aimed, the mouse takes over once it moves, not as the item comes under a still cursor, such as as a menu over it closes.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && !Interaction->ShouldMouseWait())
 	{
 		Interaction->SetHoveredItem(Item);
 	}
@@ -821,13 +881,15 @@ void UInventoryItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
 	StopLongPress();
 
 	// Only the mouse moving off ends the hover, and with Keep Last Hovered Item, only reaching another item does. A menu opening over
-	// the item doesn't, and on a gamepad the focused cell decides, not the hidden cursor Common UI moves along with focus.
+	// the item doesn't, nor anything else under a cursor that hasn't moved since the keyboard aimed, and on a gamepad the focused cell decides,
+	// not the hidden cursor Common UI moves along with focus.
 	const bool bMovedOff = !GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition());
 	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
 	const bool bGamepad = Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
 	UInventoryUISubsystem* Interaction = GetInteraction();
 	const bool bKeepHover = Interaction && Interaction->GetStyle().bKeepLastHoveredItem;
-	if (!bDragVisual && bMovedOff && !bGamepad && !bKeepHover && Interaction && Interaction->GetHoveredItem() == Item)
+	const bool bMouseWaits = Interaction && Interaction->ShouldMouseWait();
+	if (!bDragVisual && bMovedOff && !bGamepad && !bKeepHover && !bMouseWaits && Interaction && Interaction->GetHoveredItem() == Item)
 	{
 		Interaction->SetHoveredItem(FInventoryItemHandle());
 	}
@@ -889,6 +951,11 @@ void UInventoryItemWidget::HandleLongPress(const FVector2D& ScreenPosition)
 
 UInventoryDragDropOperation* UInventoryItemWidget::BeginMouseDrag(const FPointerEvent& MouseEvent)
 {
+	// Part of the stack held already, such as by a split, is what the drag carries, rather than the whole stack picked up again.
+	if (bPartlyHeld && GetHeldCount() > 0)
+	{
+		return BeginDrag(GetHeldCount());
+	}
 	return BeginDrag(MouseEvent.IsShiftDown() ? FMath::Max(1, GetCount() / 2) : 0);
 }
 
@@ -962,4 +1029,17 @@ FVector2D UInventoryItemWidget::GetCursorPosition() const
 	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
 	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
 	return SlateUser ? FVector2D(SlateUser->GetCursorPosition()) : FVector2D::ZeroVector;
+}
+
+UInventoryCellWidget* UInventoryItemWidget::FindCellAt(const FVector2D& ScreenPosition) const
+{
+	// A grid's items are drawn over its cells, not in them.
+	if (CellSize > 0.0f)
+	{
+		if (const UInventoryGridWidget* Grid = ModularUI::FindEnclosing<UInventoryGridWidget>(*this))
+		{
+			return Grid->GetCellWidget(GetPlacementAt(ScreenPosition).Cell);
+		}
+	}
+	return ModularUI::FindEnclosing<UInventoryCellWidget>(*this);
 }

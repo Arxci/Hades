@@ -12,6 +12,7 @@
 #include "InventoryItemWidget.generated.h"
 
 class UImage;
+class UInventoryCellWidget;
 class UInventoryDragDropOperation;
 class UInventoryItemDefinition;
 class UInventoryItemDetailsWidget;
@@ -24,8 +25,12 @@ class UTextBlock;
  * Shows one item and lets the mouse drag it. Grids position and size it over its cells; elsewhere it takes its icon's size,
  * so put it in a Scale Box to fit a slot.
  * A left click and a right-click on it do what the Inventory UI Subsystem's style says, such as pick it up or open its item menu, or put the
- * held item down on it. A click is a press and a release on the item, so the release that ends a drag never counts as one.
+ * held item down on it. A click is a press and a release on the item, so the release that ends a drag never counts as one. A press gives
+ * focus to the cell under it, so the arrow keys go on from there. With a gamepad, Common UI turns Accept into a left press at the focused
+ * cell, which reaches the item drawn over it: that press does what the style's Accept says, not Left Click.
  * In a grid, an item picked up with the mouse is held by the cell under the cursor, which then follows the cursor from cell to cell.
+ * While part of its stack is held, such as after a split, its own spot shows what's left, with its count; Held Opacity only fades it while
+ * the whole stack is held.
  * While hovered, focused or selected it's highlighted, as Highlight When Hovered and Highlight When Selected say: Highlight shows and On
  * Highlight Changed fires.
  */
@@ -84,8 +89,14 @@ public:
 	/** Does what a double-click on the item does, as the style's Double Click says. False when that's None, so the click counts as a click. */
 	bool DoubleClick(const FPointerEvent& MouseEvent);
 
-	/** Picks the item up as a left-button drag on it does: the whole stack, or half of it with Shift. */
+	/**
+	 * Picks the item up as a left-button drag on it does: the whole stack, or half of it with Shift. A stack partly held already, such as
+	 * after a split, carries the part held.
+	 */
 	UInventoryDragDropOperation* BeginMouseDrag(const FPointerEvent& MouseEvent);
+
+	/** In a grid, the item's cell at that point on the screen, each cell taking half the gap around it. Elsewhere, the item's own placement. */
+	FInventoryPlacement GetPlacementAt(const FVector2D& ScreenPosition) const;
 
 	UFUNCTION(BlueprintPure, Category = "Inventory|Item")
 	FInventoryItemHandle GetItem() const { return Item; }
@@ -93,12 +104,24 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory|Item")
 	const UInventoryItemDefinition* GetDefinition() const;
 
-	/** On a drag visual, how many are being dragged. */
+	/**
+	 * How many it shows: in its own spot, the stack less any part of it held, such as 6 of 12 after a split, and the whole stack while all of
+	 * it, or none of it, is held; on a drag visual, how many are held.
+	 */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Item")
 	int32 GetCount() const;
 
+	/** The whole stack is held. Only then does Held Opacity fade the item in its own spot, and On Held Changed fire. */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Item")
 	bool IsHeld() const { return bHeld; }
+
+	/** Part of the stack is held, such as after a split: its own spot shows what's left, with its count, as it is. */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Item")
+	bool IsPartlyHeld() const { return bPartlyHeld; }
+
+	/** How many of the item are held, the whole stack or part of it. 0 while none are. On a drag visual, how many it carries. */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Item")
+	int32 GetHeldCount() const;
 
 	/** The mouse is over it, or gamepad focus is on one of its cells. Never while something is held. */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Item")
@@ -165,8 +188,9 @@ protected:
 	void OnItemChanged();
 
 	/**
-	 * Picked up or put down, by mouse or gamepad. This is the item in its own spot, which Held Opacity can hide; the tile that moves
-	 * with the held item is another widget, which gets On Held Item Shown.
+	 * The whole stack was picked up or put down, by mouse or gamepad. This is the item in its own spot, which Held Opacity can hide; the tile
+	 * that moves with the held item is another widget, which gets On Held Item Shown. Splitting the held stack, which leaves part of it here,
+	 * fires it with false, as the spot shows what's left; Is Partly Held says so. Picking up only part of the stack never fires it.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Item")
 	void OnHeldChanged(bool bIsHeld);
@@ -256,8 +280,9 @@ protected:
 	FText CountFormat = INVTEXT("{Count}");
 
 	/**
-	 * How much of the item still shows in its own spot while it's held, as a fraction of its opacity: 0 hides it, so only the held item
-	 * shows, where it would land or under the cursor. 1 leaves it as it is.
+	 * How much of the item still shows in its own spot while the whole stack is held, as a fraction of its opacity: 0 hides it, so only the
+	 * held item shows, where it would land or under the cursor. 1 leaves it as it is. While only part of the stack is held, the spot shows
+	 * what's left, as it is, whatever this says.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Item", meta = (ClampMin = "0", ClampMax = "1"))
 	float HeldOpacity = 1.0f;
@@ -313,9 +338,10 @@ private:
 	void RefreshHighlight();
 	void ApplyCellLayout();
 
-	/** In a grid, the item's cell at that point on the screen, each cell taking half the gap around it. Elsewhere, the item's own placement. */
-	FInventoryPlacement GetPlacementAt(const FVector2D& ScreenPosition) const;
 	FVector2D GetCursorPosition() const;
+
+	/** The cell a press at that point is on: in a grid, the cell of the item there; elsewhere, such as in a slot, the cell the item is drawn in. */
+	UInventoryCellWidget* FindCellAt(const FVector2D& ScreenPosition) const;
 
 	// Long press: a finger held on the item, on a touch screen, does the style's Long Press, timed in real time so it works while paused.
 	void StartLongPress(const FPointerEvent& TouchEvent);
@@ -332,6 +358,10 @@ private:
 	float CellGap = 0.0f;
 	bool bRotated = false;
 	bool bHeld = false;
+	bool bPartlyHeld = false;
+
+	/** How many of the stack were held as its spot last showed what's left. */
+	int32 ShownHeldCount = 0;
 	bool bHovered = false;
 	bool bSelected = false;
 	bool bHighlighted = false;

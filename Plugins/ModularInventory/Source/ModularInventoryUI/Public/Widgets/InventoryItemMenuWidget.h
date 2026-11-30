@@ -41,8 +41,8 @@ enum class EInventoryMenuActionTiming : uint8
  * with the screen's Open Item Menu. While it's open the item is selected, and nothing is held.
  * It lists the item actions of its Action Set and Actions: each on the button placed in the designer under its Button Name, or else on a
  * button made for it in Action Panel. An action can ask first, to confirm or how many, as Prompt Presentation says: inline in place of the
- * actions, over the menu, or in a dialog of its own. Description Text, the menu's and the screen's, says what the highlighted action does,
- * or why it can't run.
+ * actions, over the menu, or in a dialog of its own. Or it can confirm by its button being held instead, as its Confirm By, or else the
+ * menu's Confirm Style, says. Description Text, the menu's and the screen's, says what the highlighted action does, or why it can't run.
  * Running an action closes the menu, unless the action keeps it open. It also closes by itself when its item leaves the inventory, such as
  * when it's used up, and when its screen closes. A press passed through to another item reaches that item, as if the menu weren't open.
  * Everything else, its placement, dismissing, highlight, prompts and transitions, it gets from Modular Context Menu.
@@ -168,6 +168,9 @@ private:
 		TWeakObjectPtr<UCommonButtonBase> Button;
 		bool bAvailable = false;
 		FText UnavailableReason;
+
+		/** It confirms by its button being held, rather than with its prompt. */
+		bool bConfirmsByHold = false;
 	};
 
 	/** The item widget a press off the menu is on: the item the menu is beside, or any other item on its screen. */

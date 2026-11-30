@@ -137,6 +137,13 @@ struct MODULARUI_API FModularMenuEntry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry", meta = (EditCondition = "bAskFirst"))
 	FModularPromptRequest Prompt;
 
+	/**
+	 * How it confirms, when Prompt is a yes or no: as the menu's Confirm Style says, with the prompt, or by holding its button instead. A count
+	 * to choose always asks with the prompt.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry", meta = (EditCondition = "bAskFirst"))
+	EModularEntryConfirmStyle ConfirmStyle = EModularEntryConfirmStyle::MenuDefault;
+
 	/** The menu stays open once it's chosen. Off, choosing it closes the menu. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry")
 	bool bKeepsMenuOpen = false;
@@ -152,7 +159,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModularMenuEntryChosenSignature, F
  * then whichever the mouse or focus reached last. What it does, from Get Entry Description, shows in the menu's Description Text, and with
  * Show Description On Screen, along the bottom of the screen it opened from, as console menus say it.
  * Entries are the buttons in Menu Panel: placed in the designer, whose On Clicked you bind, or made with Add Entry, which On Entry Chosen
- * reports. An entry can ask first, to confirm or how many, inline in place of the entries, over the menu, or in a dialog of its own.
+ * reports. An entry can ask first, to confirm or how many, inline in place of the entries, over the menu, or in a dialog of its own. Or it
+ * can confirm by being held instead, as Confirm Style says.
  * Back closes it, as do the presses off it that Outside Click and Right Click say. It comes in with Open Transition, out of whatever it
  * opened beside, and plays OpenAnimation and CloseAnimation too.
  * Give the root a full-screen, hit-testable border, which can be a dim backdrop for a modal menu, so presses off the menu reach it and
@@ -329,6 +337,14 @@ protected:
 	bool IsPromptButton(UCommonButtonBase* Button) const;
 
 	/**
+	 * Makes an entry confirm by holding its button, through Common UI's Requires Hold, or puts back the Requires Hold the button had before the
+	 * menu first changed it, and returns whether the entry now confirms by holding. A button without a hold time, from its own Hold Data or the
+	 * project's Default Hold Data, could never be pressed while it requires a hold: it keeps the Requires Hold it had, false is returned so the
+	 * entry asks with its prompt instead, and the log says why. Call it each time the entries are listed, such as from Add Entry.
+	 */
+	bool SetEntryConfirmsByHold(UCommonButtonBase& Entry, bool bConfirmsByHold);
+
+	/**
 	 * Has Slate work out again what's under the cursor on the next frame, so a button hidden or moved out from under it stops looking
 	 * hovered, such as the entry whose prompt replaced the entries.
 	 */
@@ -471,6 +487,22 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt")
 	bool bConfirmStartsOnCancel = true;
 
+	/**
+	 * How entries that ask to confirm do so, unless an entry says otherwise: Prompt asks yes or no, and Hold has the player hold the entry's
+	 * button instead, with no question, through Common UI's Requires Hold. A count to choose always asks with the prompt. A hold entry's
+	 * button needs a hold time: its own Hold Data, or the project's Default Hold Data, in Project Settings > Game > Common Input Settings.
+	 * Without one, the entry asks with the prompt instead, and the log says so.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt")
+	EModularConfirmStyle ConfirmStyle = EModularConfirmStyle::Prompt;
+
+	/**
+	 * What Description Text says for an entry whose button has to be held, so the player knows to hold it before pressing it. {Description} is
+	 * what the entry does, such as "{Description} Hold to confirm.". {Description} alone adds nothing.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt")
+	FText HoldDescriptionFormat = INVTEXT("{Description}");
+
 	/** The dialog a Dialog prompt asks in. */
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (EditCondition = "PromptPresentation == EModularPromptPresentation::Dialog"))
 	TSubclassOf<UModularPromptWidget> PromptClass;
@@ -509,6 +541,9 @@ private:
 	{
 		TWeakObjectPtr<UCommonButtonBase> Button;
 		FModularMenuEntry Entry;
+
+		/** It confirms by being held, rather than with its prompt. */
+		bool bConfirmsByHold = false;
 	};
 
 	void PlaceBeside(const FBox2D& Box);
@@ -571,6 +606,9 @@ private:
 
 	/** The entry highlighted now. Kept as the menu closes. */
 	TWeakObjectPtr<UCommonButtonBase> HighlightedEntry;
+
+	/** Each entry's Requires Hold from before the menu first changed it, to put back once it no longer confirms by holding. */
+	TMap<TWeakObjectPtr<UCommonButtonBase>, bool> DesignedRequiresHold;
 
 	// Prompt
 	FModularPromptView PromptView;

@@ -21,8 +21,7 @@ UHadesInventoryScreen::UHadesInventoryScreen(const FObjectInitializer& ObjectIni
 	InteractionStyle.bSwapPicksUpOther = true;
 	InteractionStyle.bKeepLastHoveredItem = true;
 
-	// Opens on the item last highlighted, or the inventory's first cell, highlighted and in the details, with the mouse too.
-	bAimOnOpen = true;
+	// The item last selected stays selected, in the details, and the keys and a gamepad pick up from it as the screen opens again.
 	bStartOnLastItem = true;
 	bPauseGame = true;
 
@@ -32,6 +31,10 @@ UHadesInventoryScreen::UHadesInventoryScreen(const FObjectInitializer& ObjectIni
 	// The items are the second page, after the map, and the tab keys turn a held item.
 	ItemsPage = 1;
 	bTabKeysTurnHeldItem = true;
+
+	// Split is Left Ctrl, which the mouse doesn't use as a modifier, so it picks up half the stack under the cursor too, as well as the one
+	// focus is on. Shift + drag still does it with the mouse.
+	SplitWhileBrowsing = EInventorySplitWhileBrowsing::FocusedOrHoveredStack;
 
 	// The line along the bottom of the screen: what to do with a held item, or which item to choose. An item menu says what its highlighted
 	// option does there. Browsing the items, it's empty: the details panel shows what the hovered item is.

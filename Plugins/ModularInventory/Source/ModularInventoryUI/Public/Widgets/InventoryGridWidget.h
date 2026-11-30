@@ -8,6 +8,7 @@
 
 #include "InventoryTypes.h"
 #include "InventoryUITypes.h"
+#include "ModularUIFocus.h"
 
 #include "InventoryGridWidget.generated.h"
 
@@ -67,6 +68,7 @@ protected:
 	virtual bool NativeOnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 	virtual void NativeOnDragLeave(const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 	virtual bool NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
+	virtual FNavigationReply NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply) override;
 	//~ End UUserWidget Interface
 
 	/** The grid was rebuilt for a new or changed container. */
@@ -105,6 +107,17 @@ protected:
 	/** How fast the preview, and a snapped held item, glide to new cells. Higher is snappier; 0 jumps. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Grid", meta = (ClampMin = "0"))
 	float PreviewGlideSpeed = 0.0f;
+
+	/**
+	 * What Left and Right, on the arrow keys or a gamepad, do at the grid's left and right edges: Leave, the default, goes on to whatever is
+	 * beside the grid, such as equipment slots; Wrap goes round to the other end of the row; Stop stays on the edge.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Grid|Navigation")
+	EModularNavigationEdge HorizontalEdge = EModularNavigationEdge::Leave;
+
+	/** What Up and Down do at the grid's top and bottom: Leave, the default, Wrap to the other end of the column, or Stop. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Grid|Navigation")
+	EModularNavigationEdge VerticalEdge = EModularNavigationEdge::Leave;
 
 	/** Draws thin lines between the cells, under them, sized to the grid as it grows. With a Cell Gap, they run along the middle of the gaps. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Grid|Lines")

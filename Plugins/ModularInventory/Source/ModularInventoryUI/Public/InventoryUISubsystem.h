@@ -9,9 +9,11 @@
 
 #include "InventoryUISubsystem.generated.h"
 
+class FInventoryMouseWatcher;
 class UInventoryComponent;
 class ULocalPlayer;
 struct FInventoryChangeSet;
+struct FPointerEvent;
 struct FInventoryRegistry;
 
 
@@ -39,6 +41,7 @@ public:
 	static UInventoryUISubsystem* Get(const ULocalPlayer* LocalPlayer);
 
 	//~ Begin USubsystem Interface
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	//~ End USubsystem Interface
 
@@ -88,6 +91,17 @@ public:
 	/** Whether the held item is a stack of more than one that can split. */
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	bool CanSplitHeld() const;
+
+	/**
+	 * Picks up half the hovered stack, rounded down, held by the cell aimed at when that's one of its cells, or else by its middle cell, as Pick
+	 * Up does; Split Held then halves it again, and putting it down leaves the rest where it was. False when it can't, as Can Split Hovered says.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
+	bool SplitHovered();
+
+	/** Whether nothing is held, and the hovered item is a stack of more than one that can split and that the player can pick up. */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	bool CanSplitHovered() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void SetHeldCount(int32 Count);
@@ -190,6 +204,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	FInventoryItemHandle GetHoveredItem() const { return HoveredItem; }
 
+	// Focus aim: keyboard navigation aims and hovers as the mouse does, and the mouse takes over again once it moves, wherever it is.
+	/**
+	 * Focus just aimed rather than the mouse: the keyboard, such as with an arrow key or Tab, or with bByKeys false, a screen aiming at where
+	 * focus starts as it opens. Until the mouse moves, or presses, its hovers wait, so a still cursor never takes the aim back, such as when
+	 * a menu over it closes. Cells call it as the keyboard moves focus onto them. Called again while focus aims, it takes where the cursor is
+	 * now as where the mouse takes over from, such as after the cursor was moved onto the cell aimed at, and the keyboard taking over from a
+	 * screen's opening aim makes it the keyboard's.
+	 */
+	void BeginFocusAim(bool bByKeys = true);
+
+	/** The mouse took over, such as by moving or pressing: its hovers no longer wait. */
+	void EndFocusAim();
+
+	/** Whether focus aims rather than the mouse: the keyboard aimed last, or a screen as it opened, and the mouse hasn't moved or pressed since. */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	bool IsFocusAiming() const { return FocusAimCursor.IsSet(); }
+
+	/** Whether the keyboard aims now: it aimed last, such as with an arrow key or Tab, and the mouse hasn't moved or pressed since. */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	bool IsKeyboardAiming() const { return FocusAimCursor.IsSet() && bFocusAimByKeys; }
+
+	/**
+	 * Whether a hover by the mouse should wait: focus aims, and the cursor is still where it was then. The subsystem watches the mouse itself,
+	 * so focus stops aiming as soon as the mouse moves, wherever it is. Cells, item widgets and grids ask it before the mouse aims.
+	 */
+	bool ShouldMouseWait();
+
+	/** Focus started or stopped aiming, or the keyboard took the aim over from a screen's opening aim, for widgets that show it, such as cells. */
+	FSimpleMulticastDelegate OnFocusAimChanged;
+
 	// Selection: the item being acted on, such as the one whose item menu is open. Item widgets show it with On Selected Changed.
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void SetSelectedItem(FInventoryItemHandle Item);
@@ -257,7 +301,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	bool CanTakeAll() const;
 
-	/** Drops the hold, the choosing, the target, the hover and the selection. Call it when an inventory screen closes. */
+	/** Drops the hold, the choosing, the target, the hover, the selection and keyboard focus's aim. Call it when an inventory screen closes. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void ClearInteraction();
 
@@ -310,6 +354,18 @@ public:
 	FInventoryUIDroppedOutsideSignature OnDroppedOutside;
 
 private:
+	friend class FInventoryMouseWatcher;
+
+	/** The player's mouse moved, or pressed: focus stops aiming once the cursor is far enough from where it was as focus aimed. */
+	void HandlePointerMoved(const FPointerEvent& PointerEvent);
+	void HandlePointerPressed(const FPointerEvent& PointerEvent);
+
+	/** Whether a pointer event is this player's. */
+	bool IsOwnPointerEvent(const FPointerEvent& PointerEvent) const;
+
+	/** Modular UI moved the cursor onto the focused cell: where it is now is where the mouse takes over from. */
+	void HandleCursorMovedByUI();
+
 	FInventoryRegistry* GetRegistry() const;
 	UInventoryComponent* GetPlayerInventory() const;
 
@@ -335,6 +391,9 @@ private:
 	void RefreshTarget();
 	void HandleRegistryChanged(const FInventoryChangeSet& Changes);
 
+	/** Where the player's cursor is, in absolute (desktop) space. Unset without one. */
+	TOptional<FVector2D> GetCursorPosition() const;
+
 	FInventoryInteractionStyle Style;
 
 	FInventoryItemHandle HeldItem;
@@ -351,6 +410,15 @@ private:
 
 	FInventoryItemHandle HoveredItem;
 	FInventoryItemHandle SelectedItem;
+
+	/** Where the cursor was as focus last aimed. Unset once the mouse takes over. */
+	TOptional<FVector2D> FocusAimCursor;
+
+	/** Focus aims for the keyboard, rather than for a screen as it opened. */
+	bool bFocusAimByKeys = false;
+
+	/** Watches the player's mouse while focus aims, for the moment it takes over. Registered with Slate while the subsystem lives. */
+	TSharedPtr<FInventoryMouseWatcher> MouseWatcher;
 
 	bool bChoosingItem = false;
 	FInventoryItemHandle ChoosingFor;

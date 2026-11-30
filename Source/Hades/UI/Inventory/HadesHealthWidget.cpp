@@ -2,16 +2,30 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
 #include "Hades/AbilitySystem/Attributes/HadesHealthSet.h"
 
+#include "Widgets/ModularDrivenImage.h"
 #include "Widgets/ModularSegmentedMeter.h"
 
 #define LOCTEXT_NAMESPACE "HadesHealth"
+
+namespace
+{
+	/** Fills a curve with straight lines between points, each health from 0 to 1 and its value. */
+	void SetLinearKeys(FRuntimeFloatCurve& Curve, const TArray<FVector2f>& Points)
+	{
+		FRichCurve* Rich = Curve.GetRichCurve();
+		Rich->Reset();
+		for (const FVector2f& Point : Points)
+		{
+			Rich->SetKeyInterpMode(Rich->AddKey(Point.X, Point.Y), RCIM_Linear);
+		}
+	}
+}
 
 UHadesHealthWidget::UHadesHealthWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -36,6 +50,46 @@ UHadesHealthWidget::UHadesHealthWidget(const FObjectInitializer& ObjectInitializ
 
 	Statuses = { Stable, Wounded, Critical };
 	ValueFormat = LOCTEXT("ValueFormat", "{Percent}%");
+
+	// Nearly calm while healthy, rising steeply as health drops, and erratic below 8%: ((1 - health) / 0.92) ^ 1.1, in straight lines.
+	SetLinearKeys(AgitationByHealth, { FVector2f(0.0f, 1.0f), FVector2f(0.08f, 1.0f), FVector2f(0.2f, 0.86f), FVector2f(0.4f, 0.62f),
+		FVector2f(0.6f, 0.4f), FVector2f(0.8f, 0.19f), FVector2f(0.9f, 0.09f), FVector2f(1.0f, 0.0f) });
+
+	// One look while healthy, turning into the other from 80% health down to 20%.
+	SetLinearKeys(ShapeByHealth, { FVector2f(0.0f, 1.0f), FVector2f(0.2f, 1.0f), FVector2f(0.8f, 0.0f), FVector2f(1.0f, 0.0f) });
+}
+
+void UHadesHealthWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	// Statuses belong to the widget's class. A copy placed in another widget can have been saved with statuses of its own, which would
+	// otherwise hide what the class says from then on.
+	Statuses = GetDefault<UHadesHealthWidget>(GetClass())->Statuses;
+}
+
+void UHadesHealthWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+#if WITH_EDITOR
+	// The designer has no health to read, so it shows the status Preview Health Fraction meets.
+	if (IsDesignTime())
+	{
+		const int32 PreviewIndex = FindStatus(PreviewHealthFraction);
+		ApplyStatus(Statuses.IsValidIndex(PreviewIndex) ? &Statuses[PreviewIndex] : nullptr);
+		if (Meter)
+		{
+			Meter->SetPercentImmediately(PreviewHealthFraction);
+		}
+	}
+#endif
+}
+
+void UHadesHealthWidget::SetStatuses(const TArray<FHadesHealthStatus>& InStatuses)
+{
+	Statuses = InStatuses;
+	Refresh(true);
 }
 
 void UHadesHealthWidget::NativeConstruct()
@@ -128,6 +182,17 @@ void UHadesHealthWidget::Refresh(bool bAnimate)
 	const int32 NewStatusIndex = Current ? FindStatus(Fraction) : INDEX_NONE;
 	const FHadesHealthStatus* Status = Statuses.IsValidIndex(NewStatusIndex) ? &Statuses[NewStatusIndex] : nullptr;
 
+	// A loss of health flares the condition visual. Health shown as it is, such as as the widget first shows or the pawn changes, puts the
+	// visual where it is at once, rather than easing there.
+	if (bAnimate && bShownOnce && Health < OldHealth)
+	{
+		Flare = 1.0f;
+	}
+	if (!bAnimate || !bShownOnce)
+	{
+		bSnapCondition = true;
+	}
+
 	if (Meter)
 	{
 		if (bAnimate && bShownOnce)
@@ -138,26 +203,8 @@ void UHadesHealthWidget::Refresh(bool bAnimate)
 		{
 			Meter->SetPercentImmediately(Fraction);
 		}
-		if (bTintMeter && Status)
-		{
-			Meter->SetFillColor(Status->Color);
-		}
 	}
-	if (StatusText)
-	{
-		StatusText->SetText(Status ? Status->Label : FText::GetEmpty());
-		if (Status)
-		{
-			StatusText->SetColorAndOpacity(FSlateColor(Status->Color));
-		}
-	}
-	for (UImage* Image : { Pulse.Get(), PulseCore.Get() })
-	{
-		if (Image && Status)
-		{
-			Image->SetColorAndOpacity(Status->Color);
-		}
-	}
+	ApplyStatus(Status);
 	if (ValueText)
 	{
 		// Rounded up, so a sliver of health never reads as none.
@@ -181,6 +228,22 @@ void UHadesHealthWidget::Refresh(bool bAnimate)
 	}
 }
 
+void UHadesHealthWidget::ApplyStatus(const FHadesHealthStatus* Status)
+{
+	if (Meter && bTintMeter && Status)
+	{
+		Meter->SetFillColor(Status->Color);
+	}
+	if (StatusText)
+	{
+		StatusText->SetText(Status ? Status->Label : FText::GetEmpty());
+		if (Status)
+		{
+			StatusText->SetColorAndOpacity(FSlateColor(Status->Color));
+		}
+	}
+}
+
 float UHadesHealthWidget::GetBeatIntensity(float Phase)
 {
 	auto Thump = [](float Distance, float Width) { return FMath::Exp(-FMath::Square(Distance / Width)); };
@@ -195,28 +258,73 @@ void UHadesHealthWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
-	if (!Pulse)
+	// Slate's time, which runs while the game is paused, so it all keeps moving behind a paused game's menus. Calm while there's no health to
+	// read.
+	const FHadesHealthStatus* Status = Statuses.IsValidIndex(StatusIndex) ? &Statuses[StatusIndex] : nullptr;
+	const float TargetAgitation = Status ? FMath::Clamp(AgitationByHealth.GetRichCurveConst()->Eval(GetHealthFraction()), 0.0f, 1.0f) : 0.0f;
+	Agitation = bSnapCondition ? TargetAgitation : ModularUI::EaseToward(Agitation, TargetAgitation, ConditionEaseRate, InDeltaTime);
+	Flare = FlareFadeTime > 0.0f ? Flare * FMath::Exp(-InDeltaTime / FlareFadeTime) : 0.0f;
+
+	const float Intensity = TickHeart(InDeltaTime, Status);
+	if (ConditionVisual)
 	{
-		return;
+		DriveConditionVisual(Status, Intensity);
+	}
+	bSnapCondition = false;
+}
+
+float UHadesHealthWidget::TickHeart(float DeltaTime, const FHadesHealthStatus* Status)
+{
+	const float BeatsPerMinute = Status ? Status->BeatsPerMinute : 0.0f;
+	if (BeatsPerMinute <= 0.0f)
+	{
+		return 0.0f;
 	}
 
-	const FHadesHealthStatus* Status = Statuses.IsValidIndex(StatusIndex) ? &Statuses[StatusIndex] : nullptr;
-	const float BeatsPerMinute = Status ? Status->BeatsPerMinute : 0.0f;
-	float Intensity = 0.0f;
-	if (BeatsPerMinute > 0.0f)
+	const float PreviousPhase = BeatPhase;
+	BeatPhase += DeltaTime * BeatsPerMinute / 60.0f / BeatStretch;
+
+	// Halfway through the cycle the heart is still, so whether the coming beat is skipped, or followed by an extra one, is decided there, and
+	// a beat is never cut short. Both happen more as agitation rises.
+	if (PreviousPhase < 0.5f && BeatPhase >= 0.5f)
 	{
-		// Slate's time, which runs while the game is paused, so the pulse keeps beating behind a paused game's menus.
-		BeatPhase += InDeltaTime * BeatsPerMinute / 60.0f;
-		if (BeatPhase >= 1.0f)
+		bSkipBeat = FMath::FRand() < 0.1f * Agitation;
+		bExtraBeat = !bSkipBeat && FMath::FRand() < 0.12f * Agitation;
+	}
+	if (BeatPhase >= 1.0f)
+	{
+		// The next beat comes early or late, up to about a quarter of a beat at full agitation.
+		BeatPhase = FMath::Fractional(BeatPhase);
+		BeatStretch = 1.0f + (FMath::FRand() - 0.5f) * 0.55f * Agitation;
+		if (!bSkipBeat)
 		{
-			BeatPhase = FMath::Fractional(BeatPhase);
 			OnHeartbeat(BeatsPerMinute);
 		}
-		Intensity = GetBeatIntensity(BeatPhase);
 	}
 
-	Pulse->SetRenderOpacity(FMath::Lerp(PulseRestOpacity, 1.0f, Intensity));
-	Pulse->SetRenderScale(FVector2D(FMath::Lerp(1.0f, PulseBeatScale, Intensity)));
+	float Intensity = bSkipBeat ? 0.0f : GetBeatIntensity(BeatPhase);
+	if (bExtraBeat)
+	{
+		Intensity = FMath::Max(Intensity, 0.7f * FMath::Exp(-FMath::Square((BeatPhase - 0.58f) / 0.05f)));
+	}
+	return Intensity;
+}
+
+void UHadesHealthWidget::DriveConditionVisual(const FHadesHealthStatus* Status, float BeatIntensity)
+{
+	// Faster as agitation rises, and faster still for a moment after a loss. Its pace stalls and surges more, and more often, as it rises.
+	ConditionVisual->SetSpeed(FMath::Lerp(CalmSpeed, AgitatedSpeed, Agitation) + 1.5f * CalmSpeed * Flare);
+	ConditionVisual->SetIrregularity(Agitation);
+	ConditionVisual->SetIrregularityRate(FMath::Lerp(0.7f, 3.5f, Agitation));
+
+	ConditionVisual->SetScalar(AgitationParameter, Agitation);
+	ConditionVisual->SetScalar(BeatParameter, BeatIntensity);
+	ConditionVisual->SetScalar(FlareParameter, Flare);
+	if (Status)
+	{
+		ConditionVisual->SetScalar(ShapeParameter, ShapeByHealth.GetRichCurveConst()->Eval(GetHealthFraction()), bSnapCondition ? 0.0f : ConditionEaseRate);
+		ConditionVisual->SetColor(TintParameter, Status->Color, bSnapCondition ? 0.0f : TintEaseRate);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

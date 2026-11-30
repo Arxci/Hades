@@ -5,6 +5,7 @@
 #include "Engine/DataAsset.h"
 
 #include "InventoryTypes.h"
+#include "Widgets/ModularPromptTypes.h"
 
 #include "InventoryItemAction.generated.h"
 
@@ -118,7 +119,7 @@ public:
 	/**
 	 * A key that runs the action while its menu is open, by pressing its button, which shows the key with its Input Action Widget: an input
 	 * action players can rebind, mapped in an Input Mapping Context that's added for the player. Modular UI doesn't time a Hold trigger on
-	 * it. Optional.
+	 * it; while the action confirms by holding its button, its key has to be held for the button's hold time instead. Optional.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action")
 	TObjectPtr<UInputAction> InputAction;
@@ -149,6 +150,14 @@ public:
 	/** The prompt's confirm button's label, such as Discard, on buttons that are Modular Buttons. Empty keeps the button's own, such as Yes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action|Prompt", meta = (EditCondition = "Prompt != EInventoryActionPrompt::None"))
 	FText PromptConfirmLabel;
+
+	/**
+	 * How it confirms, when Prompt is Confirm: as the item menu's Confirm Style says, with the prompt, or by holding its button instead, with
+	 * no question asked, such as for Discard. Held, it runs once its button has been held for the button's hold time, and letting go first
+	 * does nothing. Only while it can run: one listed disabled is pressed at once, to say why it can't.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action|Prompt", meta = (EditCondition = "Prompt == EInventoryActionPrompt::Confirm", EditConditionHides))
+	EModularEntryConfirmStyle ConfirmBy = EModularEntryConfirmStyle::MenuDefault;
 
 	/**
 	 * The menu stays open after the action runs, and lists the actions again for the item as it's left, such as for Equip and Unequip.

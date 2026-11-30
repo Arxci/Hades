@@ -1,5 +1,6 @@
 ﻿#include "Widgets/ModularButton.h"
 
+#include "CommonInputSettings.h"
 #include "CommonTextBlock.h"
 #include "Components/BorderSlot.h"
 #include "Components/ButtonSlot.h"
@@ -8,6 +9,8 @@
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
+#include "ICommonInputModule.h"
+#include "Input/UIActionBinding.h"
 
 #include "ModularActivatableWidget.h"
 #include "ModularUIFocus.h"
@@ -64,17 +67,113 @@ void UModularButton::NativePreConstruct()
 	SetHoverLit(false);
 	ApplyTextStyle();
 	ApplyJustification();
+
+	// In the designer too, so Hold Fill shows while Requires Hold is ticked.
+	Hold.SetFill(HoldFill, HoldProgressParameter, CompletedFillTime, [this](float Progress)
+	{
+		OnHoldProgress(Progress);
+	});
+	Hold.SetRequiresHold(GetRequiresHold());
+	FitHoldFill();
 }
 
 void UModularButton::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	// Menus are reused, and a row can be left lit when its menu closed under the mouse.
+	// Menus are reused, and a row can be left lit when its menu closed under the mouse, or filled when it closed as a hold completed.
 	SetHoverLit(false);
 	ApplyTextStyle();
 	ApplyJustification();
 	RefreshKeyWidget();
+	Hold.SetRequiresHold(GetRequiresHold());
+}
+
+void UModularButton::NativeDestruct()
+{
+	Hold.Clear();
+
+	Super::NativeDestruct();
+}
+
+// Hold: Common UI times presses of the button itself and clicks it once a hold completes. The fill shows its progress, and the button's own
+// key, which Common UI would press at once and then refuse, holds through Modular UI instead (see FModularButtonHold).
+void UModularButton::UpdateHoldData(ECommonInputType CurrentInputType)
+{
+	// Common UI only gives a button without Hold Data of its own the project's Default Hold Data as it's constructed, so a hold asked for
+	// before then, such as by a menu listing its entries as it's pushed, would have no hold time yet.
+	if (!HoldData && ICommonInputModule::GetSettings().GetDefaultHoldData())
+	{
+		HoldData = ICommonInputModule::GetSettings().GetDefaultHoldData();
+	}
+
+	// Common UI calls this whenever Requires Hold is set, and as the input method changes.
+	Super::UpdateHoldData(CurrentInputType);
+	Hold.SetRequiresHold(GetRequiresHold());
+}
+
+void UModularButton::BindTriggeringInputActionToClick()
+{
+	Super::BindTriggeringInputActionToClick();
+
+	// Modular UI's holds report their progress through the binding. Common UI's button listens to its own binding, so this only adds itself
+	// should an engine version not.
+	if (const TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(TriggeringBindingHandle))
+	{
+		if (!Binding->OnHoldActionProgressed.IsBoundToObject(this))
+		{
+			Binding->OnHoldActionProgressed.AddUObject(this, &ThisClass::NativeOnActionProgress);
+		}
+	}
+}
+
+void UModularButton::HandleTriggeringActionCommited(bool& bPassthrough)
+{
+	Super::HandleTriggeringActionCommited(bPassthrough);
+}
+
+void UModularButton::HandleTriggeringActionCommited()
+{
+	// Common UI calls this as soon as the button's own key goes down, and for a button that requires a hold, then refuses the press, as no hold
+	// completed. So the key holds through Modular UI, for the button's hold time, and presses the button once that completes. A hold that just
+	// completed, of a press of the button or of the key, presses it.
+	if (GetRequiresHold() && CurrentHoldProgress < 1.0f && IsInteractionEnabled())
+	{
+		FModularButtonHold::HoldKey(*this, TriggeringBindingHandle, GetRequiredHoldTime(), FSimpleDelegate::CreateUObject(this, &ThisClass::PressAfterKeyHold));
+		return;
+	}
+	Super::HandleTriggeringActionCommited();
+}
+
+void UModularButton::PressAfterKeyHold()
+{
+	CurrentHoldProgress = 1.0f;
+	Super::HandleTriggeringActionCommited();
+}
+
+void UModularButton::HandleButtonPressed()
+{
+	// A press while the button's own hold runs, such as Accept repeating as it's held, carries on with that hold rather than starting over.
+	if (GetRequiresHold() && HoldTickerHandle.IsValid())
+	{
+		return;
+	}
+	Super::HandleButtonPressed();
+}
+
+void UModularButton::NativeOnActionProgress(float HeldPercent)
+{
+	Super::NativeOnActionProgress(HeldPercent);
+
+	Hold.ShowProgress(HeldPercent);
+}
+
+void UModularButton::HoldReset()
+{
+	Super::HoldReset();
+
+	// Common UI resets a hold let go early, and a completed one, without reporting it.
+	Hold.ShowReset();
 }
 
 void UModularButton::NativeOnEnabled()
@@ -192,6 +291,16 @@ void UModularButton::NativeOnCurrentTextStyleChanged()
 	Super::NativeOnCurrentTextStyleChanged();
 
 	ApplyTextStyle();
+
+	// Common UI calls this each time it applies the Style, such as when Set Style changes it.
+	FitHoldFill();
+}
+
+void UModularButton::FitHoldFill()
+{
+	FMargin ButtonPadding;
+	GetCurrentButtonPadding(ButtonPadding);
+	Hold.SetButtonPadding(ButtonPadding, bHoldFillCoversPadding);
 }
 
 void UModularButton::SetHoverLit(bool bInHoverLit)

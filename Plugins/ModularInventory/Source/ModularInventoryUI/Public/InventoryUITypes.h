@@ -180,8 +180,11 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	bool bShiftClickTransfers = false;
 
 	/**
-	 * The item the mouse was last over stays hovered, lit and in details panels, until the mouse reaches another item. Moving across
-	 * gaps and empty cells, or off the inventory, doesn't end it. Off, it ends as the mouse leaves the item. Gamepad focus always decides.
+	 * The selection sticks, as inventories with a details panel keep one: the item last pointed at or stepped to stays selected, lit and in
+	 * details panels, until another is. Moving the mouse across gaps and empty cells, or off the inventory, doesn't end it, and an inventory
+	 * screen selects it again as a page comes back and as the screen opens again. Before anything has been selected, nothing is. Off, only
+	 * what's under the cursor is lit for the mouse, and nothing is selected as a page comes back or the screen opens. Stepping with the keys or
+	 * a gamepad always shows where focus is.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bKeepLastHoveredItem = false;
