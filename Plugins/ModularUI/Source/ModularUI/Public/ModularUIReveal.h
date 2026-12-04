@@ -65,6 +65,9 @@ struct MODULARUI_API FModularUIReveal
 	/** Every part stops where it is. */
 	void Stop();
 
+	/** Every part jumps to where its transition ends: shown after Play In, hidden after Reverse In or Play Out. */
+	void Finish();
+
 	bool IsPlaying() const;
 
 	/** Moves every part on by Delta Time, in seconds. True while any is still playing. */

@@ -98,6 +98,26 @@ struct MODULARINVENTORY_API FInventoryPlacement
 };
 
 
+/** An item going to a spot, such as one moved aside to make room for another. */
+USTRUCT(BlueprintType)
+struct MODULARINVENTORY_API FInventoryItemMove
+{
+	GENERATED_BODY()
+
+	/** The item that moves. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory")
+	FInventoryItemHandle Item;
+
+	/** The container it goes to. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory")
+	FInventoryContainerHandle Container;
+
+	/** Where it goes in that container: in a grid, its top-left cell, and whether it's turned, which a move that makes room never changes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory")
+	FInventoryPlacement Placement;
+};
+
+
 USTRUCT(BlueprintType)
 struct MODULARINVENTORY_API FInventoryTagValue
 {
@@ -326,9 +346,9 @@ enum class EInventorySortKey : uint8
 	Name,
 	/** By the definition's Category, A to Z, such as weapons together and healing together. */
 	Category,
-	/** By the first of Tag Order the item has, such as weapons, then ammo, then healing. Items with none of them come last. */
+	/** By the first of Tag Order the item has, such as weapons, then ammo, then healing. Items with none of them come last, reversed too. */
 	TagOrder,
-	/** By the item's Value Tag value, highest first, such as its price or its weight. Items without one come last. */
+	/** By the item's Value Tag value, highest first, such as its price or its weight. Items without one come last, reversed too. */
 	TagValue,
 	/** Biggest stack first. */
 	Count
@@ -353,7 +373,10 @@ struct MODULARINVENTORY_API FInventorySortSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sorting")
 	FGameplayTag ValueTag;
 
-	/** Reverses the whole order, such as smallest first, or Z to A. */
+	/**
+	 * Flips every key's order at once, such as smallest first, then Z to A. Items without a key's tag or value stay last either way: those with
+	 * none of Tag Order's tags, and those without the Value Tag value.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sorting")
 	bool bReverse = false;
 

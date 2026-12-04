@@ -33,7 +33,8 @@ struct MODULARUI_API FModularTabDescriptor
 
 	/**
 	 * What the tab's page is for, such as "Combine items to make new ones.", shown in the Description Text of the screen the tab list is on
-	 * while the mouse is over the tab. Needs a Tab Button Class that's a Modular Tab Button.
+	 * while the pointer is on the tab and nothing on the screen shows the highlight, so the line describes the highlight whenever there is one.
+	 * Needs a Tab Button Class that's a Modular Tab Button.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tab", meta = (MultiLine = true))
 	FText Description;
@@ -122,8 +123,9 @@ protected:
 	FMargin TabPadding;
 
 	/**
-	 * As a page shows, focus goes into it: back where it was when the player left that tab, or else to the tab's Focus Widget. Off, focus
-	 * is left to the pages.
+	 * As a page shows, focus goes into it: where the screen the tab list is on says, for a screen that keeps where it was on a page itself,
+	 * such as an inventory screen's highlight; else back where it was when the player left that tab, or else to the tab's Focus Widget. Off,
+	 * focus is left to the pages.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Tab List")
 	bool bFocusPages = true;

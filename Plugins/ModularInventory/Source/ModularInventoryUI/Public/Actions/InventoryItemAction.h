@@ -143,12 +143,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action|Prompt")
 	EInventoryActionPrompt Prompt = EInventoryActionPrompt::None;
 
-	/** What the prompt asks. {Item} is the item's name, {Count} the count chosen so far, and {Max} the most there is to choose. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action|Prompt", meta = (EditCondition = "Prompt != EInventoryActionPrompt::None"))
+	/**
+	 * What the prompt asks. {Item} is the item's name, {Count} the count chosen so far, and {Max} the most there is to choose. Shown while
+	 * Prompt asks something.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action|Prompt", meta = (EditCondition = "Prompt != EInventoryActionPrompt::None", EditConditionHides))
 	FText PromptText;
 
-	/** The prompt's confirm button's label, such as Discard, on buttons that are Modular Buttons. Empty keeps the button's own, such as Yes. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action|Prompt", meta = (EditCondition = "Prompt != EInventoryActionPrompt::None"))
+	/**
+	 * The prompt's confirm button's label, such as Discard, on buttons that are Modular Buttons. Empty keeps the button's own, such as Yes.
+	 * Shown while Prompt asks something.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action|Prompt", meta = (EditCondition = "Prompt != EInventoryActionPrompt::None", EditConditionHides))
 	FText PromptConfirmLabel;
 
 	/**

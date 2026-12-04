@@ -20,6 +20,11 @@ class MODULARUI_API UModularTabButton : public UModularButton
 public:
 	UModularTabButton(const FObjectInitializer& ObjectInitializer);
 
+	//~ Begin UModularButton Interface
+	/** Tabs take no focus, so they're never the highlight: the open tab shows with the Style's Selected look. */
+	virtual bool CanBeHighlighted() const override { return false; }
+	//~ End UModularButton Interface
+
 protected:
 	//~ Begin UUserWidget Interface
 	virtual void NativePreConstruct() override;

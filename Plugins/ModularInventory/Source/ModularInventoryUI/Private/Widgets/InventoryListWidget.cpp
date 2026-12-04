@@ -3,6 +3,10 @@
 #include "Components/PanelWidget.h"
 #include "GameFramework/PlayerController.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 #include "Data/InventoryContainerLayout.h"
 #include "Data/InventoryItemDefinition.h"
 #include "InventorySubsystem.h"
@@ -10,6 +14,21 @@
 #include "InventoryWidgetHelpers.h"
 #include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventorySlotWidget.h"
+
+#if WITH_EDITOR
+void UInventoryListWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	// The list gives each entry its place, which an entry with a place of its own finds again as the player's pawn changes.
+	const UInventorySlotWidget* EntryDefaults = EntryClass ? GetDefault<UInventorySlotWidget>(EntryClass) : nullptr;
+	if (EntryDefaults && EntryDefaults->FindsOwnPlace())
+	{
+		CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryListWidget", "EntryWithOwnPlace", "Entry Class {0} has a Container Tag or a Slot Tag, so its entries find that place again as the player's pawn changes, over the one the list gave them. Clear both on the entry class: the list gives each entry its place."),
+			FText::FromString(EntryClass->GetName())));
+	}
+}
+#endif
 
 void UInventoryListWidget::NativeConstruct()
 {
@@ -219,8 +238,9 @@ void UInventoryListWidget::NativeOnDragLeave(const FDragDropEvent& InDragDropEve
 {
 	Super::NativeOnDragLeave(InDragDropEvent, InOperation);
 
+	// A drag without Snap Held Item stops being aimed here as it leaves, as it's drawn under the cursor.
 	UInventoryUISubsystem* Interaction = GetDropInteraction(InOperation);
-	if (Interaction && !Interaction->GetStyle().bSnapHeldItem && Interaction->GetTargetContainer() == Container)
+	if (Interaction && Interaction->IsHolding() && !Interaction->IsHeldItemSnapped() && Interaction->GetTargetContainer() == Container)
 	{
 		Interaction->ClearTarget();
 	}
@@ -233,5 +253,20 @@ bool UInventoryListWidget::NativeOnDrop(const FGeometry& InGeometry, const FDrag
 	{
 		return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 	}
-	return Interaction->PlaceHeld(Container, GetEndPlacement());
+
+	// Let go over an entry that refused the held item, and said so, the drop comes on to the list: the drag puts the item back, rather than the
+	// list putting it at its end.
+	UInventoryDragDropOperation* Operation = CastChecked<UInventoryDragDropOperation>(InOperation);
+	if (Operation->IsDropRefused())
+	{
+		return false;
+	}
+
+	// Refused, it says so once here, and the drag puts the held item back rather than trying again.
+	const bool bPlaced = Interaction->PlaceHeld(Container, GetEndPlacement());
+	if (!bPlaced && Interaction->IsHolding())
+	{
+		Operation->MarkDropRefused();
+	}
+	return bPlaced;
 }

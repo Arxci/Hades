@@ -1,22 +1,30 @@
 ﻿#include "ModularActivatableWidget.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "Blueprint/WidgetTree.h"
+#include "CommonButtonBase.h"
 #include "CommonUITypes.h"
 #include "Components/TextBlock.h"
+#include "CoreGlobals.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "HAL/PlatformTime.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputTypes.h"
 #include "InputAction.h"
+#include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Layout/WidgetPath.h"
+#include "Slate/SObjectWidget.h"
 #include "Sound/SoundBase.h"
 #include "UObject/UnrealType.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
+#include "Widgets/SViewport.h"
 
 #if WITH_EDITOR
-#include "Blueprint/WidgetTree.h"
 #include "Editor/WidgetCompilerLog.h"
 #endif
 
@@ -31,15 +39,21 @@
 #define LOCTEXT_NAMESPACE "ModularActivatableWidget"
 
 /**
- * Keeps double-clicks from a closing widget and from everything on it, as the widget's preview keeps every other press from them. Slate
- * sends the second of two quick presses as a double-click, which goes straight to what's under the cursor and bubbles up from there with no
- * preview, so without this a button on the widget would take it as a press. Only a double-click Slate would send into the widget is kept
- * from it: one on something drawn over it, or under it past its empty space, goes where it would anyway.
+ * Keeps from an open widget, and from everything on it, the input Slate gives no preview of, as the widget's previews keep every other press
+ * and key from them while it closes:
+ * - While it closes, double-clicks, the stick and the wheel, so nothing on it reacts.
+ * - In the half second after it opened, a left double-click: the second click of the click that opened it. Slate sends the second of two
+ *   quick presses as a double-click, which goes straight to what's under the cursor and bubbles up from there, and a button takes it as a
+ *   press, such as a dialog's answer that opened under the cursor. The widget's Native On Opening Double Click gets it first.
+ * - Double-clicks the widget keeps from its content itself, as Keeps Press From Content says, such as on a prompt's answers until the pointer
+ *   moves.
+ * Only input Slate would send into the widget is kept from it: input on something drawn over it, or under it past its empty space, goes where
+ * it would anyway.
  */
-class FModularUIClosingGuard final : public IInputProcessor
+class FModularUIInputGuard final : public IInputProcessor
 {
 public:
-	explicit FModularUIClosingGuard(const UModularActivatableWidget& InWidget) : Widget(&InWidget)
+	explicit FModularUIInputGuard(UModularActivatableWidget& InWidget) : Widget(&InWidget)
 	{
 	}
 
@@ -50,32 +64,73 @@ public:
 
 	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
 	{
-		const UModularActivatableWidget* Closing = Widget.Get();
-		const TSharedPtr<SWidget> SlateWidget = Closing && Closing->IsClosing() ? Closing->GetCachedWidget() : TSharedPtr<SWidget>();
-		if (!SlateWidget)
+		UModularActivatableWidget* Guarded = Widget.Get();
+		if (!Guarded)
 		{
 			return false;
 		}
 
-		// The widgets the double-click would go to, found as Slate finds them.
-		const FVector2D Position = MouseEvent.GetScreenSpacePosition();
-		const FWidgetPath Path = SlateApp.LocateWindowUnderMouse(Position, SlateApp.GetInteractiveTopLevelWindows(), /*bIgnoreEnabledStatus*/ false,
-			static_cast<int32>(MouseEvent.GetUserIndex()));
-		for (int32 Index = 0; Index < Path.Widgets.Num(); ++Index)
+		// Decided before the widgets under the cursor are found, as most double-clicks aren't kept.
+		const bool bClosing = Guarded->IsClosing();
+		const bool bLeftButton = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+		const bool bKept = ModularUI::ShouldKeepDoubleClick(FPlatformTime::Seconds() - Guarded->OpenedTime, bLeftButton, bClosing);
+		if (!bKept && !Guarded->KeepsPressFromContent(MouseEvent))
 		{
-			if (&Path.Widgets[Index].Widget.Get() == SlateWidget.Get())
-			{
-				return true;
-			}
+			return false;
 		}
-		return false;
+		if (!IsOnPointerPath(SlateApp, MouseEvent, *Guarded))
+		{
+			return false;
+		}
+
+		// The second click of the click that opened it: the widget may use it, such as to pass it on to what it opened for.
+		if (bKept && !bClosing)
+		{
+			Guarded->NativeOnOpeningDoubleClick(MouseEvent);
+		}
+		return true;
 	}
 
-	virtual const TCHAR* GetDebugName() const override { return TEXT("ModularUIClosingGuard"); }
+	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
+	{
+		// The stick moves focus from the focused widget with no preview, so while it closes, it's kept from the widget it's on.
+		const UModularActivatableWidget* Guarded = Widget.Get();
+		if (!Guarded || !Guarded->IsClosing())
+		{
+			return false;
+		}
+		ULocalPlayer* LocalPlayer = Guarded->GetOwningLocalPlayer();
+		const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+		const TSharedPtr<SWidget> SlateWidget = Guarded->GetCachedWidget();
+		return SlateUser && SlateWidget && SlateUser->GetUserIndex() == static_cast<int32>(InAnalogInputEvent.GetUserIndex())
+			&& SlateUser->IsWidgetInFocusPath(SlateWidget);
+	}
+
+	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override
+	{
+		// The wheel scrolls what's under the cursor with no preview, so while it closes, it's kept from the widget it's over.
+		const UModularActivatableWidget* Guarded = Widget.Get();
+		return Guarded && Guarded->IsClosing() && IsOnPointerPath(SlateApp, InWheelEvent, *Guarded);
+	}
+
+	virtual const TCHAR* GetDebugName() const override { return TEXT("ModularUIInputGuard"); }
 	//~ End IInputProcessor Interface
 
 private:
-	TWeakObjectPtr<const UModularActivatableWidget> Widget;
+	/** Whether the widget is among those a pointer event would go to, found as Slate finds them. */
+	static bool IsOnPointerPath(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent, const UModularActivatableWidget& Guarded)
+	{
+		const TSharedPtr<SWidget> SlateWidget = Guarded.GetCachedWidget();
+		if (!SlateWidget)
+		{
+			return false;
+		}
+		const FWidgetPath Path = SlateApp.LocateWindowUnderMouse(FVector2D(MouseEvent.GetScreenSpacePosition()), SlateApp.GetInteractiveTopLevelWindows(),
+			/*bIgnoreEnabledStatus*/ false, static_cast<int32>(MouseEvent.GetUserIndex()));
+		return Path.ContainsWidget(SlateWidget.Get());
+	}
+
+	TWeakObjectPtr<UModularActivatableWidget> Widget;
 };
 
 UModularActivatableWidget::UModularActivatableWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
@@ -83,6 +138,21 @@ UModularActivatableWidget::UModularActivatableWidget(const FObjectInitializer& O
 	// Without Close Reverses Open, everything fades out together, where it is.
 	CloseTransition.Duration = 0.2f;
 	CloseTransition.bSlide = false;
+}
+
+void UModularActivatableWidget::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Keep Last Description became Always Show Highlight, one setting for every menu, so there's nothing to carry over: a widget that had it off
+	// is named, once as its class loads, until it's saved again, which drops the old value.
+	if (!bKeepLastDescription_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] %s had Keep Last Description off. It's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, decides it for every menu. Off, the description line goes back to Default Description while the pointer is over nothing. Save the widget to stop this warning."),
+			*GetPathNameSafe(GetClass()));
+	}
+#endif
 }
 
 TOptional<FUIInputConfig> UModularActivatableWidget::GetDesiredInputConfig() const
@@ -106,21 +176,34 @@ void UModularActivatableWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bl
 {
 	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
 
-	// Only menus need somewhere for gamepad focus to start. Subclasses in C++, such as context menus, usually find it themselves.
+	// A Modular Activatable Widget placed inside this one, such as a page, stops the keys at its edges with Stop or Wrap, so they can't reach
+	// the rest of this widget.
+	TArray<UWidget*> Placed;
+	if (UWidget* Root = BlueprintWidgetTree.RootWidget.Get())
+	{
+		Placed.Add(Root);
+		UWidgetTree::ForWidgetAndChildren(Root, [&Placed](UWidget* Widget)
+		{
+			Placed.Add(Widget);
+		});
+	}
+	for (const UWidget* Widget : Placed)
+	{
+		const UModularActivatableWidget* Nested = Cast<UModularActivatableWidget>(Widget);
+		if (Nested && Nested->GetNavigationEdge() != EModularNavigationEdge::Leave)
+		{
+			CompileLog.Note(FText::Format(LOCTEXT("NestedNavigationEdge", "{0} is a Modular Activatable Widget placed inside this one, and its Navigation Edge, {1}, keeps the arrow keys, Tab and a gamepad inside it, so they can't reach the rest of this widget. Set its Navigation Edge to Leave, unless it should keep them, as a menu over the rest does."),
+				FText::FromName(Widget->GetFName()), StaticEnum<EModularNavigationEdge>()->GetDisplayNameTextByValue(static_cast<int64>(Nested->GetNavigationEdge()))));
+		}
+	}
+
+	// Only menus need somewhere for gamepad focus to start, and a menu without one starts on its first button. Subclasses in C++, such as
+	// context menus, usually find it themselves.
 	if (InputConfig != EModularUIInputMode::Menu || GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularActivatableWidget, BP_GetDesiredFocusTarget)))
 	{
 		return;
 	}
-
-	const FText Message = LOCTEXT("NoFocusTarget", "Get Desired Focus Target isn't implemented, so gamepad focus has nowhere to start on this menu. If its C++ parent finds one, ignore this.");
-	if (GetParentNativeClass(GetClass()) == UModularActivatableWidget::StaticClass())
-	{
-		CompileLog.Warning(Message);
-	}
-	else
-	{
-		CompileLog.Note(Message);
-	}
+	CompileLog.Note(LOCTEXT("NoFocusTarget", "Get Desired Focus Target isn't implemented, so the keys and a gamepad start on this menu's first button, in the designer's order, looking inside the user widgets on it too. Implement it to start somewhere else. If its C++ parent finds a start of its own, that one is used."));
 }
 
 void UModularActivatableWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
@@ -160,6 +243,28 @@ void UModularActivatableWidget::ValidateCompiledDefaults(IWidgetCompilerLog& Com
 	{
 		CompileLog.Warning(LOCTEXT("NoAccept", "Confirm Display Name is set, but the project's Common UI Input Data has no Accept to show it beside: give it a Default Click Action, or an Enhanced Input Click Action."));
 	}
+
+	// While the game takes input, a captured mouse can't point at anything, which is right for a HUD the player plays through, and wrong for a
+	// widget meant to be stepped through, as a Desired Focus Target suggests.
+	const bool bGameInput = InputConfig == EModularUIInputMode::Game || InputConfig == EModularUIInputMode::GameAndMenu;
+	const bool bCapturesMouse = GameMouseCaptureMode == EMouseCaptureMode::CapturePermanently || GameMouseCaptureMode == EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown;
+	if (bGameInput && bCapturesMouse && GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularActivatableWidget, BP_GetDesiredFocusTarget)))
+	{
+		CompileLog.Note(LOCTEXT("CapturedWithFocusTarget", "Game Mouse Capture Mode captures the mouse while the game takes input, so the cursor is hidden and the mouse can't point at this widget's buttons, yet it has a Desired Focus Target. Right for a HUD the player plays through; for a widget the player points at, use Input Config Menu, or set Game Mouse Capture Mode to No Capture."));
+	}
+
+	// The world stops while the game still takes input.
+	if (bPauseGame && InputConfig == EModularUIInputMode::GameAndMenu)
+	{
+		CompileLog.Note(LOCTEXT("PauseWithGameInput", "Pause Game is on while Input Config is Game And Menu, so the world stops while the game still takes input: the player can't move while this is open. Use Input Config Menu for a widget that pauses, or turn Pause Game off for one the player keeps playing through."));
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (!bKeepLastDescription_DEPRECATED)
+	{
+		CompileLog.Warning(LOCTEXT("KeepLastDescriptionGone", "Keep Last Description was off on this widget, and it's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, decides it for every menu now. Off, the description line goes back to Default Description while the pointer is over nothing; on, it keeps describing the highlight. Save the widget to stop this warning."));
+	}
+#endif
 }
 #endif
 
@@ -172,6 +277,7 @@ void UModularActivatableWidget::NativeOnInitialized()
 	AddRevealParts(Reveal);
 
 	RegisterConfirmAction();
+	RegisterPresenceBinding();
 	for (const UInputAction* CloseInputAction : CloseInputActions)
 	{
 		RegisterInputAction(CloseInputAction, bShowCloseInputActions, FSimpleDelegate::CreateUObject(this, &ThisClass::CloseWidget));
@@ -185,19 +291,81 @@ void UModularActivatableWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	// Back on screen while it's still closing, such as after being taken off it partway: double-clicks are kept from it again.
-	if (bClosing)
+	// Back on screen while it's open, such as after being taken off it partway through a close: its input is guarded again.
+	if (IsActivated())
 	{
-		AddClosingGuard();
+		AddInputGuard();
 	}
 }
 
 void UModularActivatableWidget::NativeDestruct()
 {
-	// Off screen, there's nothing to keep double-clicks from.
-	RemoveClosingGuard();
+	// Off screen, there's nothing to guard.
+	RemoveInputGuard();
+	StopWatchingNavigationInput();
+
+	// Taken off its layer while covered, such as with the layer cleared, it never shows again from under the widget over it: it's closed, so
+	// it stops asking for the pause, and its next opening starts afresh.
+	if (bCovered)
+	{
+		bCovered = false;
+		SetPauseRequested(false);
+		ForgetFocus();
+		SaidDescriptions.Reset();
+		HighlightedDescription = FText::GetEmpty();
+		HighlightedSource.Reset();
+		RefreshDescription();
+	}
 
 	Super::NativeDestruct();
+}
+
+void UModularActivatableWidget::RegisterPresenceBinding()
+{
+	// Accept is bound already with Confirm. A widget showing every action it binds, with Display in Action Bar, would show this one too.
+	if (HasConfirmAction() || bDisplayInActionBar || !ModularUI::HasAcceptAction())
+	{
+		return;
+	}
+
+	// Not consuming it, and doing nothing, lets Accept reach the focused button, as Confirm's binding does.
+	FBindUIActionArgs PresenceArgs = ModularUI::MakeAcceptBindArgs(/*bShouldDisplayInActionBar*/ false, FSimpleDelegate::CreateWeakLambda(this, [] {}));
+	PresenceArgs.bConsumeInput = false;
+	RegisterUIActionBinding(PresenceArgs);
+}
+
+void UModularActivatableWidget::SetPushedLayer(UCommonActivatableWidgetContainerBase* Layer)
+{
+	// Pushed afresh, such as a widget its layer reuses: whatever it was covered under before is over, and this opening starts afresh.
+	PushedLayer = Layer;
+	if (bCovered)
+	{
+		bCovered = false;
+		SetPauseRequested(false);
+		ForgetFocus();
+	}
+}
+
+bool UModularActivatableWidget::IsCoveredOnLayer() const
+{
+	// Covered when it's deactivated while another widget sits above it in its stack's list: a stack lists the widget pushed onto it before
+	// deactivating the one below, and one going away is still the last in the list as it's deactivated. A queue shows the first in its list,
+	// with the rest waiting, so it never covers.
+	const UCommonActivatableWidgetStack* Stack = Cast<UCommonActivatableWidgetStack>(PushedLayer.Get());
+	if (!Stack)
+	{
+		return false;
+	}
+	const auto& Listed = Stack->GetWidgetList();
+	for (int32 Index = 0; Index < Listed.Num(); ++Index)
+	{
+		const UCommonActivatableWidget* Entry = Listed[Index];
+		if (Entry == this)
+		{
+			return Index < Listed.Num() - 1;
+		}
+	}
+	return false;
 }
 
 FUIActionBindingHandle UModularActivatableWidget::RegisterInputAction(const UInputAction* InputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate& OnExecuteAction)
@@ -233,33 +401,67 @@ void UModularActivatableWidget::NativeOnActivated()
 {
 	Super::NativeOnActivated();
 
+	// Shown again as the widget pushed over it on its layer went: it was only put aside, so it comes back as it was, without its opening.
+	const bool bUncovered = bCovered;
+	bCovered = false;
+
 	SetClosing(false);
 	AwaitedAnimation.Reset();
 	AfterClosing = TFunction<void()>();
 	SetPauseRequested(bPauseGame);
-	if (OpenSound)
+	OpenedTime = FPlatformTime::Seconds();
+	if (!bUncovered)
 	{
-		UGameplayStatics::PlaySound2D(this, OpenSound);
-	}
+		if (OpenSound)
+		{
+			UGameplayStatics::PlaySound2D(this, OpenSound);
+		}
 
-	// From the start, as Common UI reuses widgets from however they last closed.
-	Reveal.PlayIn();
-	if (OpenAnimation)
-	{
-		PlayAnimation(OpenAnimation);
+		// From the start, as Common UI reuses widgets from however they last closed.
+		Reveal.PlayIn();
+		if (OpenAnimation)
+		{
+			PlayAnimation(OpenAnimation);
+		}
 	}
 	StartTicker();
 	RefreshDescription();
 	StartKeepingFocus();
+	StartWatchingNavigationInput();
+	StartWatchingBoundActions();
+	AddInputGuard();
+
+	// Covered, it took no input, so taking it again brings focus back too, should Common UI route input to it only later.
+	bLostInput = bUncovered;
+
+	// Back where focus was before it was covered, after Common UI gives its Desired Focus Target focus. Opening afresh, a menu without a
+	// Desired Focus Target starts on its first button, unless something has focus on it by then.
+	if (bUncovered)
+	{
+		ReturnFocusWhenDrawn(/*bOnlyIfLost*/ false);
+	}
+	else if (!GetDesiredFocusTarget())
+	{
+		ReturnFocusWhenDrawn(/*bOnlyIfLost*/ true);
+	}
+
+	// What it covers under a still pointer stops looking hovered, and what's under the pointer on it does.
+	if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
+	{
+		CursorSubsystem->RefreshHoverUnderCursor();
+	}
 }
 
 FNavigationReply UModularActivatableWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
 {
-	// Reached only when nothing inside it set navigation for the press.
-	FNavigationReply FirstPress = InDefaultReply;
-	if (ShowFocusForFirstPress(FirstPress))
+	// Reached only when nothing inside it set navigation for the press. A probe only asks how navigation is bounded, so it changes nothing.
+	if (!ModularUI::IsProbingNavigation())
 	{
-		return FirstPress;
+		FNavigationReply HighlightReply = InDefaultReply;
+		if (SendPressToHighlight(HighlightReply) || ShowHighlightForFirstPress(nullptr, HighlightReply))
+		{
+			return HighlightReply;
+		}
 	}
 
 	// Navigation Edge keeps focus on it, or wraps it.
@@ -267,64 +469,131 @@ FNavigationReply UModularActivatableWidget::NativeOnNavigation(const FGeometry& 
 	return ModularUI::MakeEdgeReply(NavigationEdge, InNavigationEvent.GetNavigationType(), Reply);
 }
 
-bool UModularActivatableWidget::ShowFocusForFirstPress(FNavigationReply& OutReply)
+// The first press: the first arrow key, Tab or gamepad direction after the player pointed with the mouse. With First Press Shows Highlight,
+// and Always Show Highlight off, it only shows the highlight where it is when the player couldn't see it there, as the pointer was over
+// nothing; otherwise it moves, as every press does.
+bool UModularActivatableWidget::ShowHighlightForFirstPress(const UWidget* From, FNavigationReply& OutReply)
 {
 	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
-	UModularUICursorSubsystem* CursorSub = UModularUICursorSubsystem::Get(LocalPlayer);
+	UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer);
 	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
-	if (!CursorSub || !SlateUser || !CursorSub->ConsumeFirstPress())
+	if (!CursorSubsystem || !SlateUser || !CursorSubsystem->IsFirstPressPending() || !IsActivated() || bClosing || ModularUI::IsProbingNavigation())
 	{
 		return false;
 	}
 
-	// The widget on this one the mouse is over that takes focus, such as a button: the keys go on from where the mouse was. Already focused,
-	// the player sees where focus is, so the press moves on from it.
+	// With Always Show Highlight on, the highlight shows wherever it is, so the press moves at once.
+	const UModularUISettings* Settings = GetDefault<UModularUISettings>();
+	if (Settings->bAlwaysShowHighlight || !Settings->bFirstPressShowsFocus)
+	{
+		CursorSubsystem->ConsumeFirstPress();
+		return false;
+	}
+
+	// Where the highlight is. While it isn't drawn, such as a cell on a page still coming in, the press is left for whatever asks next.
+	UWidget* Target = FindFirstPressTarget();
+	const TSharedPtr<SWidget> TargetSlate = Target && Target != this && ModularUI::IsWidgetDrawn(*Target) ? Target->GetCachedWidget() : TSharedPtr<SWidget>();
+	if (!TargetSlate)
+	{
+		return false;
+	}
+	CursorSubsystem->ConsumeFirstPress();
+
+	// The player saw the highlight there, such as on the button under the pointer, so the press moves on from it.
+	const bool bFocused = Target == From || SlateUser->IsWidgetInFocusPath(TargetSlate);
+	if (bFocused && IsHighlightShownOn(*Target))
+	{
+		return false;
+	}
+
+	// It shows there: where focus is already, going to the widget it's on moves it nowhere; elsewhere, focus goes there as navigation.
 	const TSharedPtr<SWidget> Focused = SlateUser->GetFocusedWidget();
-	TSharedPtr<SWidget> UnderCursor;
-	const TSharedPtr<SWidget> Self = GetCachedWidget();
-	const FWidgetPath Path = FSlateApplication::Get().LocateWindowUnderMouse(FVector2D(SlateUser->GetCursorPosition()),
-		FSlateApplication::Get().GetInteractiveTopLevelWindows(), /*bIgnoreEnabledStatus*/ false, SlateUser->GetUserIndex());
-	if (Self && Path.ContainsWidget(Self.Get()))
+	OutReply = FNavigationReply::Explicit(bFocused && Focused ? Focused : TargetSlate);
+	return true;
+}
+
+bool UModularActivatableWidget::SendPressToHighlight(FNavigationReply& OutReply)
+{
+	// Focus on this widget itself, rather than anything on it, such as after a click on its empty space, reaches nothing in any direction, so
+	// the press goes to where the highlight should be, as Keep Focus would send focus a frame later. Never on a widget the game takes input
+	// through too, such as a HUD, whose buttons must not take focus from play.
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const bool bMenu = InputConfig == EModularUIInputMode::Menu || InputConfig == EModularUIInputMode::Default;
+	if (!bMenu || !IsActivated() || bClosing || ModularUI::GetFocusPlace(*this, LocalPlayer) != ModularUI::EFocusPlace::WidgetItself)
 	{
-		for (int32 Index = Path.Widgets.Num() - 1; Index >= 0 && &Path.Widgets[Index].Widget.Get() != Self.Get(); --Index)
-		{
-			if (Path.Widgets[Index].Widget->SupportsKeyboardFocus())
-			{
-				UnderCursor = Path.Widgets[Index].Widget;
-				break;
-			}
-		}
+		return false;
 	}
-	if (UnderCursor && UnderCursor == Focused)
+	UWidget* Target = FindFirstPressTarget();
+	if (!Target || Target == this || !ModularUI::IsWidgetDrawn(*Target))
 	{
 		return false;
 	}
 
-	// Focus shows there, or stays where it is and shows: going to the widget it's on moves it nowhere. On this one itself, as after a click on
-	// its empty space, it shows on its Desired Focus Target, where it should be.
-	TSharedPtr<SWidget> ShowOn = UnderCursor ? UnderCursor : Focused;
-	if (ShowOn && ShowOn == Self)
+	// The press shows the highlight there, so it answers a first press too.
+	if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer))
 	{
-		UWidget* Target = GetDesiredFocusTarget();
-		ShowOn = Target && Target != this && ModularUI::IsWidgetDrawn(*Target) ? Target->GetCachedWidget() : TSharedPtr<SWidget>();
+		CursorSubsystem->ConsumeFirstPress();
 	}
-	if (!ShowOn)
-	{
-		return false;
-	}
-	OutReply = FNavigationReply::Explicit(ShowOn);
+	OutReply = FNavigationReply::Explicit(Target->GetCachedWidget());
 	return true;
+}
+
+UWidget* UModularActivatableWidget::FindFirstPressTarget() const
+{
+	UWidget* Focused = ModularUI::FindFocusedWidgetIn(*this, GetOwningLocalPlayer());
+	return Focused && Focused != this ? Focused : GetFocusReturnTarget();
+}
+
+UWidget* UModularActivatableWidget::GetFocusReturnTarget() const
+{
+	// Where focus was, while it's still there to take it, such as the button that opened a dialog over this widget. While this widget isn't
+	// drawn, such as as it shows again from under another, whether that button is drawn can't be told yet, so it's trusted.
+	UWidget* Remembered = RememberedFocus.Get();
+	const bool bRememberedShown = Remembered && Remembered != this && Remembered->IsVisible() && Remembered->GetIsEnabled();
+	if (bRememberedShown && (!ModularUI::IsWidgetDrawn(*this) || ModularUI::IsWidgetDrawn(*Remembered)))
+	{
+		return Remembered;
+	}
+	if (UWidget* Target = GetDesiredFocusTarget())
+	{
+		return Target;
+	}
+
+	// A menu that names no start starts on its first button. Never a widget the game takes input through too, such as a HUD, whose buttons
+	// must not take focus from play.
+	return InputConfig == EModularUIInputMode::Menu ? ModularUI::FindFirstFocusableWidget(*this) : nullptr;
+}
+
+bool UModularActivatableWidget::IsHighlightShownOn(const UWidget& Widget) const
+{
+	return GetDefault<UModularUISettings>()->bAlwaysShowHighlight || Widget.IsHovered();
 }
 
 void UModularActivatableWidget::NativeOnDeactivated()
 {
-	StopKeepingFocus();
+	// Deactivated as a widget is pushed over it on its own layer, rather than closed: it's only put aside, so it keeps its pause request, where
+	// focus was and what it says, plays no sound, and comes back as it was. One that was closing as it was covered is closed.
+	const bool bWasClosing = bClosing;
+	bCovered = !bWasClosing && IsCoveredOnLayer();
 
-	// The reveal stops where it got to: hidden after a close, and cut short by anything else. The next opening starts it afresh.
+	StopKeepingFocus();
+	StopWatchingNavigationInput();
+	StopWatchingBoundActions();
+	RemoveInputGuard();
+
+	// The reveal stops where it got to: hidden after a close, and cut short by anything else, but shown in full while it's covered, as it
+	// comes back without its opening. The next opening starts it afresh.
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	TickHandle = FTSTicker::FDelegateHandle();
 	ModularUI::CancelCallWhenDrawn(DrawnHandle);
-	Reveal.Stop();
+	if (bCovered)
+	{
+		Reveal.Finish();
+	}
+	else
+	{
+		Reveal.Stop();
+	}
 	if (const UWidgetAnimation* Awaited = AwaitedAnimation.Get())
 	{
 		StopAnimation(Awaited);
@@ -332,22 +601,34 @@ void UModularActivatableWidget::NativeOnDeactivated()
 	AwaitedAnimation.Reset();
 
 	// Closed some other way while closing, such as at once: what was to happen after the close doesn't.
-	const bool bWasClosing = bClosing;
 	SetClosing(false);
 	AfterClosing = TFunction<void()>();
-	SetPauseRequested(false);
+	if (!bCovered)
+	{
+		SetPauseRequested(false);
+	}
 
 	// A close that played made its sound as it started.
-	if (!bWasClosing && CloseSound)
+	if (!bWasClosing && !bCovered && CloseSound)
 	{
 		UGameplayStatics::PlaySound2D(this, CloseSound);
 	}
 
-	// Common UI reuses widgets, so what was said and highlighted doesn't carry over to the next opening.
-	SaidDescriptions.Reset();
-	HighlightedDescription = FText::GetEmpty();
-	HighlightedSource.Reset();
+	// Common UI reuses widgets, so what was said, highlighted and focused doesn't carry over to the next opening.
+	if (!bCovered)
+	{
+		SaidDescriptions.Reset();
+		HighlightedDescription = FText::GetEmpty();
+		HighlightedSource.Reset();
+		ForgetFocus();
+	}
 	RefreshDescription();
+
+	// What it uncovers under a still pointer looks hovered as it is.
+	if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
+	{
+		CursorSubsystem->RefreshHoverUnderCursor();
+	}
 
 	Super::NativeOnDeactivated();
 }
@@ -372,7 +653,7 @@ void UModularActivatableWidget::CloseWidget()
 	CloseWidgetThen(TFunction<void()>());
 }
 
-void UModularActivatableWidget::CloseWidgetThen(TFunction<void()>&& AfterClose)
+void UModularActivatableWidget::CloseWidgetThen(TFunction<void()>&& AfterClose, bool bPlayCloseSound)
 {
 	if (bClosing || !IsActivated())
 	{
@@ -384,7 +665,7 @@ void UModularActivatableWidget::CloseWidgetThen(TFunction<void()>&& AfterClose)
 	AfterClosing = MoveTemp(AfterClose);
 	ModularUI::CancelCallWhenDrawn(DrawnHandle);
 	SetPauseRequested(false);
-	if (CloseSound)
+	if (CloseSound && bPlayCloseSound)
 	{
 		UGameplayStatics::PlaySound2D(this, CloseSound);
 	}
@@ -420,6 +701,12 @@ void UModularActivatableWidget::CloseWidgetThen(TFunction<void()>&& AfterClose)
 	NativeOnCloseStarted();
 	OnCloseStarted();
 
+	// Nothing on it takes the pointer any more, so what was hovered under a still pointer stops looking it.
+	if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
+	{
+		CursorSubsystem->RefreshHoverUnderCursor();
+	}
+
 	// At once, when there's nothing to play.
 	StartTicker();
 	FinishClosingWhenDone();
@@ -441,13 +728,15 @@ void UModularActivatableWidget::FocusWhenDrawn(UWidget* Target)
 	});
 }
 
-// Keep Focus: Slate sends a key only along the focused path, so a menu whose focus is on nothing, on the game viewport, or on the menu
-// itself, which reaches nothing focusable in any direction, ignores the arrow keys, Tab and the gamepad. Focus goes back to the Desired Focus
-// Target then, as Common UI gives it as the menu opens. Focus set this way isn't navigation, so it doesn't move the mouse's hover.
+// Focus: each focus change is watched while it's open. Where focus goes on it is remembered, so focus can come back there: as a dialog over it
+// closes, as a widget pushed over it on its layer goes, and when focus is lost. Slate sends a key only along the focused path, so a menu whose
+// focus is on nothing, on the game viewport, on the menu itself, which reaches nothing focusable in any direction, or on a widget under it,
+// ignores the arrow keys, Tab and the gamepad, or sends them where nothing should act: with Keep Focus or Always Show Highlight, focus goes
+// back then. Focus set this way isn't navigation, so it doesn't move the mouse's hover.
 void UModularActivatableWidget::StartKeepingFocus()
 {
 	StopKeepingFocus();
-	if (!bKeepFocus || !FSlateApplication::IsInitialized())
+	if (!FSlateApplication::IsInitialized())
 	{
 		return;
 	}
@@ -481,8 +770,44 @@ void UModularActivatableWidget::HandleSlateFocusChanging(const FFocusEvent& Focu
 	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
 	if (SlateUser && FocusEvent.GetUser() == SlateUser->GetUserIndex())
 	{
+		RememberFocus(NewFocusedWidgetPath, NewFocusedWidget);
 		ScheduleFocusCheck();
 	}
+}
+
+void UModularActivatableWidget::RememberFocus(const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget)
+{
+	// Only focus going onto something on it while it takes input, so never focus that Tab or a click sent under a menu over it.
+	const TSharedPtr<SWidget> SlateWidget = GetCachedWidget();
+	if (!NewFocusedWidget || !SlateWidget || NewFocusedWidget == SlateWidget || !NewFocusedWidgetPath.ContainsWidget(SlateWidget.Get()) || !IsTakingInput())
+	{
+		return;
+	}
+
+	// The user widget focus goes to, such as a button or a row, or a widget placed straight on this one, such as a slider.
+	UWidget* Focused = ModularUI::FindUserWidgetOnPath(NewFocusedWidgetPath, *this);
+	if (Focused == this && WidgetTree)
+	{
+		Focused = nullptr;
+		WidgetTree->ForEachWidget([&Focused, &NewFocusedWidget](UWidget* Widget)
+		{
+			if (!Focused && Widget && Widget->GetCachedWidget() == NewFocusedWidget)
+			{
+				Focused = Widget;
+			}
+		});
+	}
+	if (Focused && Focused != this)
+	{
+		RememberedFocus = Focused;
+		RememberedFocusSlate = NewFocusedWidget;
+	}
+}
+
+void UModularActivatableWidget::ForgetFocus()
+{
+	RememberedFocus.Reset();
+	RememberedFocusSlate.Reset();
 }
 
 void UModularActivatableWidget::ScheduleFocusCheck()
@@ -502,35 +827,141 @@ void UModularActivatableWidget::ScheduleFocusCheck()
 
 void UModularActivatableWidget::ReturnFocusIfLost()
 {
-	UWidget* Target = ShouldKeepFocusNow() && HasLostFocus() ? GetDesiredFocusTarget() : nullptr;
+	if (ShouldKeepFocusNow() && HasLostFocus())
+	{
+		ReturnFocusWhenDrawn(/*bOnlyIfLost*/ true);
+	}
+}
+
+void UModularActivatableWidget::ReturnFocusWhenDrawn(bool bOnlyIfLost)
+{
+	UWidget* Target = GetFocusReturnTarget();
 	if (!Target || Target == this)
 	{
 		return;
 	}
 
-	// Once it can take focus. Lost focus is checked again then, as something else may have taken it meanwhile.
-	ModularUI::CallWhenDrawn(FocusReturnHandle, *this, Target, [this](UWidget& Drawn)
+	// Once it can take focus. Whether it should is asked again then, as something else, such as the player or a dialog over it, may have
+	// taken focus meanwhile. Never while the game takes input too, so focus isn't taken from play, and only for the outermost of widgets
+	// placed one inside another, which remembers focus for both.
+	ModularUI::CallWhenDrawn(FocusReturnHandle, *this, Target, [this, bOnlyIfLost](UWidget& Drawn)
 	{
-		if (ShouldKeepFocusNow() && HasLostFocus())
+		const bool bReturns = IsActivated() && !bClosing && IsMenuNow() && IsTakingInput() && !LeavesFocusToEnclosing();
+		if (bReturns && (!bOnlyIfLost || HasLostFocus()))
 		{
-			Drawn.SetFocus();
+			GiveFocusTo(Drawn);
 		}
 	}, ModularUI::PageDrawnTimeout);
 }
 
+void UModularActivatableWidget::GiveFocusTo(UWidget& Target)
+{
+	// The very Slate widget that had focus inside the remembered widget, such as a slider inside a row, while it's still drawn inside it.
+	const TSharedPtr<SWidget> Exact = &Target == RememberedFocus.Get() ? RememberedFocusSlate.Pin() : TSharedPtr<SWidget>();
+	const TSharedPtr<SWidget> TargetSlate = Target.GetCachedWidget();
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	FWidgetPath ExactPath;
+	if (Exact && TargetSlate && SlateUser && Exact != TargetSlate && FSlateApplication::Get().FindPathToWidget(Exact.ToSharedRef(), ExactPath)
+		&& ExactPath.ContainsWidget(TargetSlate.Get()))
+	{
+		FSlateApplication::Get().SetUserFocus(static_cast<uint32>(SlateUser->GetUserIndex()), Exact, EFocusCause::SetDirectly);
+		return;
+	}
+	Target.SetFocus();
+}
+
 bool UModularActivatableWidget::ShouldKeepFocusNow() const
 {
-	// Never while the game takes input too, so focus isn't taken from the game viewport during play. Only while this takes input, so a
-	// widget under a dialog leaves focus to the dialog.
-	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
-	const UCommonUIActionRouterBase* Router = LocalPlayer ? LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>() : nullptr;
-	return bKeepFocus && IsActivated() && !bClosing && Router && Router->GetActiveInputMode() == ECommonInputMode::Menu && IsTakingInput();
+	// With Always Show Highlight on, every menu keeps its focus, so one highlight always shows, whatever Keep Focus says. Never while the game
+	// takes input too, so focus isn't taken from the game viewport during play. Only while this takes input, so a widget under a dialog leaves
+	// focus to the dialog, and only for the outermost of widgets placed one inside another, which keeps it for both.
+	const bool bKeeps = bKeepFocus || GetDefault<UModularUISettings>()->bAlwaysShowHighlight;
+	return bKeeps && IsActivated() && !bClosing && IsMenuNow() && IsTakingInput() && !LeavesFocusToEnclosing();
+}
+
+bool UModularActivatableWidget::LeavesFocusToEnclosing() const
+{
+	const UModularActivatableWidget* Enclosing = ModularUI::FindEnclosing<UModularActivatableWidget>(*this);
+	return Enclosing && Enclosing->IsActivated() && Enclosing->IsMenuNow() && Enclosing->IsTakingInput();
+}
+
+namespace
+{
+	/** Whether the player's cursor is over their game viewport, found as Slate finds what's under it, so not over a window in front of it. */
+	bool IsCursorOverGameViewport(ULocalPlayer* LocalPlayer)
+	{
+		const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+		const TSharedPtr<SViewport> Viewport = LocalPlayer && LocalPlayer->ViewportClient ? LocalPlayer->ViewportClient->GetGameViewportWidget() : TSharedPtr<SViewport>();
+		if (!SlateUser || !Viewport)
+		{
+			return false;
+		}
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		const FWidgetPath Path = SlateApp.LocateWindowUnderMouse(FVector2D(SlateUser->GetCursorPosition()), SlateApp.GetInteractiveTopLevelWindows(),
+			/*bIgnoreEnabledStatus*/ false, SlateUser->GetUserIndex());
+		return Path.ContainsWidget(Viewport.Get());
+	}
 }
 
 bool UModularActivatableWidget::HasLostFocus() const
 {
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const ModularUI::EFocusPlace Place = ModularUI::GetFocusPlace(*this, LocalPlayer);
+
+	// While the game plays in the editor, it shares the keyboard and, in the editor's own viewport, the window with the editor, so focus on
+	// nothing may be the editor's, as after a click on its panels: it's the game's only while the cursor is over the game viewport.
+	if (Place == ModularUI::EFocusPlace::Nothing && GIsEditor && !IsCursorOverGameViewport(LocalPlayer))
+	{
+		return false;
+	}
+	return ModularUI::ShouldFocusReturn(Place, ModularUI::IsGameWindowActive(LocalPlayer));
+}
+
+// Input: Common UI routes input only to the widgets under nothing modal, and says when that changes. As this widget takes input again, such as
+// once a dialog over it closes, focus comes back where it was, after Common UI gives its Desired Focus Target focus.
+void UModularActivatableWidget::StartWatchingBoundActions()
+{
+	StopWatchingBoundActions();
 	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
-	return ModularUI::ShouldFocusReturn(ModularUI::GetFocusPlace(*this, LocalPlayer), ModularUI::IsGameWindowActive(LocalPlayer));
+	if (UCommonUIActionRouterBase* Router = LocalPlayer ? LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>() : nullptr)
+	{
+		BoundActionsHandle = Router->OnBoundActionsUpdated().AddUObject(this, &ThisClass::HandleBoundActionsUpdated);
+		WatchedRouter = Router;
+	}
+	bWasTakingInput = IsTakingInput();
+	bLostInput = false;
+}
+
+void UModularActivatableWidget::StopWatchingBoundActions()
+{
+	if (UCommonUIActionRouterBase* Router = WatchedRouter.Get())
+	{
+		Router->OnBoundActionsUpdated().Remove(BoundActionsHandle);
+	}
+	BoundActionsHandle.Reset();
+	WatchedRouter.Reset();
+}
+
+void UModularActivatableWidget::HandleBoundActionsUpdated()
+{
+	const bool bTakingInput = IsActivated() && IsTakingInput();
+	if (bTakingInput == bWasTakingInput)
+	{
+		return;
+	}
+	bWasTakingInput = bTakingInput;
+
+	// Lost, such as as a dialog opens over it, and taken again as it closes: focus comes back to where it was, not to where Common UI starts.
+	if (!bTakingInput)
+	{
+		bLostInput = true;
+	}
+	else if (bLostInput && !bClosing)
+	{
+		bLostInput = false;
+		ReturnFocusWhenDrawn(/*bOnlyIfLost*/ false);
+	}
 }
 
 void UModularActivatableWidget::CallWhenDrawn(UWidget* Target, TFunction<void(UWidget&)>&& Callback, float Timeout)
@@ -611,9 +1042,10 @@ void UModularActivatableWidget::SetHighlightedDescription(const FText& Descripti
 
 void UModularActivatableWidget::ClearHighlightedDescription(const UObject* Source, bool bEvenIfKept)
 {
-	// Only what's described now goes: another widget may have been highlighted since.
+	// Only what's described now goes: another widget may have been highlighted since. Always Show Highlight keeps the last highlight, so the
+	// line keeps describing it until something else is highlighted, as the pointer crosses a gap.
 	const bool bDescribed = Source && HighlightedSource.Get() == Source;
-	if (bDescribed && (bEvenIfKept || !bKeepLastDescription))
+	if (bDescribed && (bEvenIfKept || !GetDefault<UModularUISettings>()->bAlwaysShowHighlight))
 	{
 		HighlightedDescription = FText::GetEmpty();
 		HighlightedSource.Reset();
@@ -717,37 +1149,64 @@ void UModularActivatableWidget::FinishClosing()
 
 void UModularActivatableWidget::SetClosing(bool bInClosing)
 {
+	if (bClosing == bInClosing)
+	{
+		return;
+	}
 	bClosing = bInClosing;
 
-	// The guard only matters while it's on screen; constructed later, it adds the guard then.
-	if (bClosing && GetCachedWidget().IsValid())
+	// While it closes, nothing on it takes the pointer, so nothing under the cursor lights or sounds, while the widget itself still keeps the
+	// pointer from whatever is under it. Presses still find it on their way, so its preview keeps them from everything on it.
+	UWidget* Content = WidgetTree ? WidgetTree->RootWidget.Get() : nullptr;
+	if (bClosing)
 	{
-		AddClosingGuard();
+		// Only while it's shown: a widget something hid or collapsed stays out of sight as it closes.
+		const ESlateVisibility OwnVisibility = GetVisibility();
+		if (OwnVisibility == ESlateVisibility::SelfHitTestInvisible || OwnVisibility == ESlateVisibility::HitTestInvisible)
+		{
+			VisibilityBeforeClosing = OwnVisibility;
+			SetVisibility(ESlateVisibility::Visible);
+		}
+		const bool bContentHitTestable = Content && (Content->GetVisibility() == ESlateVisibility::Visible || Content->GetVisibility() == ESlateVisibility::SelfHitTestInvisible);
+		if (bContentHitTestable)
+		{
+			ContentVisibilityBeforeClosing = Content->GetVisibility();
+			Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		return;
 	}
-	else if (!bClosing)
+
+	// As it was, unless something else changed it meanwhile, such as On Close Started.
+	if (VisibilityBeforeClosing.IsSet() && GetVisibility() == ESlateVisibility::Visible)
 	{
-		RemoveClosingGuard();
+		SetVisibility(VisibilityBeforeClosing.GetValue());
+	}
+	if (ContentVisibilityBeforeClosing.IsSet() && Content && Content->GetVisibility() == ESlateVisibility::HitTestInvisible)
+	{
+		Content->SetVisibility(ContentVisibilityBeforeClosing.GetValue());
+	}
+	VisibilityBeforeClosing.Reset();
+	ContentVisibilityBeforeClosing.Reset();
+}
+
+void UModularActivatableWidget::AddInputGuard()
+{
+	if (!InputGuard && FSlateApplication::IsInitialized() && GetCachedWidget().IsValid())
+	{
+		InputGuard = MakeShared<FModularUIInputGuard>(*this);
+		FSlateApplication::Get().RegisterInputPreProcessor(InputGuard);
 	}
 }
 
-void UModularActivatableWidget::AddClosingGuard()
+void UModularActivatableWidget::RemoveInputGuard()
 {
-	if (!ClosingGuard && FSlateApplication::IsInitialized())
-	{
-		ClosingGuard = MakeShared<FModularUIClosingGuard>(*this);
-		FSlateApplication::Get().RegisterInputPreProcessor(ClosingGuard);
-	}
-}
-
-void UModularActivatableWidget::RemoveClosingGuard()
-{
-	if (ClosingGuard)
+	if (InputGuard)
 	{
 		if (FSlateApplication::IsInitialized())
 		{
-			FSlateApplication::Get().UnregisterInputPreProcessor(ClosingGuard);
+			FSlateApplication::Get().UnregisterInputPreProcessor(InputGuard);
 		}
-		ClosingGuard.Reset();
+		InputGuard.Reset();
 	}
 }
 
@@ -774,9 +1233,9 @@ void UModularActivatableWidget::SetPauseRequested(bool bRequested)
 
 FReply UModularActivatableWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// It sees a press before anything on it does, so while it's closing, nothing on it can be pressed. Double-clicks have no preview: the
-	// closing guard keeps those from it.
-	if (bClosing)
+	// It sees a press before anything on it does, so while it's closing, nothing on it can be pressed, nor anything it keeps presses from now.
+	// Double-clicks have no preview: the input guard keeps those from it.
+	if (bClosing || KeepsPressFromContent(InMouseEvent))
 	{
 		return FReply::Handled();
 	}
@@ -785,11 +1244,162 @@ FReply UModularActivatableWidget::NativeOnPreviewMouseButtonDown(const FGeometry
 
 FReply UModularActivatableWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (bClosing)
+	// It sees a key before anything on it does, so Accept can be kept from a button that isn't the highlight.
+	if (bClosing || IsAcceptWithoutHighlight(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+bool UModularActivatableWidget::IsAcceptWithoutHighlight(const FKeyEvent& KeyEvent) const
+{
+	// Only with Always Show Highlight off, while the player points: the keys and a gamepad always show the highlight, and with it on, the last
+	// one stays highlighted.
+	if (GetDefault<UModularUISettings>()->bAlwaysShowHighlight || !FSlateApplication::IsInitialized()
+		|| FSlateApplication::Get().GetNavigationActionFromKey(KeyEvent) != EUINavigationAction::Accept)
+	{
+		return false;
+	}
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer);
+	if (!CursorSubsystem || !CursorSubsystem->IsPointing())
+	{
+		return false;
+	}
+
+	// A button Accept would press, where the pointer isn't. Anything else focused, such as a text box, keeps Accept.
+	const UCommonButtonBase* FocusedButton = Cast<UCommonButtonBase>(ModularUI::FindFocusedWidgetIn(*this, LocalPlayer));
+	return FocusedButton && !IsHighlightShownOn(*FocusedButton);
+}
+
+// Highlight: while the player points, the button the pointer moves onto takes focus, so the highlight, Accept and the keys are where the player
+// pointed, in every menu.
+FReply UModularActivatableWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	const FReply Reply = Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+	MoveHighlightToPointer(InMouseEvent);
+	return Reply;
+}
+
+void UModularActivatableWidget::MoveHighlightToPointer(const FPointerEvent& MouseEvent)
+{
+	// Only a real move: content appearing or going under a still pointer, and the moves Slate makes up then, never take the highlight. Nor
+	// a move with a mouse button held, such as dragging a slider or a scroll bar across buttons, or a press sliding off the button it began
+	// on: that's a gesture, not the player pointing at something new.
+	const bool bButtonHeld = MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton)
+		|| MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+	if (!IsActivated() || bClosing || bButtonHeld || FVector2D(MouseEvent.GetCursorDelta()).IsNearlyZero() || !FSlateApplication::IsInitialized()
+		|| !TakesPointerFocus())
+	{
+		return;
+	}
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer);
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	if (!CursorSubsystem || !SlateUser || !CursorSubsystem->IsPointing() || !CursorSubsystem->IsOwnInput(MouseEvent))
+	{
+		return;
+	}
+
+	// Already focused, such as the button the pointer moves about on, it stays as it is. Whether it takes input is asked last, as that
+	// gathers the player's bindings: nothing under a menu or dialog over it takes focus.
+	UWidget* Target = FindPointerTarget(MouseEvent);
+	const TSharedPtr<SWidget> TargetSlate = Target && Target != this ? Target->GetCachedWidget() : TSharedPtr<SWidget>();
+	if (!TargetSlate || SlateUser->IsWidgetInFocusPath(TargetSlate) || !IsTakingInput())
+	{
+		return;
+	}
+
+	// Focus by the mouse, which Slate's Navigation Only focus rule doesn't draw a focus rectangle for.
+	FSlateApplication::Get().SetUserFocus(static_cast<uint32>(SlateUser->GetUserIndex()), TargetSlate, EFocusCause::Mouse);
+}
+
+bool UModularActivatableWidget::TakesPointerFocus() const
+{
+	return IsMenuNow();
+}
+
+bool UModularActivatableWidget::IsMenuNow() const
+{
+	const bool bMenu = InputConfig == EModularUIInputMode::Menu || InputConfig == EModularUIInputMode::Default;
+	const ULocalPlayer* LocalPlayer = bMenu ? GetOwningLocalPlayer() : nullptr;
+	const UCommonUIActionRouterBase* Router = LocalPlayer ? LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>() : nullptr;
+	return Router && Router->GetActiveInputMode() == ECommonInputMode::Menu;
+}
+
+UWidget* UModularActivatableWidget::FindPointerTarget(const FPointerEvent& MouseEvent) const
+{
+	const TSharedPtr<SWidget> Self = GetCachedWidget();
+	if (!Self || !FSlateApplication::IsInitialized())
+	{
+		return nullptr;
+	}
+
+	// The widgets under the pointer, found as Slate finds them, so nothing under a menu or dialog drawn over this one counts.
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	const FWidgetPath Path = SlateApp.LocateWindowUnderMouse(FVector2D(MouseEvent.GetScreenSpacePosition()), SlateApp.GetInteractiveTopLevelWindows(),
+		/*bIgnoreEnabledStatus*/ false, static_cast<int32>(MouseEvent.GetUserIndex()));
+	if (!Path.ContainsWidget(Self.Get()))
+	{
+		return nullptr;
+	}
+
+	// The deepest widget on this one that takes focus, as a click would give it, then the user widget it's part of: a Common UI button, such
+	// as a Modular Button, or nothing, so a text box or a slider never takes focus from the pointer.
+	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+	bool bFocusable = false;
+	for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+	{
+		const TSharedRef<SWidget>& SlateWidget = Path.Widgets[Index].Widget;
+		if (&SlateWidget.Get() == Self.Get())
+		{
+			break;
+		}
+		bFocusable = bFocusable || SlateWidget->SupportsKeyboardFocus();
+		if (bFocusable && SlateWidget->GetType() == ObjectWidgetType)
+		{
+			// Never a button that takes no focus, such as a tab.
+			UCommonButtonBase* Button = Cast<UCommonButtonBase>(StaticCastSharedRef<SObjectWidget>(SlateWidget)->GetWidgetObject());
+			const UModularButton* ModularButton = Cast<UModularButton>(Button);
+			const bool bTakesHighlight = Button && Button->GetIsEnabled() && Button->IsVisible() && (!ModularButton || ModularButton->CanBeHighlighted());
+			return bTakesHighlight ? Button : nullptr;
+		}
+	}
+	return nullptr;
+}
+
+void UModularActivatableWidget::StartWatchingNavigationInput()
+{
+	StopWatchingNavigationInput();
+	if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
+	{
+		NavigationInputHandle = CursorSubsystem->OnNavigationInputChangedNative.AddUObject(this, &ThisClass::HandleNavigationInputChanged);
+		GameWindowHandle = CursorSubsystem->OnGameWindowActiveChangedNative.AddUObject(this, &ThisClass::HandleGameWindowActiveChanged);
+		WatchedCursor = CursorSubsystem;
+	}
+}
+
+void UModularActivatableWidget::StopWatchingNavigationInput()
+{
+	if (UModularUICursorSubsystem* CursorSubsystem = WatchedCursor.Get())
+	{
+		CursorSubsystem->OnNavigationInputChangedNative.Remove(NavigationInputHandle);
+		CursorSubsystem->OnGameWindowActiveChangedNative.Remove(GameWindowHandle);
+	}
+	NavigationInputHandle.Reset();
+	GameWindowHandle.Reset();
+	WatchedCursor.Reset();
+}
+
+void UModularActivatableWidget::HandleNavigationInputChanged(EModularNavigationInput NavigationInput)
+{
+	NativeOnNavigationInputChanged(NavigationInput);
+}
+
+void UModularActivatableWidget::HandleGameWindowActiveChanged(bool bActive)
+{
+	NativeOnGameWindowActiveChanged(bActive);
 }
 
 // Extra Back Keys: a press reaches here, after whatever is under the cursor or has focus, only when nothing on this widget used it, so a

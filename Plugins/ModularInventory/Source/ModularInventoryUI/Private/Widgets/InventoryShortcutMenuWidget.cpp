@@ -7,10 +7,10 @@
 #include "GameFramework/PlayerController.h"
 
 #include "Data/InventoryItemDefinition.h"
+#include "InputAction.h"
 #include "InventorySubsystem.h"
 #include "Shortcuts/InventoryShortcutComponent.h"
 #include "Widgets/InventoryItemWidget.h"
-#include "Widgets/ModularInputKeyWidget.h"
 
 // Entry
 void UInventoryShortcutMenuEntry::NativePreConstruct()
@@ -37,10 +37,9 @@ void UInventoryShortcutMenuEntry::SetShortcutSlot(const UInventoryShortcutCompon
 	{
 		SlotNameText->SetText(Shortcuts ? Shortcuts->GetSlotDisplayName(SlotIndex) : FText::GetEmpty());
 	}
-	if (KeyWidget)
-	{
-		KeyWidget->SetInputAction(Shortcuts ? Shortcuts->GetSlotInputAction(SlotIndex) : nullptr);
-	}
+	// The slot's key shows in Modular Button's Key Widget, which asks Get Key Widget Input Action.
+	SlotInputAction = Shortcuts ? Shortcuts->GetSlotInputAction(SlotIndex) : nullptr;
+	RefreshKeyWidget();
 	if (ItemWidget)
 	{
 		ItemWidget->SetItem(SlotItem);
@@ -57,6 +56,11 @@ void UInventoryShortcutMenuEntry::SetShortcutSlot(const UInventoryShortcutCompon
 		NameText->SetText(Definition ? Definition->DisplayName : EmptyText);
 	}
 	OnShortcutSlotShown(SlotIndex, SlotItem);
+}
+
+const UInputAction* UInventoryShortcutMenuEntry::GetKeyWidgetInputAction() const
+{
+	return SlotInputAction;
 }
 
 // Menu

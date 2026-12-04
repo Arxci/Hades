@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 
 #include "Layers/ModularRootLayout.h"
+#include "ModularActivatableWidget.h"
 #include "ModularUI.h"
 #include "ModularUISettings.h"
 
@@ -163,6 +164,15 @@ UCommonActivatableWidgetContainerBase* UModularUISubsystem::FindLayerOrWarn(FGam
 			*LayerTag.ToString(), *GetNameSafe(WidgetClass));
 	}
 	return Layer;
+}
+
+void UModularUISubsystem::RecordPushedLayer(UCommonActivatableWidget& Widget, UCommonActivatableWidgetContainerBase& Layer) const
+{
+	// Widgets other code adds to a layer never learn it, so they close as they always did whenever they're deactivated.
+	if (UModularActivatableWidget* Modular = Cast<UModularActivatableWidget>(&Widget))
+	{
+		Modular->SetPushedLayer(&Layer);
+	}
 }
 
 UCommonActivatableWidget* UModularUISubsystem::K2_PushWidgetToLayer(FGameplayTag LayerTag, TSubclassOf<UCommonActivatableWidget> WidgetClass)

@@ -47,6 +47,18 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Messages")
 	static void HideMessage(APlayerController* PlayerController, UPARAM(meta = (Categories = "UI.Message")) FGameplayTag Channel, FName Key);
 
+	// Highlight
+	/**
+	 * Whether Widget shows the highlight now, the one thing lit in a menu: focus is on it, or on something inside it, while the game's window
+	 * is the active one, and the player steps with the keys or a gamepad, or the pointer is on it, or Project Settings > Plugins > Modular UI >
+	 * Highlight > Always Show Highlight is on. Modular Buttons show it with their Highlight Style; ask it to show the highlight on widgets of
+	 * your own, and again as the Modular UI Cursor Subsystem's On Navigation Input Changed or On Game Window Active Changed fires. Ask it
+	 * outside the widget's own focus events: Slate tells a widget of a focus change, such as with On Added To Focus Path, before it records the
+	 * new focus, so this still answers for the focus before.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Modular UI|Highlight")
+	static bool IsHighlightShown(const UWidget* Widget);
+
 	// Widgets
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Widgets")
 	static void SetSizeBoxSize(USizeBox* Target, const FVector2D NewSize);

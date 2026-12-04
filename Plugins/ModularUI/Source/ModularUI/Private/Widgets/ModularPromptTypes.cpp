@@ -4,6 +4,7 @@
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 
+#include "ModularUINavigationState.h"
 #include "Widgets/ModularButton.h"
 
 namespace ModularUI
@@ -92,4 +93,25 @@ int32 FModularPromptView::GetCount() const
 	}
 	const USlider* Slider = QuantitySlider.Get();
 	return Slider ? FMath::Clamp(FMath::RoundToInt32(Slider->GetValue()), Request.MinCount, Request.MaxCount) : Request.DefaultCount;
+}
+
+void FModularPromptPressWait::Start(const FVector2D& CursorPosition)
+{
+	StartPosition = CursorPosition;
+	bWaiting = true;
+}
+
+void FModularPromptPressWait::Stop()
+{
+	bWaiting = false;
+}
+
+void FModularPromptPressWait::OnPointerAt(const FVector2D& CursorPosition)
+{
+	// As far as the mouse takes over from the keys: a cursor that's only nudged, or content changing under a still one, isn't the player
+	// pointing at an answer.
+	if (bWaiting && ModularUI::HasMouseMoved(StartPosition, CursorPosition))
+	{
+		bWaiting = false;
+	}
 }

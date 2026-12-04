@@ -2,6 +2,8 @@
 
 #include "Components/Widget.h"
 
+#include "ModularUICursorSubsystem.h"
+
 UModularPageSwitcher::UModularPageSwitcher(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	// A quick fade and a short slide, from the side the page comes from, settling gently.
@@ -139,7 +141,12 @@ void UModularPageSwitcher::FinishPageTransition(bool bNotify)
 	Player.Finish();
 	if (bBlockInputWhileShowing)
 	{
+		// The page takes the pointer again, so what's under a still pointer on it looks hovered as it is.
 		Page->SetVisibility(ShowingPageVisibility);
+		if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
+		{
+			CursorSubsystem->RefreshHoverUnderCursor();
+		}
 	}
 	if (bNotify)
 	{

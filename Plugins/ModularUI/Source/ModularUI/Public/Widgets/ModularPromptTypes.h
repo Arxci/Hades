@@ -126,3 +126,27 @@ struct MODULARUI_API FModularPromptView
 private:
 	FModularPromptRequest Request;
 };
+
+
+/**
+ * Keeps a prompt's answers from mouse presses until the pointer has moved 2 pixels from where it was as the prompt opened, so the click that
+ * opened it, or a quick second one, never answers a question the player hasn't read. The keys, and a gamepad's Accept, answer at once.
+ */
+struct MODULARUI_API FModularPromptPressWait
+{
+	/** The prompt opened with the cursor at Cursor Position: mouse presses on its answers wait from now. */
+	void Start(const FVector2D& CursorPosition);
+
+	/** Mouse presses are taken from now on, such as as the prompt closes. */
+	void Stop();
+
+	/** The pointer is at Cursor Position, as it moved or pressed: once it's 2 pixels from where it was as the prompt opened, the wait is over. */
+	void OnPointerAt(const FVector2D& CursorPosition);
+
+	/** Whether mouse presses on the answers wait still. */
+	bool IsWaiting() const { return bWaiting; }
+
+private:
+	FVector2D StartPosition = FVector2D::ZeroVector;
+	bool bWaiting = false;
+};

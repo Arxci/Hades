@@ -39,6 +39,29 @@ public:
 		AddMovedEnum(Redirects, TEXT("EInventoryMenuOutsidePress"), TEXT("EModularMenuOutsideClick"), { TEXT("Close"), TEXT("PassThrough"), TEXT("Block") });
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryItemMenuWidget.LeftPressOutside"), TEXT("OutsideClick"));
 
+		// The inventory follows Modular UI's highlight rule: a cell's focus look became its highlight look, and the screen's highlight starts
+		// where it was left, item or empty spot. Mouse Style, Keep Last Hovered Item and Keep Last Item are loaded as deprecated properties,
+		// under their own names, and warned about as Blueprints compile.
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryCellWidget.FocusStyle"), TEXT("HighlightStyle"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Function, TEXT("/Script/ModularInventoryUI.InventoryCellWidget.IsFocusShown"), TEXT("IsHighlighted"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Function, TEXT("/Script/ModularInventoryUI.InventoryCellWidget.OnFocusShownChanged"), TEXT("OnHighlightChanged"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryScreenWidget.bStartOnLastItem"), TEXT("bStartOnLastHighlight"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryScreenWidget.ItemsPage"), TEXT("OpeningPage"));
+
+		// Every hold is drawn where it would land, so the item's own spot is what's left behind, empty by default.
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryItemWidget.HeldOpacity"), TEXT("LeftBehindOpacity"));
+
+		// Settings named for what they do. Swap Items, Swap Picks Up Other, Count Format and Hide Count Of One are loaded as deprecated properties,
+		// under their own names, and carried over in PostLoad.
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryItemWidget.TooltipClass"), TEXT("MouseTooltipClass"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryScreenWidget.bTabKeysTurnHeldItem"), TEXT("bTabKeysRotateHeldItem"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryGridWidget.HorizontalEdge"), TEXT("HorizontalNavigationEdge"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryGridWidget.VerticalEdge"), TEXT("VerticalNavigationEdge"));
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryGridWidget.bRestartPreviewLoop"), TEXT("bRestartPreviewLoopOnChange"));
+
+		// One glide speed for everything that moves in a grid, items moved aside to make room for the held item included.
+		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryGridWidget.PreviewGlideSpeed"), TEXT("GlideSpeed"));
+
 		FCoreRedirects::AddRedirectList(Redirects, TEXT("ModularInventoryUI"));
 	}
 };

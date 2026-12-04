@@ -273,6 +273,13 @@ bool UInventorySubsystem::MoveItemTo(FInventoryItemHandle Item, FInventoryContai
 	return Succeeded(Registry.MoveItem(Item, Container, Placement, Count), OutError);
 }
 
+bool UInventorySubsystem::MoveItemMakingRoom(FInventoryItemHandle Item, FInventoryContainerHandle Container, const FInventoryPlacement& Placement, int32 Count,
+	bool bAnywhereInGrid, TArray<FInventoryItemMove>& OutMoves, EInventoryError& OutError)
+{
+	OutMoves.Reset();
+	return Succeeded(Registry.MoveItemMakingRoom(Item, Container, Placement, Count, bAnywhereInGrid, &OutMoves), OutError);
+}
+
 bool UInventorySubsystem::MoveItemToContainers(FInventoryItemHandle Item, const TArray<FInventoryContainerHandle>& Containers, int32 Count, bool bAllowPartial, EInventoryError& OutError)
 {
 	return Succeeded(Registry.MoveItemToContainers(Item, Containers, Count, bAllowPartial), OutError);

@@ -1,17 +1,26 @@
 ﻿#include "Widgets/ModularPromptWidget.h"
 
 #include "CommonButtonBase.h"
+#include "CommonInputSubsystem.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "InputCoreTypes.h"
 
+#include "ModularUICursorSubsystem.h"
 #include "ModularUISettings.h"
+
+#define LOCTEXT_NAMESPACE "ModularPromptWidget"
 
 UModularPromptWidget::UModularPromptWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	bIsBackHandler = true;
 	bIsModal = true;
 	InputConfig = EModularUIInputMode::Menu;
+
+	// As the same question asked inline in a context menu: the keys go round its answers, and action bars show Select and Back.
+	NavigationEdge = EModularNavigationEdge::Wrap;
+	ConfirmDisplayName = LOCTEXT("Select", "Select");
+	bIsBackActionDisplayedInActionBar = true;
 }
 
 void UModularPromptWidget::PostLoad()
@@ -28,9 +37,14 @@ void UModularPromptWidget::PostLoad()
 #endif
 }
 
+void UModularPromptWidget::SetRightClickForQuestion(EModularPromptRightClick InRightClick)
+{
+	RightClickForQuestion = InRightClick;
+}
+
 bool UModularPromptWidget::DoesRightClickCancel() const
 {
-	switch (RightClick)
+	switch (RightClickForQuestion.Get(RightClick))
 	{
 	case EModularPromptRightClick::Cancel:
 		return true;
@@ -96,14 +110,37 @@ void UModularPromptWidget::HandleQuantityChanged(float Value)
 
 void UModularPromptWidget::NativeOnActivated()
 {
-	// Dialogs are reused, so each opening waits for an answer of its own.
-	bAnswered = false;
+	// Dialogs are reused, so each opening waits for an answer of its own; shown again from under another widget, it still waits for this one.
+	if (!IsCovered())
+	{
+		bAnswered = false;
+	}
 
 	Super::NativeOnActivated();
+
+	// The question appears under a still cursor, such as where the button that asked it was clicked: its answers take mouse presses only
+	// once the pointer moves.
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	const TOptional<FVector2D> CursorPosition = CursorSubsystem ? CursorSubsystem->GetCursorPosition() : TOptional<FVector2D>();
+	if (CursorPosition.IsSet())
+	{
+		PressWait.Start(CursorPosition.GetValue());
+	}
+	else
+	{
+		PressWait.Stop();
+	}
 }
 
 void UModularPromptWidget::NativeOnDeactivated()
 {
+	// Only covered by a widget pushed over it on its layer, such as another question, it still waits for its answer.
+	if (!IsClosing() && IsCoveredOnLayer())
+	{
+		Super::NativeOnDeactivated();
+		return;
+	}
+
 	// Closed without an answer, such as by its layer being cleared: that's a no.
 	if (!bAnswered)
 	{
@@ -111,7 +148,25 @@ void UModularPromptWidget::NativeOnDeactivated()
 	}
 	OnAnsweredNative = TFunction<void(bool, int32)>();
 
+	// Layers reuse dialogs, so the next question starts as the dialog was made.
+	RightClickForQuestion.Reset();
+	PressWait.Stop();
+
 	Super::NativeOnDeactivated();
+}
+
+void UModularPromptWidget::NativeDestruct()
+{
+	// Taken off its layer while covered, it never shows again to be answered: that's a no.
+	if (IsCovered() && !bAnswered)
+	{
+		Answer(false, /*bClose*/ false);
+		OnAnsweredNative = TFunction<void(bool, int32)>();
+		RightClickForQuestion.Reset();
+		PressWait.Stop();
+	}
+
+	Super::NativeDestruct();
 }
 
 UWidget* UModularPromptWidget::NativeGetDesiredFocusTarget() const
@@ -142,6 +197,55 @@ bool UModularPromptWidget::NativeOnHandleBackAction()
 	return true;
 }
 
+FReply UModularPromptWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	// A press where the pointer has moved to counts as the move it took, before the base asks whether the answers take it.
+	PressWait.OnPointerAt(FVector2D(InMouseEvent.GetScreenSpacePosition()));
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+FReply UModularPromptWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	PressWait.OnPointerAt(FVector2D(InMouseEvent.GetScreenSpacePosition()));
+	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+bool UModularPromptWidget::KeepsPressFromContent(const FPointerEvent& MouseEvent) const
+{
+	if (!PressWait.IsWaiting() || MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return Super::KeepsPressFromContent(MouseEvent);
+	}
+
+	// Until the pointer moves, the answers take no left-click, the press that answers them, though a gamepad's Accept, a press Common UI makes
+	// at the hidden cursor, still answers. Other buttons, such as a right-click that cancels, are left to the dialog.
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
+	if (Input && Input->GetIsGamepadSimulatedClick())
+	{
+		return false;
+	}
+	return IsOnAnswer(FVector2D(MouseEvent.GetScreenSpacePosition()));
+}
+
+bool UModularPromptWidget::IsOnAnswer(const FVector2D& ScreenPosition) const
+{
+	const auto IsOn = [&ScreenPosition](const UCommonButtonBase* Button)
+	{
+		return Button && Button->IsVisible() && Button->GetCachedGeometry().IsUnderLocation(ScreenPosition);
+	};
+	return IsOn(ConfirmButton) || IsOn(CancelButton);
+}
+
+FText UModularPromptWidget::GetDescriptionOf(const UWidget& Widget) const
+{
+	// The answers say nothing of their own, as the question is on screen, as they don't inline in a context menu.
+	if (&Widget == ConfirmButton.Get() || &Widget == CancelButton.Get())
+	{
+		return FText::GetEmpty();
+	}
+	return Super::GetDescriptionOf(Widget);
+}
+
 FReply UModularPromptWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	if (IsClosing())
@@ -159,8 +263,16 @@ FReply UModularPromptWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 		return FReply::Handled();
 	}
 
+	// The project's Extra Back Keys answer no, as Back does, on the dialog or off it. Right Click decides the right mouse button.
+	if (Button != EKeys::LeftMouseButton && GetDefault<UModularUISettings>()->ExtraBackKeys.Contains(Button))
+	{
+		Cancel();
+		return FReply::Handled();
+	}
+
+	// Only a left-click off the dialog cancels it, as Click Outside Cancels says.
 	const bool bOnPanel = PromptPanel && PromptPanel->GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition());
-	if (!bOnPanel && PromptPanel && bClickOutsideCancels)
+	if (!bOnPanel && PromptPanel && bClickOutsideCancels && Button == EKeys::LeftMouseButton)
 	{
 		Cancel();
 	}
@@ -208,3 +320,5 @@ void UModularPromptWidget::Answer(bool bConfirmed, bool bClose)
 	}
 	OnAnswered.Broadcast(bConfirmed, Count);
 }
+
+#undef LOCTEXT_NAMESPACE

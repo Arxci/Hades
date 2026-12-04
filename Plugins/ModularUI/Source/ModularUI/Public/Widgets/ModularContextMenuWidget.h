@@ -37,8 +37,9 @@ enum class EModularMenuPlacement : uint8
 	 */
 	AsDesigned,
 	/**
-	 * At the cursor, down and to the right of it as desktop context menus open, or up or to the left where only that side has room. Without
-	 * the mouse, such as on a gamepad, it opens as Toward Center does.
+	 * At the cursor, down and to the right of it as desktop context menus open, or up or to the left where only that side has room, while the
+	 * player points with the mouse. While the keys or a gamepad step, it opens as Toward Center does, beside the focused widget when it's given
+	 * no anchor.
 	 */
 	AtCursor
 };
@@ -134,14 +135,15 @@ struct MODULARUI_API FModularMenuEntry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry")
 	bool bAskFirst = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry", meta = (EditCondition = "bAskFirst"))
+	/** The question asked before the entry is chosen, with Ask First. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry", meta = (EditCondition = "bAskFirst", EditConditionHides))
 	FModularPromptRequest Prompt;
 
 	/**
 	 * How it confirms, when Prompt is a yes or no: as the menu's Confirm Style says, with the prompt, or by holding its button instead. A count
 	 * to choose always asks with the prompt.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry", meta = (EditCondition = "bAskFirst"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry", meta = (EditCondition = "bAskFirst", EditConditionHides))
 	EModularEntryConfirmStyle ConfirmStyle = EModularEntryConfirmStyle::MenuDefault;
 
 	/** The menu stays open once it's chosen. Off, choosing it closes the menu. */
@@ -155,9 +157,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModularMenuEntryChosenSignature, F
 
 /**
  * A small menu opened beside something, such as Use, Equip and Drop beside an item, or Set Waypoint beside a map marker: push it onto a
- * layer, give it an anchor, and it places itself beside it, staying on screen. One entry is highlighted at a time: the first as it opens,
- * then whichever the mouse or focus reached last. What it does, from Get Entry Description, shows in the menu's Description Text, and with
- * Show Description On Screen, along the bottom of the screen it opened from, as console menus say it.
+ * layer, give it an anchor, and it places itself beside it, staying on screen. One entry is highlighted at a time, the one with focus: the
+ * first as it opens, then whichever the pointer moved onto or the keys or a gamepad stepped to last. Entries that are Modular Buttons show it
+ * with their Highlight Style. What it does, from Get Entry Description, shows in the menu's Description Text, and with Show Description On
+ * Screen, along the bottom of the screen it opened from, as console menus say it. With Always Show Highlight off (Project Settings > Plugins >
+ * Modular UI > Highlight), while the player points at nothing, no entry shows the highlight, and both lines clear.
  * Entries are the buttons in Menu Panel: placed in the designer, whose On Clicked you bind, or made with Add Entry, which On Entry Chosen
  * reports. An entry can ask first, to confirm or how many, inline in place of the entries, over the menu, or in a dialog of its own. Or it
  * can confirm by being held instead, as Confirm Style says.
@@ -174,10 +178,18 @@ class MODULARUI_API UModularContextMenuWidget : public UModularActivatableWidget
 public:
 	UModularContextMenuWidget(const FObjectInitializer& ObjectInitializer);
 
+	//~ Begin UObject Interface
+	virtual void PostLoad() override;
+	//~ End UObject Interface
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+#endif
+
 	// Anchor
 	/**
 	 * Opens the menu beside Anchor Widget, as Placement says. Call it as the menu is pushed, before it shows, or later to move it. Without
-	 * an anchor, it opens beside the focused widget on a gamepad, or at the cursor.
+	 * an anchor, it opens beside the focused widget while the keys or a gamepad step, or at the cursor while the player points with the mouse.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Context Menu|Anchor")
 	void SetAnchorWidget(UWidget* InAnchorWidget);
@@ -186,7 +198,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Context Menu|Anchor")
 	void SetAnchorBox(FVector2D AbsolutePosition, FVector2D AbsoluteSize);
 
-	/** Opens the menu beside the widget focused now on a gamepad, or else at the cursor. */
+	/** Opens the menu beside the widget focused now while the keys or a gamepad step, or at the cursor while the player points with the mouse. */
 	UFUNCTION(BlueprintCallable, Category = "Context Menu|Anchor")
 	void SetAnchorToFocusOrCursor();
 
@@ -214,7 +226,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Context Menu|Entries")
 	void ClearEntries();
 
-	/** The entry highlighted now: the first as the menu opens, then whichever the mouse or focus reached last. The prompt's buttons included. */
+	/**
+	 * The entry highlighted now, the one with focus: the first as the menu opens, then whichever the pointer moved onto or focus reached last.
+	 * The prompt's buttons included. With Always Show Highlight off, it's kept while the pointer is over nothing, without showing.
+	 */
 	UFUNCTION(BlueprintPure, Category = "Context Menu|Entries")
 	UCommonButtonBase* GetHighlightedEntry() const { return HighlightedEntry.Get(); }
 
@@ -280,6 +295,9 @@ protected:
 	virtual void RegisterConfirmAction() override;
 	virtual void AddRevealParts(FModularUIReveal& InReveal) override;
 	virtual FText GetDescriptionOf(const UWidget& Widget) const override;
+	virtual void NativeOnNavigationInputChanged(EModularNavigationInput NavigationInput) override;
+	virtual void NativeOnGameWindowActiveChanged(bool bActive) override;
+	virtual bool KeepsPressFromContent(const FPointerEvent& MouseEvent) const override;
 	//~ End UModularActivatableWidget Interface
 
 	/**
@@ -302,7 +320,7 @@ protected:
 	/** What an entry does, for Description Text while it's highlighted. An Add Entry entry's Description by default. */
 	virtual FText GetEntryDescription(UCommonButtonBase* Entry) const;
 
-	/** The highlighted entry changed, before On Entry Highlighted, for C++ subclasses. */
+	/** The entry showing the highlight changed, before On Entry Highlighted, for C++ subclasses. Null while none shows. */
 	virtual void NativeOnEntryHighlighted(UCommonButtonBase* Entry, const FText& Description) {}
 
 	/** The widget holding the entries: collapsed while an inline prompt asks, and disabled while an overlay prompt does. Entry Panel by default. */
@@ -320,8 +338,13 @@ protected:
 	/** Gives Get Desired Focus Target focus once it's drawn, such as once entries that just showed are laid out. */
 	void FocusDesiredTarget();
 
-	/** Highlights an entry, and with bFocus, focuses it too. Anything but an entry leaves the highlight where it was. */
+	/**
+	 * Highlights an entry, and with bFocus, focuses it too, also when it's already highlighted and focus left the menu. Anything but an entry
+	 * leaves the highlight where it was.
+	 */
 	void HighlightEntry(UCommonButtonBase* Entry, bool bFocus);
+
+	/** Forgets the highlighted entry, so the next one highlighted is described afresh, such as the same entry after a prompt. */
 	void ClearHighlight();
 
 	/**
@@ -344,16 +367,16 @@ protected:
 	 */
 	bool SetEntryConfirmsByHold(UCommonButtonBase& Entry, bool bConfirmsByHold);
 
-	/**
-	 * Has Slate work out again what's under the cursor on the next frame, so a button hidden or moved out from under it stops looking
-	 * hovered, such as the entry whose prompt replaced the entries.
-	 */
-	void RefreshHover();
-
 	/** Where the cursor is, in absolute (desktop) space, while the mouse is in use. Unset on a gamepad, where the cursor is hidden. */
 	TOptional<FVector2D> GetCursorPosition() const;
 
-	/** The highlighted entry changed. Show anything else about it here. Description is what Description Text says. */
+	/** Where the cursor is, in absolute (desktop) space, while the player points with it: unset while the keys or a gamepad step. */
+	TOptional<FVector2D> GetPointerPosition() const;
+
+	/**
+	 * The entry showing the highlight changed. Show anything else about it here. Description is what Description Text says. With Always Show
+	 * Highlight off, Entry is None while the player points at nothing, as no entry shows the highlight then: clear what you show with it.
+	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Context Menu")
 	void OnEntryHighlighted(UCommonButtonBase* Entry, const FText& Description);
 
@@ -381,12 +404,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Placement")
 	EModularMenuPlacement Placement = EModularMenuPlacement::TowardCenter;
 
-	/** Space between the anchor, or the cursor, and the menu, in pixels. */
-	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Placement", meta = (ClampMin = "0", EditCondition = "Placement != EModularMenuPlacement::AsDesigned"))
+	/** Space between the anchor, or the cursor, and the menu, in pixels. Not used As Designed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Placement", meta = (ClampMin = "0", EditCondition = "Placement != EModularMenuPlacement::AsDesigned", EditConditionHides))
 	float MenuGap = 0.0f;
 
-	/** Space kept between the menu and each edge of the screen, in pixels. */
-	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Placement", meta = (EditCondition = "Placement != EModularMenuPlacement::AsDesigned"))
+	/** Space kept between the menu and each edge of the screen, in pixels. Not used As Designed. */
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Placement", meta = (EditCondition = "Placement != EModularMenuPlacement::AsDesigned", EditConditionHides))
 	FMargin ScreenPadding;
 
 	// Dismissing
@@ -405,23 +428,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Dismissing")
 	EModularMenuRightClick RightClick = EModularMenuRightClick::ProjectDefault;
 
-	// Highlight
-	/**
-	 * One entry is always highlighted, as console-style menus keep one: the first as the menu opens, or as a prompt asks, then whichever
-	 * the mouse or focus reached last, so Accept picks the one the player sees. It's shown with its button style's Selected look: give
-	 * Selected Base and Selected Hovered your highlight, and Selected Text Style its text, the prompt's buttons too. On a gamepad, focus alone
-	 * moves it. Off, an entry looks highlighted only while it's hovered, or focused on a gamepad, though the first still takes focus.
-	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Highlight")
-	bool bKeepEntryHighlighted = false;
-
 	// Description
 	/**
 	 * What the highlighted entry does, such as "Use the item.", shows in the Description Text of the screen the menu opened from too, along
 	 * the bottom of the screen as console menus say it, until the menu starts to close. The menu's own Description Text, if it has one,
 	 * says it either way. Off, only the menu's own says it.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Description")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Description")
 	bool bShowDescriptionOnScreen = true;
 
 	// Entries
@@ -468,7 +481,11 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Context Menu|Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<UCommonButtonBase> CancelButton;
 
-	/** Chooses how many, for prompts that ask. Gamepad focus starts on it, so left and right change the count. */
+	/**
+	 * Chooses how many, for prompts that ask. The keys and a gamepad start on it. A slider has Requires Controller Lock ticked by default, so
+	 * they take hold of it with Accept before left and right change the count; untick it on the slider for left and right to change the count
+	 * at once.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Context Menu|Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<USlider> QuantitySlider;
 
@@ -476,15 +493,19 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Context Menu|Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> QuantityText;
 
-	/** What Quantity Text says. {Count} is the count chosen, and {Max} the most there is to choose. */
-	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt")
+	/**
+	 * What Quantity Text says. {Count} is the count chosen, and {Max} the most there is to choose. Hidden while prompts ask in a Prompt Class
+	 * dialog, which says it as its own Quantity Format does.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (EditCondition = "PromptPresentation != EModularPromptPresentation::Dialog || PromptClass == nullptr", EditConditionHides))
 	FText QuantityFormat = INVTEXT("{Count}");
 
 	/**
 	 * A confirmation starts highlighted on Cancel Button, so the quick answer is the safe one, such as before discarding. Off, it starts on
-	 * the prompt's first button, as the menu starts on its first entry. A count to choose starts on Quantity Slider either way.
+	 * the prompt's first button, as the menu starts on its first entry. A count to choose starts on Quantity Slider either way. Hidden while
+	 * prompts ask in a Prompt Class dialog, which starts as its own Confirm Starts On Cancel says.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt")
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (EditCondition = "PromptPresentation != EModularPromptPresentation::Dialog || PromptClass == nullptr", EditConditionHides))
 	bool bConfirmStartsOnCancel = true;
 
 	/**
@@ -503,15 +524,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt")
 	FText HoldDescriptionFormat = INVTEXT("{Description}");
 
-	/** The dialog a Dialog prompt asks in. */
-	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (EditCondition = "PromptPresentation == EModularPromptPresentation::Dialog"))
+	/**
+	 * The dialog a Dialog prompt asks in, which starts, says the count and takes a right-click as its own Confirm Starts On Cancel, Quantity
+	 * Format and Right Click say, though a right-click this menu's Right Click makes Back still answers no. Without one it asks Inline instead.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (EditCondition = "PromptPresentation == EModularPromptPresentation::Dialog", EditConditionHides))
 	TSubclassOf<UModularPromptWidget> PromptClass;
 
 	/**
 	 * The layer a Dialog prompt is pushed onto, a Modular UI layer. Pick one above the menu's own, or the menu would be put aside under the
 	 * dialog, as a stack only shows its top. Without a layer it asks Inline instead.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (Categories = "UI.Layer", EditCondition = "PromptPresentation == EModularPromptPresentation::Dialog"))
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (Categories = "UI.Layer", EditCondition = "PromptPresentation == EModularPromptPresentation::Dialog", EditConditionHides))
 	FGameplayTag PromptLayer;
 
 	// Transition
@@ -520,7 +544,7 @@ protected:
 	 * from wherever it opened, such as out from its anchor. It adds to the render opacity and transform they have in the designer. Leave
 	 * the layer's own transition at 0, so the two don't play over each other.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition")
 	FModularUITransition OpenTransition;
 
 	/**
@@ -529,7 +553,7 @@ protected:
 	 * anchor. Open Transition's timing, easing, fade and growth still apply, and its slide covers the menu's whole width or height, whatever
 	 * its Slide Distance. Needs Menu Content inside Menu Panel; without it, the menu slides as Open Transition says.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition")
 	bool bSlideFromBehindAnchor = false;
 
 	/** Whether the menu slides from behind its anchor: Slide From Behind Anchor is on, with Menu Content inside Menu Panel. */
@@ -560,7 +584,6 @@ private:
 	FReply PressOutside(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, bool bPassThrough);
 
 	void ForEachEntry(TFunctionRef<void(UCommonButtonBase&)> Callback) const;
-	UCommonButtonBase* FindHoveredButton() const;
 
 	void HandleMadeEntryClicked(int32 Index);
 	void ChooseEntry(FName EntryId, int32 Count, bool bKeepsMenuOpen);
@@ -580,10 +603,16 @@ private:
 	void HandleQuantityChanged(float Value);
 
 	/**
-	 * Confirm's binding saw Accept, which only happens when nothing focused took it first, so focus has left the entries: the entry the player
-	 * sees takes focus, for Accept to pick it.
+	 * Confirm's binding saw Accept, which only happens when nothing focused took it first, so focus has left the entries: the highlighted
+	 * entry takes focus back, for the next Accept to pick it.
 	 */
 	void HandleConfirmAction();
+
+	/**
+	 * Works out again which entry shows the highlight, and when that changed, describes it, in Description Text and on the screen's, and says
+	 * so: the highlighted entry, or with Always Show Highlight off, only while it has focus and the player steps to it or points at it.
+	 */
+	void RefreshShownEntry();
 
 	// Description: says what the highlighted entry does on the screen's Description Text, or stops.
 	void SayOnScreen(const FText& Description);
@@ -607,11 +636,21 @@ private:
 	/** The entry highlighted now. Kept as the menu closes. */
 	TWeakObjectPtr<UCommonButtonBase> HighlightedEntry;
 
+	/** The entry focus is on, as the menu last saw focus change, or none. */
+	TWeakObjectPtr<UCommonButtonBase> FocusedEntry;
+
+	/** The entry last described as showing the highlight, or none. */
+	TWeakObjectPtr<UCommonButtonBase> ShownEntry;
+
 	/** Each entry's Requires Hold from before the menu first changed it, to put back once it no longer confirms by holding. */
 	TMap<TWeakObjectPtr<UCommonButtonBase>, bool> DesignedRequiresHold;
 
 	// Prompt
 	FModularPromptView PromptView;
+
+	/** An Inline or Overlay prompt's answers wait for the pointer to move before they take mouse presses. */
+	FModularPromptPressWait PromptPressWait;
+
 	bool bPrompting = false;
 	bool bPromptShown = false;
 	EModularPromptPresentation ShownPresentation = EModularPromptPresentation::Inline;
@@ -627,5 +666,11 @@ private:
 	ESlateVisibility PromptBackdropVisibility = ESlateVisibility::Visible;
 
 	FTSTicker::FDelegateHandle PlaceHandle;
-	FTSTicker::FDelegateHandle HoverHandle;
+
+#if WITH_EDITORONLY_DATA
+	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, for every menu at once, with entries showing the
+	// highlight with their Highlight Style. Loaded only so a menu that had it on is warned about.
+	UPROPERTY()
+	bool bKeepEntryHighlighted_DEPRECATED = false;
+#endif
 };

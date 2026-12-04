@@ -1,10 +1,7 @@
 #include "InventoryUISubsystem.h"
 
-#include "CommonInputSubsystem.h"
 #include "Engine/LocalPlayer.h"
-#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Application/SlateUser.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
@@ -13,7 +10,6 @@
 #include "InventoryComponent.h"
 #include "InventoryRegistry.h"
 #include "InventorySubsystem.h"
-#include "InventoryWidgetHelpers.h"
 #include "ModularUICursorSubsystem.h"
 
 namespace
@@ -87,47 +83,6 @@ namespace
 	}
 }
 
-/**
- * Watches a player's mouse for the moment it takes over from focus: its first move far enough, or a press, wherever the cursor is, not only
- * over inventory widgets. It only watches, and never takes input from anything.
- */
-class FInventoryMouseWatcher final : public IInputProcessor
-{
-public:
-	explicit FInventoryMouseWatcher(UInventoryUISubsystem& InOwner) : Owner(&InOwner)
-	{
-	}
-
-	//~ Begin IInputProcessor Interface
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
-	{
-	}
-
-	virtual bool HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
-	{
-		if (UInventoryUISubsystem* Subsystem = Owner.Get())
-		{
-			Subsystem->HandlePointerMoved(MouseEvent);
-		}
-		return false;
-	}
-
-	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
-	{
-		if (UInventoryUISubsystem* Subsystem = Owner.Get())
-		{
-			Subsystem->HandlePointerPressed(MouseEvent);
-		}
-		return false;
-	}
-
-	virtual const TCHAR* GetDebugName() const override { return TEXT("InventoryMouseWatcher"); }
-	//~ End IInputProcessor Interface
-
-private:
-	TWeakObjectPtr<UInventoryUISubsystem> Owner;
-};
-
 UInventoryUISubsystem* UInventoryUISubsystem::Get(const ULocalPlayer* LocalPlayer)
 {
 	return LocalPlayer ? LocalPlayer->GetSubsystem<UInventoryUISubsystem>() : nullptr;
@@ -135,35 +90,15 @@ UInventoryUISubsystem* UInventoryUISubsystem::Get(const ULocalPlayer* LocalPlaye
 
 void UInventoryUISubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	// Modular UI moves the cursor onto the focused cell while the keyboard moves focus, and that's not the mouse moving.
-	if (UModularUICursorSubsystem* Cursor = Collection.InitializeDependency<UModularUICursorSubsystem>())
-	{
-		Cursor->OnCursorMoved.AddUObject(this, &ThisClass::HandleCursorMovedByUI);
-	}
+	// Modular UI says how the player moves the highlight, pointing or stepping, which every inventory widget follows.
+	Collection.InitializeDependency(UModularUICursorSubsystem::StaticClass());
 	Super::Initialize(Collection);
-
-	if (FSlateApplication::IsInitialized())
-	{
-		MouseWatcher = MakeShared<FInventoryMouseWatcher>(*this);
-		FSlateApplication::Get().RegisterInputPreProcessor(MouseWatcher);
-	}
 }
 
 void UInventoryUISubsystem::Deinitialize()
 {
 	RegistryListener.Unbind();
-	if (UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(GetLocalPlayer()))
-	{
-		Cursor->OnCursorMoved.RemoveAll(this);
-	}
-	if (MouseWatcher)
-	{
-		if (FSlateApplication::IsInitialized())
-		{
-			FSlateApplication::Get().UnregisterInputPreProcessor(MouseWatcher);
-		}
-		MouseWatcher.Reset();
-	}
+	StopWatchingDragHold();
 
 	Super::Deinitialize();
 }
@@ -191,9 +126,24 @@ bool UInventoryUISubsystem::BeginHold(FInventoryItemHandle Item, int32 Count)
 
 bool UInventoryUISubsystem::BeginHoldBy(FInventoryItemHandle Item, int32 Count, const FIntPoint& GrabCell, bool bAnnounce)
 {
+	// One item in hand at a time: the one held already stays held as it is.
+	if (IsHolding() && HeldItem == Item)
+	{
+		return true;
+	}
 	if (!CanBeginHold(Item))
 	{
 		return false;
+	}
+
+	// Another one goes back first, as Back would put it, so no hold ever ends without a word. What hears of it may change the inventory.
+	if (IsHolding())
+	{
+		CancelHold();
+		if (!CanBeginHold(Item))
+		{
+			return false;
+		}
 	}
 
 	const FInventoryItemRecord* Record = GetRegistry()->FindItem(Item);
@@ -206,6 +156,72 @@ bool UInventoryUISubsystem::BeginHoldBy(FInventoryItemHandle Item, int32 Count, 
 		OnHoldEvent.Broadcast(EInventoryHoldEvent::PickedUp);
 	}
 	return true;
+}
+
+bool UInventoryUISubsystem::BeginDragHold(FInventoryItemHandle Item, int32 Count)
+{
+	// A drag that starts while an item is held carries that one: a press that wobbles into a drag never swaps it for the item under the cursor.
+	// Taken over by the drag, it's drawn as Snap Held Item says from now on, so grids hear of it.
+	if (IsHolding())
+	{
+		if (!bHeldByDrag)
+		{
+			bHeldByDrag = true;
+			WatchDragHold();
+			OnHeldItemChanged.Broadcast();
+		}
+		return true;
+	}
+
+	// Marked before anything hears of the hold, so no grid draws the held item on its cells beside the drag visual, even for a moment.
+	bHeldByDrag = true;
+	if (!BeginHold(Item, Count))
+	{
+		bHeldByDrag = false;
+		return false;
+	}
+	WatchDragHold();
+	return true;
+}
+
+bool UInventoryUISubsystem::IsHeldItemSnapped() const
+{
+	// Only a mouse drag can carry the held item under the cursor. The keys, a gamepad, a click and the Move action have no cursor to carry it.
+	return IsHolding() && (!bHeldByDrag || Style.bSnapHeldItem);
+}
+
+void UInventoryUISubsystem::WatchDragHold()
+{
+	if (DragHoldWatch.IsValid())
+	{
+		return;
+	}
+
+	// A drag ends with a drop or with Drag Cancelled, which both end the hold. Slate can end one without telling UMG, such as for Escape, as
+	// far as can be known here: the held item then goes back, as it would for Escape, rather than staying held with nothing drawing it.
+	DragHoldWatch = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		const bool bDragging = FSlateApplication::IsInitialized() && FSlateApplication::Get().IsDragDropping();
+		if (IsHeldByDrag() && bDragging)
+		{
+			return true;
+		}
+		DragHoldWatch = FTSTicker::FDelegateHandle();
+		if (IsHeldByDrag())
+		{
+			CancelHold();
+		}
+		return false;
+	}));
+}
+
+void UInventoryUISubsystem::StopWatchingDragHold()
+{
+	if (DragHoldWatch.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(DragHoldWatch);
+		DragHoldWatch = FTSTicker::FDelegateHandle();
+	}
 }
 
 TOptional<FIntPoint> UInventoryUISubsystem::GetTargetedCell(FInventoryItemHandle Item) const
@@ -251,8 +267,13 @@ void UInventoryUISubsystem::EndHold()
 
 void UInventoryUISubsystem::RotateHeld()
 {
+	// A turn that can't happen answers, as a refused put-down does, so every press of a rotate key gets an answer.
 	if (!CanRotateHeld())
 	{
+		if (IsHolding())
+		{
+			OnHoldEvent.Broadcast(EInventoryHoldEvent::Refused);
+		}
 		return;
 	}
 
@@ -308,6 +329,13 @@ bool UInventoryUISubsystem::CanSplitHeld() const
 	const FInventoryRegistry* Registry = GetRegistry();
 	const FInventoryItemRecord* Record = Registry ? Registry->FindItem(HeldItem) : nullptr;
 	return Record && Record->Count > 1 && Record->Definition->CanSplit();
+}
+
+bool UInventoryUISubsystem::IsHoldingPartOfStack() const
+{
+	const FInventoryRegistry* Registry = GetRegistry();
+	const FInventoryItemRecord* Record = Registry ? Registry->FindItem(HeldItem) : nullptr;
+	return Record && HeldCount > 0 && HeldCount < Record->Count;
 }
 
 bool UInventoryUISubsystem::SplitHovered()
@@ -410,6 +438,9 @@ void UInventoryUISubsystem::SetHeld(FInventoryItemHandle Item, int32 Count, bool
 	{
 		RegistryListener.Unbind();
 		HeldGrabCell = FIntPoint::ZeroValue;
+
+		// The next hold is a drag's only if a drag starts it.
+		bHeldByDrag = false;
 	}
 
 	RefreshTarget();
@@ -450,9 +481,10 @@ bool UInventoryUISubsystem::PlaceHeld(FInventoryContainerHandle Container, const
 		return false;
 	}
 
-	// Items aren't drawn hovered while one is held, but the hover still follows the cursor over them. Before that shows again, it moves
-	// to what was just put down, or the stack it joined, so the last item passed over doesn't light up for a moment.
-	const bool bPickUpOther = Action == EInventoryDropAction::Swap && Style.bSwapPicksUpOther && Other.IsSet();
+	// Items aren't drawn hovered while one is held, and the hover stays on the item hovered as the hold began. Before that shows again, it
+	// moves to what was just put down, or the stack it joined, where the highlight is, so the item the hold began on doesn't light up for a
+	// moment.
+	const bool bPickUpOther = Action == EInventoryDropAction::Swap && Style.PutOnAnotherItem == EInventoryPutOnItem::PickUpOther && Other.IsSet();
 	const FInventoryItemHandle Landed = Registry ? Registry->GetItemAt(Container, Landing) : FInventoryItemHandle();
 	if (!bPickUpOther)
 	{
@@ -481,9 +513,9 @@ bool UInventoryUISubsystem::PressPlacement(FInventoryContainerHandle Container, 
 {
 	if (IsHolding())
 	{
-		// Where grids draw it, when they do.
-		const bool bAtTarget = Style.bSnapHeldItem && TargetContainer.IsSet();
-		return PlaceHeld(bAtTarget ? TargetContainer : Container, bAtTarget ? TargetPlacement : Placement);
+		// Where it's drawn: at the target, for every hold but a mouse drag without Snap Held Item, which is drawn under the cursor.
+		const bool bAtTarget = IsHeldItemSnapped() && TargetContainer.IsSet();
+		return PressPlaceHeld(bAtTarget ? TargetContainer : Container, bAtTarget ? TargetPlacement : Placement);
 	}
 
 	const FInventoryRegistry* Registry = GetRegistry();
@@ -530,11 +562,24 @@ bool UInventoryUISubsystem::ActivatePlacement(FInventoryContainerHandle Containe
 	return PressPlacement(Container, Placement, Style.Accept);
 }
 
-bool UInventoryUISubsystem::PickUpOrPlace()
+bool UInventoryUISubsystem::PressPlaceHeld(FInventoryContainerHandle Container, const FInventoryPlacement& Placement)
+{
+	// Place Held says Refused where the held item can't go. With nowhere to put it at all, such as nothing aimed at after the pointer left the
+	// inventory, the press is refused here.
+	const FInventoryRegistry* Registry = GetRegistry();
+	if (IsHolding() && (!Registry || !Registry->FindContainer(Container)))
+	{
+		OnHoldEvent.Broadcast(EInventoryHoldEvent::Refused);
+		return false;
+	}
+	return PlaceHeld(Container, Placement);
+}
+
+bool UInventoryUISubsystem::PickUpOrPlace(int32 Count)
 {
 	if (IsHolding())
 	{
-		return PlaceHeld(TargetContainer, TargetPlacement);
+		return PressPlaceHeld(TargetContainer, TargetPlacement);
 	}
 
 	const FInventoryItemHandle Item = HoveredItem;
@@ -552,7 +597,7 @@ bool UInventoryUISubsystem::PickUpOrPlace()
 		const bool bInGrid = IsGrid(*Registry, Record->Container);
 		SetTarget(Record->Container, bInGrid ? FInventoryPlacement::AtCell(Record->Placement.Cell + GetMiddleCell(*Record)) : Record->Placement);
 	}
-	return BeginHold(Item);
+	return BeginHold(Item, Count);
 }
 
 bool UInventoryUISubsystem::CanPickUpOrPlace() const
@@ -564,7 +609,7 @@ bool UInventoryUISubsystem::ActivateAimed()
 {
 	if (IsHolding())
 	{
-		return PlaceHeld(TargetContainer, TargetPlacement);
+		return PressPlaceHeld(TargetContainer, TargetPlacement);
 	}
 
 	const FInventoryRegistry* Registry = GetRegistry();
@@ -629,8 +674,16 @@ FInventoryPlacement UInventoryUISubsystem::FitInGrid(FInventoryContainerHandle C
 	FInventoryPlacement Fitted = Placement;
 	Fitted.Cell = (Placement.Cell - HeldGrabCell).ComponentMax(FIntPoint::ZeroValue).ComponentMin(LastCell);
 
-	// Over one other item of its size, even partly, it lands exactly in that item's place, to swap with it. Its own cells don't
-	// count, or a long item couldn't shift along a cell.
+	// With Make Room it lands on the cells aimed at, whatever is there, and the items in its way move instead, so it moves a whole cell at a
+	// time and every cell can be reached.
+	if (Style.PutOnAnotherItem == EInventoryPutOnItem::MakeRoom)
+	{
+		return Fitted;
+	}
+
+	// Over one other item of its size, even partly, it lands exactly in that item's place where it would trade places with it or join its stack,
+	// and stays where it's aimed otherwise, so the preview never jumps onto a spot it can't go. Its own cells don't count, or a long item couldn't
+	// shift along a cell.
 	FInventoryItemHandle Other;
 	for (int32 Y = 0; Y < HeldSize.Y; ++Y)
 	{
@@ -651,7 +704,31 @@ FInventoryPlacement UInventoryUISubsystem::FitInGrid(FInventoryContainerHandle C
 
 	const FInventoryItemRecord* OtherRecord = Registry->FindItem(Other);
 	const bool bSameSize = OtherRecord && OtherRecord->Definition->GetSize(OtherRecord->Placement.bRotated) == HeldSize;
-	return bSameSize ? OtherRecord->Placement : Fitted;
+	const bool bSnap = bSameSize && (Registry->CanStack(HeldItem, Other) || CanSwapWith(Container, Other));
+	return bSnap ? OtherRecord->Placement : Fitted;
+}
+
+bool UInventoryUISubsystem::CanSwapWith(FInventoryContainerHandle Container, FInventoryItemHandle Other) const
+{
+	// Trade Places and Pick Up Other trade places; Refuse never does. Only whole stacks swap: the rest of a split stack would have nowhere to go.
+	// A stack it can join is joined instead.
+	const FInventoryRegistry* Registry = GetRegistry();
+	const FInventoryItemRecord* Held = Registry ? Registry->FindItem(HeldItem) : nullptr;
+	const FInventoryItemRecord* OtherRecord = Registry ? Registry->FindItem(Other) : nullptr;
+	if (Style.PutOnAnotherItem == EInventoryPutOnItem::Refuse || !Held || !OtherRecord || Other == HeldItem || HeldCount < Held->Count || Registry->CanStack(HeldItem, Other))
+	{
+		return false;
+	}
+
+	// Each item lands where the other was, so in a grid it must take the same cells; a long item turned while held no longer has the shape of
+	// the spot it left.
+	const FIntPoint OtherSize = OtherRecord->Definition->GetSize(OtherRecord->Placement.bRotated);
+	const bool bFitsTarget = !IsGrid(*Registry, Container) || OtherSize == GetHeldSize();
+	const bool bFitsSource = !IsGrid(*Registry, Held->Container) || OtherSize == Held->Definition->GetSize(Held->Placement.bRotated);
+
+	// The other item leaves the target for where the held one was, so the player has to be let take it out and put it there.
+	const bool bOtherMayMove = CanPlayerTakeOut(*Registry, Container) && CanPlayerPutIn(*Registry, Held->Container, Container);
+	return bFitsTarget && bFitsSource && bOtherMayMove;
 }
 
 EInventoryDropAction UInventoryUISubsystem::ResolvePlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bApply)
@@ -660,9 +737,14 @@ EInventoryDropAction UInventoryUISubsystem::ResolvePlacement(FInventoryContainer
 	return ResolvePlacement(Container, Placement, bApply, Error);
 }
 
-EInventoryDropAction UInventoryUISubsystem::ResolvePlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bApply, EInventoryError& OutError)
+EInventoryDropAction UInventoryUISubsystem::ResolvePlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bApply, EInventoryError& OutError,
+	TArray<FInventoryItemMove>* OutMoves)
 {
 	OutError = EInventoryError::None;
+	if (OutMoves)
+	{
+		OutMoves->Reset();
+	}
 	FInventoryRegistry* Registry = GetRegistry();
 	const FInventoryItemRecord* Held = Registry ? Registry->FindItem(HeldItem) : nullptr;
 	const FInventoryContainerRecord* TargetRecord = Registry ? Registry->FindContainer(Container) : nullptr;
@@ -683,17 +765,10 @@ EInventoryDropAction UInventoryUISubsystem::ResolvePlacement(FInventoryContainer
 	const FInventoryItemHandle Occupant = Registry->GetItemAt(Container, Target);
 	const FInventoryItemRecord* OccupantRecord = Registry->FindItem(Occupant);
 	const bool bOccupiedByOther = OccupantRecord && Occupant != HeldItem;
-	const bool bMerge = bOccupiedByOther && Registry->CanStack(HeldItem, Occupant);
 
-	// Only whole stacks swap: the rest of a split stack would have nowhere to go. Each item lands where the other was, so in a grid
-	// it must take the same cells; a long item turned while held no longer has the shape of the spot it left.
-	const FIntPoint OccupantSize = OccupantRecord ? OccupantRecord->Definition->GetSize(OccupantRecord->Placement.bRotated) : FIntPoint::ZeroValue;
-	const bool bFitsTarget = !IsGrid(*Registry, Container) || OccupantSize == GetHeldSize();
-	const bool bFitsSource = !IsGrid(*Registry, Held->Container) || OccupantSize == Held->Definition->GetSize(Held->Placement.bRotated);
-
-	// The other item leaves the target for where the held one was, so the player has to be let take it out and put it there.
-	const bool bOccupantMayMove = CanPlayerTakeOut(*Registry, Container) && CanPlayerPutIn(*Registry, Held->Container, Container);
-	const bool bCanSwap = Style.bSwapItems && bOccupiedByOther && !bMerge && MoveCount == 0 && bFitsTarget && bFitsSource && bOccupantMayMove;
+	// Part of a stack put back on the rest of it rejoins it, a merge too.
+	const bool bMerge = OccupantRecord && (bOccupiedByOther ? Registry->CanStack(HeldItem, Occupant) : MoveCount > 0);
+	const bool bCanSwap = bOccupiedByOther && CanSwapWith(Container, Occupant);
 
 	// Equipment slots make way like the equipment component does: what's in the way goes to the owner's storage.
 	const UInventoryContainerLayout& TargetLayout = *TargetRecord->Layout;
@@ -716,6 +791,38 @@ EInventoryDropAction UInventoryUISubsystem::ResolvePlacement(FInventoryContainer
 	auto EquipHeld = [&]() { return Registry->EquipItem(HeldItem, Container, EquipSlot, Storage); };
 	auto Attempt = [&](TFunctionRef<EInventoryError()> Operation) { return bApply ? Operation() : Registry->DryRun(Operation); };
 
+	// Make Room: the held item goes on the cells aimed at, and the items in its way move aside, in one operation, the same as a Dry Run for the
+	// plan and for real on the put-down, so what the grids draw is what happens. The items in the way stay in the grid aimed at, so the player
+	// has to be let move items around in it.
+	const bool bMakeRoom = Style.PutOnAnotherItem == EInventoryPutOnItem::MakeRoom && IsGrid(*Registry, Container);
+	const bool bMayMoveOthers = CanPlayerTakeOut(*Registry, Container);
+	const bool bInHeldItemsGrid = Held->Container == Container;
+	TArray<FInventoryItemMove> Moves;
+	auto MakeRoom = [&]() { return Registry->MoveItemMakingRoom(HeldItem, Container, Target, MoveCount, Style.bMakeRoomAnywhereInGrid, &Moves); };
+	auto Planned = [&]()
+	{
+		const EInventoryDropAction PlannedAction = !Moves.IsEmpty() ? EInventoryDropAction::Swap
+			: bMerge ? EInventoryDropAction::Merge
+			: EInventoryDropAction::Place;
+		if (OutMoves)
+		{
+			*OutMoves = MoveTemp(Moves);
+		}
+		return PlannedAction;
+	};
+
+	// In the grid it's in, making room covers the free spot, the stack it joins and the items moving aside, and says where they go.
+	if (bMakeRoom && bMayMoveOthers && bInHeldItemsGrid)
+	{
+		const EInventoryError MakeRoomError = Attempt(MakeRoom);
+		if (MakeRoomError != EInventoryError::None)
+		{
+			OutError = MakeRoomError;
+			return EInventoryDropAction::Invalid;
+		}
+		return Planned();
+	}
+
 	const EInventoryError MoveError = Attempt(MoveHeld);
 	if (MoveError == EInventoryError::None)
 	{
@@ -729,6 +836,18 @@ EInventoryDropAction UInventoryUISubsystem::ResolvePlacement(FInventoryContainer
 	if (!Storage.IsEmpty() && MoveCount == 0 && Attempt(EquipHeld) == EInventoryError::None)
 	{
 		return EInventoryDropAction::Swap;
+	}
+
+	// From another container, with Make Room Anywhere In Grid, the items in its way move to the nearest free spots in the grid aimed at.
+	if (bMakeRoom && bMayMoveOthers && Style.bMakeRoomAnywhereInGrid && MoveError == EInventoryError::Occupied)
+	{
+		const EInventoryError MakeRoomError = Attempt(MakeRoom);
+		if (MakeRoomError == EInventoryError::None)
+		{
+			return Planned();
+		}
+		OutError = MakeRoomError;
+		return EInventoryDropAction::Invalid;
 	}
 
 	// Why it can't simply go there, such as another item in the way.
@@ -761,9 +880,21 @@ void UInventoryUISubsystem::ClearTarget()
 
 void UInventoryUISubsystem::RefreshTarget()
 {
+	// The plan is worked out afresh from the inventory as it is, which is the layout from the pick-up while an item is held, as holding changes
+	// nothing. So moving away, cancelling or closing only drops it, sending every item moved aside back home.
 	TargetError = EInventoryError::None;
-	TargetAction = TargetContainer.IsSet() ? ResolvePlacement(TargetContainer, TargetPlacement, false, TargetError) : EInventoryDropAction::None;
+	TargetMoves.Reset();
+	TargetAction = TargetContainer.IsSet() ? ResolvePlacement(TargetContainer, TargetPlacement, false, TargetError, &TargetMoves) : EInventoryDropAction::None;
 	OnTargetChanged.Broadcast();
+}
+
+bool UInventoryUISubsystem::FindTargetMove(FInventoryItemHandle Item, FInventoryItemMove& OutMove) const
+{
+	const FInventoryItemMove* Found = Item.IsSet()
+		? TargetMoves.FindByPredicate([&Item](const FInventoryItemMove& Each) { return Each.Item == Item; })
+		: nullptr;
+	OutMove = Found ? *Found : FInventoryItemMove();
+	return Found != nullptr;
 }
 
 // Hover
@@ -776,88 +907,38 @@ void UInventoryUISubsystem::SetHoveredItem(FInventoryItemHandle Item)
 	}
 }
 
-// Focus aim: the mouse's hovers wait while the cursor is still where it was as focus aimed, so something appearing or going under a still
-// cursor, such as a menu closing, never takes the aim from the keyboard. Moving the mouse, anywhere, or pressing it takes it back.
-void UInventoryUISubsystem::BeginFocusAim(bool bByKeys)
+// Highlight: the spot with focus, as Modular UI's highlight rule says. Whether the player points or steps is Modular UI's to say.
+void UInventoryUISubsystem::ReportHighlightMoved(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bByPlayer)
 {
-	const bool bWasAiming = FocusAimCursor.IsSet();
-	const bool bWasByKeys = bFocusAimByKeys;
-	FocusAimCursor = GetCursorPosition().Get(FVector2D::ZeroVector);
+	OnHighlightMoved.Broadcast(Container, Placement, bByPlayer);
+}
 
-	// The keyboard can take the aim over from a screen's opening aim, never the other way round.
-	bFocusAimByKeys = (bWasAiming && bWasByKeys) || bByKeys;
-	if (!bWasAiming || bFocusAimByKeys != bWasByKeys)
+void UInventoryUISubsystem::ReportHighlightShown(const UObject& Spot, bool bShown)
+{
+	if (HighlightSpot.Report(Spot, bShown))
 	{
-		OnFocusAimChanged.Broadcast();
+		OnHoveredItemHighlightChanged.Broadcast();
 	}
 }
 
-void UInventoryUISubsystem::EndFocusAim()
+void UInventoryUISubsystem::ReportHighlightLeft(const UObject& Spot)
 {
-	if (FocusAimCursor.IsSet())
+	if (HighlightSpot.Leave(Spot))
 	{
-		FocusAimCursor.Reset();
-		bFocusAimByKeys = false;
-		OnFocusAimChanged.Broadcast();
+		OnHoveredItemHighlightChanged.Broadcast();
 	}
 }
 
-void UInventoryUISubsystem::HandlePointerMoved(const FPointerEvent& PointerEvent)
+bool UInventoryUISubsystem::IsFocusAiming() const
 {
-	if (FocusAimCursor.IsSet() && IsOwnPointerEvent(PointerEvent) && InventoryWidgets::HasMouseMoved(FocusAimCursor.GetValue(), FVector2D(PointerEvent.GetScreenSpacePosition())))
-	{
-		EndFocusAim();
-	}
+	const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(GetLocalPlayer());
+	return Cursor && Cursor->IsStepping();
 }
 
-void UInventoryUISubsystem::HandleCursorMovedByUI()
+bool UInventoryUISubsystem::IsKeyboardAiming() const
 {
-	// Where it was moved to is where the mouse takes over from.
-	if (FocusAimCursor.IsSet())
-	{
-		FocusAimCursor = GetCursorPosition().Get(FocusAimCursor.GetValue());
-	}
-}
-
-void UInventoryUISubsystem::HandlePointerPressed(const FPointerEvent& PointerEvent)
-{
-	// Not a gamepad's Accept, which Common UI turns into a press of the left mouse button at the focused widget.
-	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetLocalPlayer());
-	const bool bSimulated = Input && Input->GetIsGamepadSimulatedClick();
-	if (FocusAimCursor.IsSet() && !bSimulated && IsOwnPointerEvent(PointerEvent))
-	{
-		EndFocusAim();
-	}
-}
-
-bool UInventoryUISubsystem::IsOwnPointerEvent(const FPointerEvent& PointerEvent) const
-{
-	ULocalPlayer* LocalPlayer = GetLocalPlayer();
-	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
-	return SlateUser && PointerEvent.GetUserIndex() == SlateUser->GetUserIndex();
-}
-
-bool UInventoryUISubsystem::ShouldMouseWait()
-{
-	if (!FocusAimCursor.IsSet())
-	{
-		return false;
-	}
-
-	const TOptional<FVector2D> Cursor = GetCursorPosition();
-	if (Cursor.IsSet() && !InventoryWidgets::HasMouseMoved(FocusAimCursor.GetValue(), Cursor.GetValue()))
-	{
-		return true;
-	}
-	EndFocusAim();
-	return false;
-}
-
-TOptional<FVector2D> UInventoryUISubsystem::GetCursorPosition() const
-{
-	ULocalPlayer* LocalPlayer = GetLocalPlayer();
-	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
-	return SlateUser ? TOptional<FVector2D>(FVector2D(SlateUser->GetCursorPosition())) : TOptional<FVector2D>();
+	const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(GetLocalPlayer());
+	return Cursor && Cursor->GetNavigationInput() == EModularNavigationInput::Keys;
 }
 
 // Selection
@@ -1017,5 +1098,4 @@ void UInventoryUISubsystem::ClearInteraction()
 	ClearTarget();
 	SetHoveredItem(FInventoryItemHandle());
 	SetSelectedItem(FInventoryItemHandle());
-	EndFocusAim();
 }

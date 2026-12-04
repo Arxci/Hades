@@ -1,12 +1,13 @@
 #include "Widgets/InventoryCellWidget.h"
 
 #include "Blueprint/WidgetTree.h"
-#include "CommonInputSubsystem.h"
-#include "CommonInputTypeEnum.h"
+#include "Engine/DataTable.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Input/HittestGrid.h"
 #include "Layout/Children.h"
 #include "Layout/WidgetPath.h"
+#include "Sound/SlateSound.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/SWindow.h"
 
 #if WITH_EDITOR
@@ -16,9 +17,14 @@
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
+#include "ModularActivatableWidget.h"
+#include "ModularInventory.h"
+#include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
+#include "ModularUISettings.h"
 #include "Widgets/InventoryGridWidget.h"
 #include "Widgets/InventoryScreenWidget.h"
+#include "Widgets/InventorySlotWidget.h"
 
 #define LOCTEXT_NAMESPACE "InventoryCellWidget"
 
@@ -41,7 +47,8 @@ namespace
 	/**
 	 * What bounds navigation from the widget the path ends in, found as Slate finds it: the first widget on the way up from it, itself left
 	 * out, whose navigation for the press isn't Escape, such as a grid that wraps or a menu that keeps focus on it, with its rule in Out Reply;
-	 * or the window, with Escape. Null if the path has no window.
+	 * or the window, with Escape. Null if the path has no window. Ask it inside a Scoped Navigation Probe, so the widgets asked only say how
+	 * they bound navigation.
 	 */
 	const FArrangedWidget* FindNavigationBoundaryIn(const FWidgetPath& Path, const FNavigationEvent& Event, FNavigationReply& OutReply)
 	{
@@ -83,6 +90,59 @@ namespace
 		}
 		return nullptr;
 	}
+
+#if WITH_EDITOR
+	// Helpers for the compile checks, which only the editor runs.
+
+	/** Whether a button style's Normal Hovered looks different from its Normal Base, so a cell under a still pointer looks lit. */
+	bool HasHoverLook(UCommonButtonStyle& Look)
+	{
+		FSlateBrush BaseBrush;
+		FSlateBrush HoveredBrush;
+		Look.GetNormalBaseBrush(BaseBrush);
+		Look.GetNormalHoveredBrush(HoveredBrush);
+		return !(BaseBrush == HoveredBrush);
+	}
+
+	/**
+	 * A Common UI button setting, read by its name, as Common UI keeps some of them without a getter. bIfNotFound when no setting has that name,
+	 * such as in an engine version that renamed it: the value that makes a compile check reading it say nothing rather than something wrong.
+	 */
+	bool ReadButtonSetting(const UCommonButtonBase& Button, const TCHAR* Name, bool bIfNotFound)
+	{
+		const FBoolProperty* Setting = FindFProperty<FBoolProperty>(UCommonButtonBase::StaticClass(), Name);
+		return Setting ? Setting->GetPropertyValue_InContainer(&Button) : bIfNotFound;
+	}
+
+	/**
+	 * Whether the button has a Triggering Input Action, a row or an Enhanced Input action, read by name as Read Button Setting reads the
+	 * button's settings.
+	 */
+	bool HasTriggeringInputAction(const UCommonButtonBase& Button)
+	{
+		const FStructProperty* RowSetting = FindFProperty<FStructProperty>(UCommonButtonBase::StaticClass(), TEXT("TriggeringInputAction"));
+		if (RowSetting && RowSetting->Struct == FDataTableRowHandle::StaticStruct() && !RowSetting->ContainerPtrToValuePtr<FDataTableRowHandle>(&Button)->IsNull())
+		{
+			return true;
+		}
+		const FObjectPropertyBase* ActionSetting = FindFProperty<FObjectPropertyBase>(UCommonButtonBase::StaticClass(), TEXT("TriggeringEnhancedInputAction"));
+		return ActionSetting && ActionSetting->GetObjectPropertyValue_InContainer(&Button) != nullptr;
+	}
+#endif
+}
+
+void UInventoryCellWidget::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Mouse Style is gone, and its value with it as the cell is next saved: a cell that had one is named, once as its class loads, until then.
+	if (MouseStyle_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s has a Mouse Style, which is gone: the pointer moves the highlight now, so no cell has a look of its own under the pointer. Put the look of a cell that isn't the highlight in Style, with its Normal Hovered the same as its Normal Base, and the lit look in Highlight Style. Save the widget to stop this warning."),
+			*GetPathNameSafe(GetClass()));
+	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -94,6 +154,84 @@ void UInventoryCellWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepri
 	{
 		CompileLog.Warning(LOCTEXT("EmptyCell", "Give the cell a root widget, such as an empty Overlay: Common UI only builds a button around designer content, so an empty cell draws nothing and can't be clicked."));
 	}
+}
+
+void UInventoryCellWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	// Style is the look every cell goes back to. A Blueprint that's only a base for other cells, or one made from a game's own cell class, which
+	// may set it in C++, gets a note rather than a warning.
+	UCommonButtonStyle* BaseLook = GetStyle();
+	if (!BaseLook)
+	{
+		const UClass* NativeParent = GetParentNativeClass(GetClass());
+		const bool bPluginCell = NativeParent == UInventoryCellWidget::StaticClass() || NativeParent == UInventorySlotWidget::StaticClass();
+		const FText Message = LOCTEXT("NoStyle", "Style is empty, so the cell has no look of its own to go back to, and keeps whichever of Highlight Style and Holding Style it showed last. Give it a Style: the look of a cell that isn't the highlight.");
+		if (bPluginCell && !GetClass()->HasAnyClassFlags(CLASS_Abstract))
+		{
+			CompileLog.Warning(Message);
+		}
+		else
+		{
+			CompileLog.Note(Message);
+		}
+	}
+
+	// Highlight Style shows the highlight, so a hover look in Style lights a cell under a still pointer that isn't the highlight, beside the
+	// one that is. Holding Style is every cell's look while an item is held, when the held item is the highlight.
+	if (BaseLook && HighlightStyle && HasHoverLook(*BaseLook))
+	{
+		CompileLog.Note(LOCTEXT("StyleHoverLights", "Style's Normal Hovered differs from its Normal Base, so a cell under a still pointer looks lit without being the highlight, beside the cell Highlight Style lights. Set Style's Normal Hovered to its Normal Base, and leave the lit look to Highlight Style."));
+	}
+	UCommonButtonStyle* HoldingLook = HoldingStyle ? Cast<UCommonButtonStyle>(HoldingStyle->GetDefaultObject()) : nullptr;
+	if (HoldingLook && HasHoverLook(*HoldingLook))
+	{
+		CompileLog.Note(LOCTEXT("HoldingStyleHoverLights", "Holding Style's Normal Hovered differs from its Normal Base, so while an item is held, the cell under the pointer looks lit beside the held item, which is the highlight then. Set Holding Style's Normal Hovered to its Normal Base."));
+	}
+
+	// Common UI button settings that break a cell. Some have no getter, so they're read by name; one not found says nothing.
+	if (ReadButtonSetting(*this, TEXT("bSelectable"), false))
+	{
+		CompileLog.Warning(LOCTEXT("CellSelectable", "Selectable is ticked, so Common UI draws a clicked or focused cell selected, and a selected cell takes no clicks unless Interactable When Selected is ticked too. Untick it: a cell shows the highlight with Highlight Style, and its item widget shows the item acted on."));
+	}
+	if (ReadButtonSetting(*this, TEXT("bLocked"), false))
+	{
+		CompileLog.Warning(LOCTEXT("CellLocked", "Locked is ticked, so Common UI stops the cell's clicks, and no item can be put down on it with a click or Accept. Untick it: grids and slot widgets lock the cells past their container's capacity themselves."));
+	}
+	if (!ReadButtonSetting(*this, TEXT("bIsFocusable"), true))
+	{
+		CompileLog.Warning(LOCTEXT("CellNotFocusable", "Is Focusable is unticked, so the keys and a gamepad can't reach the cell, and the pointer can't give it the highlight, which is focus. Tick it."));
+	}
+
+	// Requires Hold has a getter, called through the cell itself, as Common UI's getters aren't all const.
+	if (const_cast<UInventoryCellWidget*>(this)->GetRequiresHold())
+	{
+		CompileLog.Warning(LOCTEXT("CellRequiresHold", "Requires Hold is ticked, so a press on the cell waits for a hold while a press on an item over it doesn't, and moving items should never need a hold. Untick it."));
+	}
+	if (HasTriggeringInputAction(*this))
+	{
+		CompileLog.Warning(LOCTEXT("CellTriggeringAction", "The cell has a Triggering Input Action, so one key presses every cell at once. Clear it: Accept presses the highlighted cell."));
+	}
+
+	// Common UI plays a style's Hovered sound each time the cursor enters the cell, the cursor hidden on the highlight included, while the
+	// screen plays its own as the highlight moves.
+	UCommonButtonStyle* HighlightLook = HighlightStyle ? Cast<UCommonButtonStyle>(HighlightStyle->GetDefaultObject()) : nullptr;
+	for (const UCommonButtonStyle* Look : { static_cast<const UCommonButtonStyle*>(BaseLook), static_cast<const UCommonButtonStyle*>(HighlightLook), static_cast<const UCommonButtonStyle*>(HoldingLook) })
+	{
+		if (Look && Look->HoveredSlateSound.GetResourceObject() != nullptr)
+		{
+			CompileLog.Note(LOCTEXT("CellHoveredSound", "Style, Highlight Style or Holding Style has a Hovered sound, which Common UI plays each time the cursor enters a cell, the cursor hidden on the highlight included, beside the inventory screen's own. Move it to the screen's Sounds: Hover Item and Hover Empty Spot play once each time the player moves the highlight."));
+			break;
+		}
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (MouseStyle_DEPRECATED)
+	{
+		CompileLog.Warning(LOCTEXT("MouseStyleGone", "Mouse Style is set, and it's gone: the pointer moves the highlight now, so no cell has a look of its own under the pointer. Put the look of a cell that isn't the highlight in Style, with its Normal Hovered the same as its Normal Base, and the lit look in Highlight Style. Its value is dropped as the widget is saved."));
+	}
+#endif
 }
 #endif
 
@@ -140,12 +278,24 @@ bool UInventoryCellWidget::IsTargeted() const
 	return Interaction && Container.IsSet() && Interaction->GetTargetContainer() == Container && Interaction->GetTargetPlacement() == Placement;
 }
 
+const UInventoryGridWidget* UInventoryCellWidget::GetGrid() const
+{
+	const UInventoryGridWidget* Grid = ModularUI::FindEnclosing<UInventoryGridWidget>(*this);
+	return Grid && Grid->GetCellWidget(Placement.Cell) == this ? Grid : nullptr;
+}
+
+bool UInventoryCellWidget::IsShownToPlayer() const
+{
+	const UInventoryScreenWidget* Screen = ModularUI::FindEnclosing<UInventoryScreenWidget>(*this);
+	return !Screen || Screen->IsCellShown(*this);
+}
+
 void UInventoryCellWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
 	OnHovered().AddUObject(this, &ThisClass::HandleHovered);
-	OnUnhovered().AddUObject(this, &ThisClass::StopAiming);
+	OnUnhovered().AddUObject(this, &ThisClass::HandleUnhovered);
 	OnClicked().AddUObject(this, &ThisClass::HandleClicked);
 	IdleStyle = GetStyle() ? GetStyle()->GetClass() : nullptr;
 
@@ -160,16 +310,17 @@ void UInventoryCellWidget::NativeConstruct()
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
 		Interaction->OnHeldItemChanged.AddUniqueDynamic(this, &ThisClass::HandleHeldItemChanged);
-		Interaction->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleTargetChanged);
-		Interaction->OnHoveredItemChanged.AddUniqueDynamic(this, &ThisClass::HandleHoveredItemChanged);
-		Interaction->OnFocusAimChanged.AddUObject(this, &ThisClass::HandleFocusAimChanged);
 	}
-	if (UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer()))
+
+	// The highlight follows the player stepping or pointing, such as the first arrow key after the mouse showing it, and goes while another
+	// window has the keyboard.
+	if (UModularUICursorSubsystem* CursorSubsystem = !IsDesignTime() ? UModularUICursorSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
 	{
-		Input->OnInputMethodChangedNative.AddUObject(this, &ThisClass::HandleCellInputMethodChanged);
+		NavigationInputHandle = CursorSubsystem->OnNavigationInputChangedNative.AddUObject(this, &ThisClass::HandleNavigationInputChanged);
+		GameWindowHandle = CursorSubsystem->OnGameWindowActiveChangedNative.AddUObject(this, &ThisClass::HandleGameWindowActiveChanged);
+		WatchedCursor = CursorSubsystem;
 	}
-	RefreshFocusShown();
-	ApplyCellStyle();
+	RefreshHighlight();
 }
 
 void UInventoryCellWidget::NativeDestruct()
@@ -177,63 +328,56 @@ void UInventoryCellWidget::NativeDestruct()
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
 		Interaction->OnHeldItemChanged.RemoveDynamic(this, &ThisClass::HandleHeldItemChanged);
-		Interaction->OnTargetChanged.RemoveDynamic(this, &ThisClass::HandleTargetChanged);
-		Interaction->OnHoveredItemChanged.RemoveDynamic(this, &ThisClass::HandleHoveredItemChanged);
-		Interaction->OnFocusAimChanged.RemoveAll(this);
+		Interaction->ReportHighlightLeft(*this);
 	}
-	if (UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer()))
+	if (UModularUICursorSubsystem* CursorSubsystem = WatchedCursor.Get())
 	{
-		Input->OnInputMethodChangedNative.RemoveAll(this);
+		CursorSubsystem->OnNavigationInputChangedNative.Remove(NavigationInputHandle);
+		CursorSubsystem->OnGameWindowActiveChangedNative.Remove(GameWindowHandle);
 	}
+	NavigationInputHandle.Reset();
+	GameWindowHandle.Reset();
+	WatchedCursor.Reset();
+
+	// Off screen, it has no focus; the next construct starts from there.
+	bHasFocus = false;
+	bShowsHighlight = false;
+	bHighlighted = false;
 
 	Super::NativeDestruct();
 }
 
 void UInventoryCellWidget::HandleHeldItemChanged()
 {
-	RefreshFocusShown();
-	ApplyCellStyle();
+	RefreshHighlight();
 }
 
-void UInventoryCellWidget::HandleTargetChanged()
+void UInventoryCellWidget::HandleNavigationInputChanged(EModularNavigationInput NavigationInput)
 {
-	RefreshFocusShown();
+	RefreshHighlight();
 }
 
-void UInventoryCellWidget::HandleHoveredItemChanged(FInventoryItemHandle Item)
+void UInventoryCellWidget::HandleGameWindowActiveChanged(bool bActive)
 {
-	RefreshFocusShown();
-}
-
-void UInventoryCellWidget::HandleFocusAimChanged()
-{
-	RefreshFocusShown();
-}
-
-void UInventoryCellWidget::HandleCellInputMethodChanged(ECommonInputType InputType)
-{
-	RefreshFocusShown();
-	ApplyCellStyle();
+	RefreshHighlight();
 }
 
 void UInventoryCellWidget::ApplyCellStyle()
 {
 	const UInventoryUISubsystem* Interaction = GetInteraction();
-	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-	const bool bMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard;
+	const bool bHolding = Interaction && Interaction->IsHolding();
 
 	TSubclassOf<UCommonButtonStyle> Wanted = IdleStyle;
-	if (HoldingStyle && Interaction && Interaction->IsHolding())
+	switch (InventoryWidgets::GetCellLook(bHolding, bHighlighted, HoldingStyle.Get() != nullptr, HighlightStyle.Get() != nullptr))
 	{
+	case InventoryWidgets::EInventoryCellLook::Holding:
 		Wanted = HoldingStyle;
-	}
-	else if (FocusStyle && bFocusShown)
-	{
-		Wanted = FocusStyle;
-	}
-	else if (MouseStyle && bMouse)
-	{
-		Wanted = MouseStyle;
+		break;
+	case InventoryWidgets::EInventoryCellLook::Highlight:
+		Wanted = HighlightStyle;
+		break;
+	case InventoryWidgets::EInventoryCellLook::Base:
+		break;
 	}
 
 	const UCommonButtonStyle* Current = GetStyle();
@@ -243,70 +387,127 @@ void UInventoryCellWidget::ApplyCellStyle()
 	}
 }
 
+bool UInventoryCellWidget::IsPointerOn() const
+{
+	// A grid's items cover its cells, and the gaps between them belong to the cells beside them, so the grid says which cell the pointer is on.
+	// A slot or list entry is on while it's hovered, its item included.
+	if (const UInventoryGridWidget* Grid = GetGrid())
+	{
+		return Grid->IsPointerOn(*this);
+	}
+	return IsHovered();
+}
+
 bool UInventoryCellWidget::IsAimedByFocus() const
 {
-	const UInventoryUISubsystem* Interaction = GetInteraction();
-	return bHasFocus && Interaction && IsTargeted() && (InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer()) || Interaction->IsFocusAiming());
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	return bHasFocus && IsTargeted() && CursorSubsystem && CursorSubsystem->IsStepping();
 }
 
-void UInventoryCellWidget::RefreshFocusShown()
+// Highlight: the cell with focus shows the highlight while the player steps to it, points at it, or with Always Show Highlight, whatever put
+// focus there, and while it does, its item is the hovered item. Slate tells a widget of a focus change before it records it, so the cell goes by
+// its own focus events. Only the cell focus is on works anything out, so the rest of a grid costs nothing as the pointer and the input change.
+void UInventoryCellWidget::RefreshHighlight(bool bByPlayer)
 {
-	// Only the cell focus is on works anything out, so the rest of a grid costs nothing as the target and hover move.
-	bool bNowShown = false;
-	if (bHasFocus && IsAimedByFocus())
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	const bool bHolding = Interaction && Interaction->IsHolding();
+	const bool bAlwaysShowHighlight = GetDefault<UModularUISettings>()->bAlwaysShowHighlight;
+	const bool bFocusedHere = bHasFocus && !IsDesignTime() && IsShownToPlayer();
+
+	// Focus counts only while the game's window is the active one: with the keyboard in another window, nothing shows the highlight. While an
+	// item is held, the held item, drawn where it would land, is the highlight.
+	bool bNowShows = false;
+	if (bFocusedHere && !bHolding)
 	{
-		// Not while an item is held, as the placement preview shows where it goes, nor while another item is hovered, so one thing is lit at a time.
-		const UInventoryUISubsystem* Interaction = GetInteraction();
-		const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
-		const FInventoryItemHandle Hovered = Interaction->GetHoveredItem();
-		const bool bOtherHovered = Hovered.IsSet() && Hovered != GetItem() && Inventory && Inventory->IsValidItem(Hovered);
-		bNowShown = !Interaction->IsHolding() && !bOtherHovered;
+		ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+		const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer);
+		bNowShows = CursorSubsystem && ModularUI::ShouldShowHighlight(ModularUI::IsGameWindowActive(LocalPlayer), CursorSubsystem->IsStepping(), IsPointerOn(),
+			bAlwaysShowHighlight);
+	}
+	const bool bWasShowing = bShowsHighlight;
+	bShowsHighlight = bNowShows;
+
+	// The highlighted spot's item is the hovered item, for details panels and the screen's actions. With Always Show Highlight off, nothing is
+	// while the spot with focus doesn't show the highlight, such as while the pointer is over nothing: off means off everywhere at once.
+	if (Interaction && bFocusedHere && !bHolding)
+	{
+		if (bShowsHighlight)
+		{
+			Interaction->SetHoveredItem(GetItem());
+		}
+		else if (!bAlwaysShowHighlight)
+		{
+			Interaction->SetHoveredItem(FInventoryItemHandle());
+		}
 	}
 
-	if (bNowShown != bFocusShown)
+	// The hovered item's own widget shows the hover only while the highlight is on its spot: the hovered item can stay while the highlight is
+	// somewhere else, such as on the item's menu, or while keyboard focus is outside the game, and the hover doesn't light it then. Said after
+	// the hovered item is set, so the item the highlight leaves never lights again for a moment. Focus moving on to another cell of this cell's
+	// item, such as as the pointer crosses a big item's cells, leaves it to that cell.
+	if (Interaction)
 	{
-		bFocusShown = bNowShown;
-		ApplyCellStyle();
-		OnFocusShownChanged(bFocusShown);
+		if (bFocusedHere)
+		{
+			Interaction->ReportHighlightShown(*this, bShowsHighlight);
+		}
+		else if (!bFocusStaysOnItem)
+		{
+			Interaction->ReportHighlightLeft(*this);
+		}
+	}
+
+	if (bShowsHighlight != bWasShowing)
+	{
+		// The cell says nothing in Description Text, so the line goes back to the screen's own, rather than keeping a button's, such as a tab's.
+		if (UModularActivatableWidget* Owner = ModularUI::FindDescriptionOwner(*this))
+		{
+			if (bShowsHighlight)
+			{
+				Owner->HighlightForDescription(this);
+			}
+			else
+			{
+				Owner->UnhighlightForDescription(this);
+			}
+		}
+		if (bShowsHighlight && Interaction)
+		{
+			Interaction->ReportHighlightMoved(Container, Placement, bByPlayer);
+		}
+	}
+
+	// A grid cell under an item leaves the highlight's look to the item, in the item's shape.
+	const bool bGridCellUnderItem = GetGrid() && GetItem().IsSet();
+	const bool bNowHighlighted = InventoryWidgets::IsCellHighlighted(bShowsHighlight, bHolding, bGridCellUnderItem);
+	const bool bHighlightChanged = bNowHighlighted != bHighlighted;
+	bHighlighted = bNowHighlighted;
+	ApplyCellStyle();
+	if (bHighlightChanged)
+	{
+		OnHighlightChanged(bHighlighted);
 	}
 }
 
-// Gamepads aim by focus. Hover alone isn't enough: an item drawn over a grid cell takes the cell's hover.
-// With a mouse, focus still comes to a cell as a screen opens, a menu closes, or a menu keeps its focus, but the mouse does the aiming, unless
-// focus aims and the mouse hasn't moved since: the keyboard aimed last, such as as a menu opened from the keyboard closes, or the screen
-// aimed at where focus starts as it opened. Focus coming back aims again then.
+void UInventoryCellWidget::RestoreHighlight()
+{
+	if (bHasFocus)
+	{
+		Aim();
+		RefreshHighlight();
+	}
+}
+
+// Focus is where the highlight is, so the held item is aimed here, and what's here is acted on. The player put it here by moving the pointer
+// onto it, clicking it or stepping to it; anything else is the game placing it, such as as a screen opens, which plays no sound.
 void UInventoryCellWidget::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnAddedToFocusPath(InFocusEvent);
 	bHasFocus = true;
 
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	const bool bGamepad = InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer());
-	if (!bGamepad && Interaction && InFocusEvent.GetCause() == EFocusCause::Navigation)
-	{
-		// First, so whatever the aim changes sees the keyboard aiming.
-		Interaction->BeginFocusAim();
-	}
-	if (bGamepad || (Interaction && Interaction->IsFocusAiming()))
-	{
-		Aim(true);
-	}
-	RefreshFocusShown();
-}
-
-void UInventoryCellWidget::ShowFocusAim()
-{
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (!Interaction)
-	{
-		return;
-	}
-	if (!InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer()))
-	{
-		Interaction->BeginFocusAim();
-	}
-	Aim(true);
-	RefreshFocusShown();
+	const EFocusCause Cause = InFocusEvent.GetCause();
+	Aim();
+	RefreshHighlight(Cause == EFocusCause::Mouse || Cause == EFocusCause::Navigation);
 }
 
 void UInventoryCellWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent)
@@ -314,7 +515,20 @@ void UInventoryCellWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFoc
 	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
 	bHasFocus = false;
 	StopAiming();
-	RefreshFocusShown();
+	RefreshHighlight();
+}
+
+// Slate records the new focus only after this, so the new path says where focus goes. To another cell of this cell's item in its grid, such
+// as as the pointer crosses a big item's cells, this cell says nothing as it loses focus, and that cell says whether it shows the highlight as
+// it takes it, so with Always Show Highlight on, the item stays lit. With it off, the grid refreshed this cell already as the pointer left it,
+// so the hovered item clears and comes back within that one mouse move.
+void UInventoryCellWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
+{
+	const UInventoryGridWidget* Grid = GetGrid();
+	const UInventoryCellWidget* NextCell = Grid ? Cast<UInventoryCellWidget>(ModularUI::FindUserWidgetOnPath(NewWidgetPath, *Grid)) : nullptr;
+	bFocusStaysOnItem = NextCell && NextCell != this && GetItem().IsSet() && NextCell->GetItem() == GetItem();
+	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+	bFocusStaysOnItem = false;
 }
 
 // Navigation: in a grid, an item bigger than one cell is one stop while nothing is held. From any of its cells, a press goes where Slate's own
@@ -322,11 +536,17 @@ void UInventoryCellWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFoc
 // item's cell nearest where focus came from. Navigation set on the cell in the designer stands.
 FNavigationReply UInventoryCellWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
 {
-	// The first press after the mouse may only show where focus is, as Modular UI's First Press Shows Focus says.
-	if (UInventoryScreenWidget* Screen = ModularUI::FindEnclosing<UInventoryScreenWidget>(*this))
+	// The first press after the mouse may only show the highlight, as Modular UI's First Press Shows Highlight says, where the inventory screen
+	// says it is, or the menu the cell is on.
+	UModularActivatableWidget* Menu = ModularUI::FindEnclosing<UInventoryScreenWidget>(*this);
+	if (!Menu)
+	{
+		Menu = ModularUI::FindEnclosing<UModularActivatableWidget>(*this);
+	}
+	if (Menu)
 	{
 		FNavigationReply ShowReply = InDefaultReply;
-		if (Screen->ShowSelectionForFirstPress(this, ShowReply))
+		if (Menu->ShowHighlightForFirstPress(this, ShowReply))
 		{
 			return ShowReply;
 		}
@@ -354,8 +574,8 @@ bool UInventoryCellWidget::NavigateOffItem(const FNavigationEvent& Event, FNavig
 	}
 
 	// Only a grid's cells, where an item covers several. While an item is held, each press moves it one cell, so this never applies.
-	const UInventoryGridWidget* Grid = ModularUI::FindEnclosing<UInventoryGridWidget>(*this);
-	const FInventoryItemHandle CellItem = Grid && Grid->GetCellWidget(Placement.Cell) == this ? GetItem() : FInventoryItemHandle();
+	const UInventoryGridWidget* Grid = GetGrid();
+	const FInventoryItemHandle CellItem = Grid ? GetItem() : FInventoryItemHandle();
 	if (!CellItem.IsSet())
 	{
 		return false;
@@ -369,6 +589,10 @@ bool UInventoryCellWidget::NavigateOffItem(const FNavigationEvent& Event, FNavig
 	{
 		return false;
 	}
+
+	// Only asks the widgets around the item how they bound navigation, so a menu it's on answers with its Navigation Edge, and leaves a first
+	// press waiting to be answered as it is.
+	const ModularUI::FScopedNavigationProbe Probe;
 
 	if (bDirectional)
 	{
@@ -415,72 +639,59 @@ bool UInventoryCellWidget::NavigateOffItem(const FNavigationEvent& Event, FNavig
 	return true;
 }
 
-// The focused button takes Accept before any action binding sees the key, and keyboard focus doesn't follow the mouse. So with the
-// mouse in use, Accept on a focused cell acts on what the mouse aims at, such as the hovered item, rather than on the cell. Keyboard
-// navigation aims at the cell it focuses, so it still acts on that one.
-FReply UInventoryCellWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
-{
-	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	const bool bMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard;
-	if (bMouse && Interaction && FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept)
-	{
-		if (!InKeyEvent.IsRepeat())
-		{
-			Interaction->ActivateAimed();
-		}
-		return FReply::Handled();
-	}
-	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
-}
-
+// The pointer: a grid moves the highlight across its cells itself, through Modular UI, as its items cover its cells. A slot or list entry is
+// under the pointer while it's hovered, as a button is.
 void UInventoryCellWidget::HandleHovered()
 {
-	// After the keyboard aimed, the mouse takes over once it moves, not as the cell comes under a still cursor, such as as a menu over it closes.
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && Interaction->ShouldMouseWait())
+	if (!GetGrid())
 	{
-		return;
+		RefreshHighlight();
 	}
-	Aim(false);
 }
 
-void UInventoryCellWidget::Aim(bool bByFocus)
+void UInventoryCellWidget::HandleUnhovered()
 {
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (!Interaction)
+	if (GetGrid())
 	{
 		return;
 	}
+	RefreshHighlight();
 
-	Interaction->SetTarget(Container, Placement);
-	const FInventoryItemHandle CellItem = GetItem();
-	if (bByFocus || CellItem.IsSet() || !Interaction->GetStyle().bKeepLastHoveredItem)
+	// A held item that isn't snapped, a mouse drag's without Snap Held Item, stops being aimed here as the pointer leaves, as it's drawn under the
+	// cursor instead. Not for the cursor Modular UI hides on the highlight, which the keys and a gamepad aim with.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	if (Interaction && Interaction->IsHolding() && !Interaction->IsHeldItemSnapped() && CursorSubsystem && CursorSubsystem->IsPointing())
 	{
-		Interaction->SetHoveredItem(CellItem);
+		StopAiming();
+	}
+}
+
+void UInventoryCellWidget::Aim()
+{
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && IsShownToPlayer())
+	{
+		Interaction->SetTarget(Container, Placement);
 	}
 }
 
 void UInventoryCellWidget::StopAiming()
 {
-	// A snapped held item stays on the last cells aimed at.
-	const UInventoryUISubsystem* Interaction = GetInteraction();
-	if (IsTargeted() && !(Interaction->GetStyle().bSnapHeldItem && Interaction->IsHolding()))
+	// A held item drawn where it would land, every hold but a mouse drag's without Snap Held Item, stays on the last cells aimed at as focus
+	// leaves, so it glides on from them to the next cell, and stays drawn while another window takes the keyboard.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && IsTargeted() && !Interaction->IsHeldItemSnapped())
 	{
-		GetInteraction()->ClearTarget();
+		Interaction->ClearTarget();
 	}
 }
 
 void UInventoryCellWidget::HandleClicked()
 {
+	// A click, or Accept: a click gives the cell focus first, so it's the highlight either way.
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
-		// With the mouse in use, only the mouse clicks a cell, as Accept's key acts on what's aimed before the cell sees it: the mouse takes over.
-		const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-		if (Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard)
-		{
-			Interaction->EndFocusAim();
-		}
 		Interaction->ActivatePlacement(Container, Placement);
 	}
 }

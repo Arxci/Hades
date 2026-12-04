@@ -92,14 +92,15 @@ void UInventoryRecipeMenuEntry::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
-	AvailableStyle = GetStyle() ? GetStyle()->GetClass() : nullptr;
+	// Style as the entry was made, which Modular Button keeps as its base look: the look a recipe that can be made has.
+	AvailableStyle = GetBaseStyle();
 }
 
 void UInventoryRecipeMenuEntry::NativePreConstruct()
 {
 	Super::NativePreConstruct();
 
-	ApplyTextStyle();
+	ApplyNameTextStyle();
 }
 
 void UInventoryRecipeMenuEntry::NativeDestruct()
@@ -113,10 +114,16 @@ void UInventoryRecipeMenuEntry::NativeOnCurrentTextStyleChanged()
 {
 	Super::NativeOnCurrentTextStyleChanged();
 
-	ApplyTextStyle();
+	ApplyNameTextStyle();
 }
 
-void UInventoryRecipeMenuEntry::ApplyTextStyle()
+TSubclassOf<UCommonButtonStyle> UInventoryRecipeMenuEntry::GetHighlightStyleToShow() const
+{
+	// A recipe that can't be made now lights up in a look of its own, when it has one.
+	return !View.CanCraft() && UnavailableHighlightStyle ? UnavailableHighlightStyle : Super::GetHighlightStyleToShow();
+}
+
+void UInventoryRecipeMenuEntry::ApplyNameTextStyle()
 {
 	// A button Style without text styles leaves the name as it is in the designer.
 	UCommonTextBlock* CommonName = Cast<UCommonTextBlock>(NameText);
@@ -165,12 +172,8 @@ void UInventoryRecipeMenuEntry::SetRecipe(const FInventoryRecipeView& InView)
 		RefreshIngredients();
 	}
 
-	const TSubclassOf<UCommonButtonStyle> Wanted = !View.CanCraft() && UnavailableStyle ? UnavailableStyle : AvailableStyle;
-	const UCommonButtonStyle* Current = GetStyle();
-	if (Wanted && (!Current || Current->GetClass() != Wanted))
-	{
-		SetStyle(Wanted);
-	}
+	// The look while it isn't the highlight. Modular Button shows Get Highlight Style To Show while it is, which follows whether it can be made.
+	SetBaseStyle(!View.CanCraft() && UnavailableStyle ? UnavailableStyle : AvailableStyle);
 	OnRecipeChanged(View);
 }
 
@@ -503,6 +506,12 @@ void UInventoryRecipeMenuWidget::NativeOnEntryHighlighted(UCommonButtonBase* Ent
 	{
 		ShowOutput(&RecipeEntry->GetRecipeView());
 		OnRecipeHighlighted(RecipeEntry->GetRecipeView());
+	}
+	else if (!Entry)
+	{
+		// Nothing shows the highlight, such as while the pointer is over nothing with Always Show Highlight off: off means off everywhere, so
+		// what the highlighted recipe makes goes too.
+		ShowOutput(nullptr);
 	}
 }
 

@@ -2,22 +2,25 @@
 
 #include "CoreMinimal.h"
 
-#include "CommonButtonBase.h"
-
 #include "InventoryTypes.h"
 #include "Widgets/InventoryItemMenuWidget.h"
+#include "Widgets/ModularButton.h"
 
 #include "InventoryShortcutMenuWidget.generated.h"
 
+class UInputAction;
 class UInventoryItemWidget;
 class UInventoryShortcutComponent;
-class UModularInputKeyWidget;
 class UTextBlock;
 
 
-/** One shortcut slot in a shortcut menu: its key, its number and name, and the item on it now. */
+/**
+ * One shortcut slot in a shortcut menu, a Modular Button: its key, its number and name, and the item on it now. It shows the highlight as every
+ * Modular Button does, with Highlight Style. Key Widget, Modular Button's, shows the slot's key, which follows rebinding, without that key
+ * pressing the entry: the entry is picked with Accept or a click.
+ */
 UCLASS(Abstract)
-class MODULARINVENTORYUI_API UInventoryShortcutMenuEntry : public UCommonButtonBase
+class MODULARINVENTORYUI_API UInventoryShortcutMenuEntry : public UModularButton
 {
 	GENERATED_BODY()
 
@@ -32,6 +35,11 @@ protected:
 	virtual void NativePreConstruct() override;
 	//~ End UUserWidget Interface
 
+	//~ Begin UModularButton Interface
+	/** The slot's input action, whose key the player has mapped to the slot, for Key Widget. */
+	virtual const UInputAction* GetKeyWidgetInputAction() const override;
+	//~ End UModularButton Interface
+
 	/** The slot was shown, such as to mark the slot the item is on already. Item is the slot's item now, unset while it's empty. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Shortcut Menu Entry")
 	void OnShortcutSlotShown(int32 ShownSlotIndex, FInventoryItemHandle Item);
@@ -42,10 +50,6 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0"))
 	int32 SlotIndex = 0;
-
-	/** The key the player has mapped to the slot's input action, which follows rebinding. */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UModularInputKeyWidget> KeyWidget;
 
 	/** Slot Index + 1, such as a number in the slot's corner. */
 	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
@@ -77,9 +81,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0"))
 	float ItemCellSize = 0.0f;
 
-	/** Space between those cells, for items bigger than one cell. Match the inventory grid's Cell Gap. */
-	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0", EditCondition = "ItemCellSize > 0"))
+	/** Space between those cells, for items bigger than one cell. Match the inventory grid's Cell Gap. Shown while Item Cell Size is set. */
+	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0", EditCondition = "ItemCellSize > 0", EditConditionHides))
 	float ItemCellGap = 0.0f;
+
+private:
+	/** The slot's input action, whose key Key Widget shows. It isn't the entry's own, so the key doesn't press the entry. */
+	UPROPERTY(Transient)
+	TObjectPtr<const UInputAction> SlotInputAction;
 };
 
 

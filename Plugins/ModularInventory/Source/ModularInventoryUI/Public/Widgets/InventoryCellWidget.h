@@ -5,25 +5,29 @@
 #include "CommonButtonBase.h"
 
 #include "InventoryTypes.h"
+#include "ModularUINavigationState.h"
 
 #include "InventoryCellWidget.generated.h"
 
+class UInventoryGridWidget;
 class UInventoryUISubsystem;
-enum class ECommonInputType : uint8;
+class UModularUICursorSubsystem;
 
 
 /**
- * A focusable spot in a container: one grid cell, or one slot. Common UI handles its focus, hover and Accept, so the gamepad
- * and mouse behave like every other menu. Hovering or focusing it aims the held item here; Accept picks up the item here or
- * puts the held one down. Style it like any Common UI button.
- * Focus aims while a gamepad is in use, or as the keyboard navigates. With a mouse, focus moved by a screen or menu opening or
- * closing doesn't, so the hover stays where the mouse put it. For the same reason, with the mouse in use, Accept on a focused cell,
- * such as Enter, acts on what the mouse aims at instead of on the cell (Activate Aimed). After the keyboard aimed, the mouse takes over
- * once it moves, wherever it is, not as what's under a still cursor changes, such as when a menu over it closes; focus coming back to the
- * cell before then aims again.
- * The cell keyboard or gamepad focus aims at shows Focus Style. In a grid, the arrow keys, a gamepad's D-pad and stick, Tab and Shift+Tab
- * treat an item bigger than one cell as one stop while nothing is held: one press leaves it. On an inventory screen, the first of them
- * after the mouse can only show where focus is, as Modular UI's First Press Shows Focus says.
+ * A focusable spot in a container: one grid cell, or one slot or list entry. Common UI handles its focus and Accept, so it behaves like every
+ * other menu button, and it follows Modular UI's highlight rule: the highlight is the cell with focus, while the player steps to it with the keys
+ * or a gamepad, points at it, or, with Always Show Highlight (Project Settings > Plugins > Modular UI > Highlight), whatever put focus there. The
+ * pointer moving onto a cell gives it focus; in a grid, the grid says which cell the pointer is on, each cell taking half the gap around it and
+ * the items over it, as items cover their cells.
+ * The cell with focus aims the held item at itself, and while it shows the highlight, its item is the hovered item, which details panels and
+ * the screen's actions follow. Accept picks up the item here, or puts the held one down, as the style says.
+ * It sets its own look: Style while it isn't the highlight, Highlight Style while it is, and Holding Style while an item is held, each falling
+ * back to Style while empty. A grid cell under an item never shows Highlight Style: the item's own Highlight shows the highlight in the item's
+ * shape. Change those three rather than calling Set Style, which the cell replaces at its next change.
+ * In a grid, the arrow keys, a gamepad's D-pad and stick, Tab and Shift+Tab treat an item bigger than one cell as one stop while nothing is
+ * held: one press leaves it. On an inventory screen, the first of them after the mouse may only show the highlight, as Modular UI's First Press
+ * Shows Highlight says.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryCellWidget : public UCommonButtonBase
@@ -31,6 +35,10 @@ class MODULARINVENTORYUI_API UInventoryCellWidget : public UCommonButtonBase
 	GENERATED_BODY()
 
 public:
+	//~ Begin UObject Interface
+	virtual void PostLoad() override;
+	//~ End UObject Interface
+
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Cell")
 	void SetPlacement(FInventoryContainerHandle InContainer, const FInventoryPlacement& InPlacement);
 
@@ -45,9 +53,9 @@ public:
 	FInventoryItemHandle GetItem() const;
 
 	/**
-	 * Locks or unlocks the cell. A locked cell, past its container's capacity, is disabled: it draws with its style's Disabled brush,
-	 * can't be clicked and takes no gamepad focus. Locked Marker shows, if the cell has one, and On Cell Locked Changed fires. Grids and slot
-	 * widgets lock their cells as their container's capacity says.
+	 * Locks or unlocks the cell. A locked cell, past its container's capacity, is disabled: it draws with its style's Disabled brush, can't be
+	 * clicked and never takes the highlight, from the pointer or a step. Locked Marker shows, if the cell has one, and On Cell Locked Changed
+	 * fires. Grids and slot widgets lock their cells as their container's capacity says.
 	 */
 	void SetLocked(bool bInLocked);
 
@@ -55,24 +63,38 @@ public:
 	bool IsLocked() const { return bLocked; }
 
 	/**
-	 * Whether keyboard or gamepad focus aims here now, rather than the mouse: the cell has focus and is aimed at, and a gamepad is in use, or
-	 * focus aims and the mouse hasn't taken over since: the keyboard aimed here, or the screen aimed here as it opened.
+	 * Whether the cell is highlighted, in Highlight Style's look: it has focus and shows the highlight, as Modular UI's highlight rule says,
+	 * while nothing is held. Never for a grid cell under an item, whose item shows the highlight instead. A slot or list entry is highlighted
+	 * with its item or without one.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Cell")
+	bool IsHighlighted() const { return bHighlighted; }
+
+	/** Whether focus is on the cell, aiming here, while the player steps with the keys or a gamepad. */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Cell", meta = (DeprecatedFunction, DeprecationMessage = "The inventory follows Modular UI's highlight rule now: use Is Highlighted, and the Modular UI Cursor Subsystem's Is Stepping."))
 	bool IsAimedByFocus() const;
 
 	/**
-	 * Shows keyboard or gamepad focus on this cell, which has focus, as a press arriving here would: aims here, hovers its item, and with the
-	 * mouse in use, makes the keyboard the one aiming. Inventory screens call it for a first press that only shows where focus is.
+	 * Whether the pointer is on the cell: for a grid cell, the grid says the pointer is over it, the gap around it, or an item over it; for a
+	 * slot or list entry, it's hovered. For Modular UI's highlight rule while the player points.
 	 */
-	void ShowFocusAim();
+	bool IsPointerOn() const;
 
-	/** Whether the cell shows that focus is on it: aimed at by focus, as Is Aimed By Focus says, while nothing is held, and no other item is hovered. Focus Style shows meanwhile. */
-	UFUNCTION(BlueprintPure, Category = "Inventory|Cell")
-	bool IsFocusShown() const { return bFocusShown; }
+	/**
+	 * Works out again whether the cell shows the highlight, and shows it. bByPlayer when the player's pointer moving caused it, for the
+	 * highlight's sounds. Grids call it as the pointer moves over their cells.
+	 */
+	void RefreshHighlight(bool bByPlayer = false);
+
+	/**
+	 * For a cell that kept focus while its items weren't shown, such as on a page left and come back to, which gets no new focus: aims here and
+	 * shows the highlight again, as focus arriving does, without a sound. Inventory screens call it as their items show again.
+	 */
+	void RestoreHighlight();
 
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 
 protected:
@@ -82,7 +104,7 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual void NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent) override;
 	virtual void NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent) override;
-	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
 	virtual FNavigationReply NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply) override;
 	//~ End UUserWidget Interface
 
@@ -96,9 +118,12 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Cell")
 	void OnCellLockedChanged(bool bIsLocked);
 
-	/** The cell started or stopped showing that focus is on it, as Is Focus Shown says, for whatever a style can't show, such as an animated frame. */
+	/**
+	 * The cell started or stopped being highlighted, as Is Highlighted says, for what a style can't show, such as an animated frame. Never for a
+	 * grid cell under an item, whose item shows the highlight instead.
+	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Cell")
-	void OnFocusShownChanged(bool bShown);
+	void OnHighlightChanged(bool bShown);
 
 	/**
 	 * Optional. Shown only while the cell is locked, on top of the style's Disabled brush, such as a padlock or a hatched tile. Leave it out
@@ -107,45 +132,38 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Cell", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> LockedMarker;
 
-	/** Used instead of Style while an item is held, such as one without a hover outline, as the held item shows where it goes. */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Cell")
+	/**
+	 * The look of the one cell showing the highlight, used instead of Style: the empty cell, slot or list entry the player steps to or points
+	 * at, or a slot or list entry with its item. Never on a grid cell under an item, whose item's own Highlight shows it, and never while an
+	 * item is held. Give its Normal Base and Normal Hovered the lit look alike, as the pointer, or the cursor Modular UI hides on the highlight,
+	 * is often on it, and keep Style's Normal Hovered the same as its Normal Base, so only the highlight lights. Make the change easy to see:
+	 * at least 3:1 contrast with Style, over at least a 2-pixel outline or a fill. Leave its Hovered sound empty: the screen's Hover Item and
+	 * Hover Empty Spot play as the highlight moves. Empty, a cell shows the highlight only through Style's hovered look.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Style")
+	TSubclassOf<UCommonButtonStyle> HighlightStyle;
+
+	/**
+	 * The look of every cell while an item is held, used instead of Style and Highlight Style, such as cells whose outlines only show then: the
+	 * held item, drawn where it would land, is the highlight. Keep its Normal Hovered the same as its Normal Base, so the cell under the pointer
+	 * doesn't light beside the held item, give it Style's Disabled look for locked cells, and leave its Hovered sound empty. Empty keeps Style.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Style")
 	TSubclassOf<UCommonButtonStyle> HoldingStyle;
-
-	/**
-	 * Used instead of Style while the player uses the mouse, such as one without a hover look, so empty cells don't react to the mouse.
-	 * On a gamepad, Style's hover look shows which cell is focused unless Focus Style is set. Holding Style and Focus Style win over it.
-	 * The keyboard counts as the mouse. Give it Style's Disabled brush too if the grid has locked cells.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Cell")
-	TSubclassOf<UCommonButtonStyle> MouseStyle;
-
-	/**
-	 * Used instead of Style and Mouse Style on the one cell keyboard or gamepad focus aims at, or the screen aimed at as it opened, while
-	 * nothing is held and no other item is hovered, such as a darker tint, so an empty cell shows focus too. Give its Normal Base and Normal
-	 * Hovered the focus look: a gamepad's hidden cursor sits on the focused cell, and so does the keyboard's while Modular UI's Keyboard
-	 * Cursor moves it onto focus. Holding Style wins while an item is held. Optional: without it, the cell looks as it did.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Cell")
-	TSubclassOf<UCommonButtonStyle> FocusStyle;
 
 private:
 	UFUNCTION()
 	void HandleHeldItemChanged();
 
-	UFUNCTION()
-	void HandleTargetChanged();
+	void HandleNavigationInputChanged(EModularNavigationInput NavigationInput);
+	void HandleGameWindowActiveChanged(bool bActive);
 
-	UFUNCTION()
-	void HandleHoveredItemChanged(FInventoryItemHandle Item);
+	/** A slot or list entry is under the pointer as it's hovered. A grid says which of its cells the pointer is on itself. */
+	void HandleHovered();
+	void HandleUnhovered();
 
-	void HandleFocusAimChanged();
-	void HandleCellInputMethodChanged(ECommonInputType InputType);
-
-	/** Holding Style while an item is held, Focus Style while focus shows on the cell, Mouse Style while the mouse is in use, and Style otherwise, each when it's set. */
+	/** Holding Style while an item is held, Highlight Style while the cell is highlighted, and Style otherwise, each when it's set. */
 	void ApplyCellStyle();
-
-	/** Works out Is Focus Shown again, and restyles the cell and tells On Focus Shown Changed if it changed. */
-	void RefreshFocusShown();
 
 	/**
 	 * Navigation in Direction from the far edge of the cell's item, in Out Reply, so one press leaves the item, and true. False to navigate
@@ -155,12 +173,19 @@ private:
 
 	void RefreshLockedMarker();
 
-	void HandleHovered();
-
-	/** Aims the held item here and hovers this spot's item. The mouse over an empty spot keeps the hover with Keep Last Hovered Item. */
-	void Aim(bool bByFocus);
+	/** Aims the held item here: the target is where the highlight is. Not while the cell's items aren't shown. */
+	void Aim();
 	void StopAiming();
 	void HandleClicked();
+
+	/** The grid the cell is one of the cells of, or null for a slot or list entry. */
+	const UInventoryGridWidget* GetGrid() const;
+
+	/**
+	 * Whether the player can see the cell's items: an inventory screen it's on shows them, on the page shown. Always for a cell on no
+	 * inventory screen. Focus left on a page that isn't shown counts for nothing.
+	 */
+	bool IsShownToPlayer() const;
 
 	FInventoryContainerHandle Container;
 	FInventoryPlacement Placement;
@@ -169,5 +194,29 @@ private:
 
 	/** Focus is on the cell, or on the button inside it. */
 	bool bHasFocus = false;
-	bool bFocusShown = false;
+
+	/** The cell shows the highlight, as Modular UI's highlight rule says: it has focus, and the player steps, points at it, or it always shows. */
+	bool bShowsHighlight = false;
+
+	/** Is Highlighted: it shows the highlight in Highlight Style's look. */
+	bool bHighlighted = false;
+
+	/**
+	 * While focus moves from this cell to another cell of its item, such as as the pointer crosses a big item's cells: this cell doesn't say
+	 * the highlight left, so with Always Show Highlight on, the item stays lit. With it off, this cell stopped showing the highlight already,
+	 * as the pointer left it.
+	 */
+	bool bFocusStaysOnItem = false;
+
+	/** The player's navigation input, and whether their game window is the active one, watched while the cell is constructed. */
+	FDelegateHandle NavigationInputHandle;
+	FDelegateHandle GameWindowHandle;
+	TWeakObjectPtr<UModularUICursorSubsystem> WatchedCursor;
+
+#if WITH_EDITORONLY_DATA
+	// Removed: no cell has a look of its own under the pointer any more, as the pointer moves the highlight. Loaded only so a cell that had
+	// one is warned about. Its value is dropped as the cell is next saved.
+	UPROPERTY()
+	TSubclassOf<UCommonButtonStyle> MouseStyle_DEPRECATED;
+#endif
 };

@@ -258,4 +258,10 @@ namespace ModularUI
 		}
 		return FBindUIActionArgs(ICommonInputModule::GetSettings().GetDefaultClickAction(), bShouldDisplayInActionBar, OnExecuteAction);
 	}
+
+	bool ShouldKeepDoubleClick(double SecondsSinceOpened, bool bLeftButton, bool bClosing)
+	{
+		// Only the left button presses buttons, so a quick second press of another, such as an Extra Back Key going Back again, still counts.
+		return bClosing || (bLeftButton && SecondsSinceOpened >= 0.0 && SecondsSinceOpened < OpeningDoubleClickTime);
+	}
 }

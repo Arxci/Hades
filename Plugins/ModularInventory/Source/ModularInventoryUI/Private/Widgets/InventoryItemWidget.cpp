@@ -2,24 +2,23 @@
 
 #include "Algo/AllOf.h"
 #include "Blueprint/WidgetTree.h"
-#include "CommonInputSubsystem.h"
-#include "CommonInputTypeEnum.h"
 #include "Components/Image.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
-#include "Framework/Application/SlateUser.h"
 #include "InputCoreTypes.h"
 
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
+#include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "Widgets/InventoryCellWidget.h"
 #include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventoryGridWidget.h"
 #include "Widgets/InventoryItemDetailsWidget.h"
+#include "Widgets/InventorySlotWidget.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
@@ -45,6 +44,23 @@ void UInventoryItemWidget::PostLoad()
 		Display.Colors = MeterColors_DEPRECATED;
 		MeterTag_DEPRECATED = FGameplayTag();
 	}
+
+	// Count Format and Hide Count Of One came before Count Text followed Value Displays. A widget that changed them gets a Stack Count display
+	// in Count Text that shows the count the same way, and saves with it from then on. One whose displays name Count Text already drops them,
+	// as they did nothing there.
+	const FName CountTextName = GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, CountText);
+	const bool bDisplaysNameCountText = ValueDisplays.ContainsByPredicate([&CountTextName](const FInventoryValueDisplay& Display)
+	{
+		return Display.TextWidget == CountTextName;
+	});
+	const TOptional<FInventoryValueDisplay> CountDisplay = InventoryWidgets::MakeCountDisplay(CountFormat_DEPRECATED.ToString(), bHideCountOfOne_DEPRECATED,
+		bDisplaysNameCountText);
+	if (CountDisplay.IsSet())
+	{
+		ValueDisplays.Add(CountDisplay.GetValue());
+	}
+	CountFormat_DEPRECATED = INVTEXT("{Count}");
+	bHideCountOfOne_DEPRECATED = false;
 }
 
 void UInventoryItemWidget::NativeOnInitialized()
@@ -89,12 +105,19 @@ void UInventoryItemWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	// Where it's drawn decides whether it's the item's own spot, which is hovered and fades while the item is held, or only shows it elsewhere,
+	// such as in a shortcut slot. In a grid, Make Room leaves that spot empty while the held item is aimed there.
+	bInGrid = ModularUI::FindEnclosing<UInventoryGridWidget>(*this) != nullptr;
+	bInOwnSpot = bInGrid || ModularUI::FindEnclosing<UInventorySlotWidget>(*this) != nullptr;
+
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
 		Interaction->OnHeldItemChanged.AddUniqueDynamic(this, &ThisClass::HandleHeldItemChanged);
 		Interaction->OnHoveredItemChanged.AddUniqueDynamic(this, &ThisClass::HandleHoveredItemChanged);
 		Interaction->OnSelectedItemChanged.AddUniqueDynamic(this, &ThisClass::HandleSelectedItemChanged);
 		Interaction->OnItemPutDown.AddUniqueDynamic(this, &ThisClass::HandleItemPutDown);
+		Interaction->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleTargetChanged);
+		HoveredItemHighlightHandle = Interaction->OnHoveredItemHighlightChanged.AddUObject(this, &ThisClass::HandleHoveredItemHighlightChanged);
 	}
 	Refresh();
 	RefreshInteraction();
@@ -114,7 +137,10 @@ void UInventoryItemWidget::NativeDestruct()
 		Interaction->OnHoveredItemChanged.RemoveDynamic(this, &ThisClass::HandleHoveredItemChanged);
 		Interaction->OnSelectedItemChanged.RemoveDynamic(this, &ThisClass::HandleSelectedItemChanged);
 		Interaction->OnItemPutDown.RemoveDynamic(this, &ThisClass::HandleItemPutDown);
+		Interaction->OnTargetChanged.RemoveDynamic(this, &ThisClass::HandleTargetChanged);
+		Interaction->OnHoveredItemHighlightChanged.Remove(HoveredItemHighlightHandle);
 	}
+	HoveredItemHighlightHandle.Reset();
 	InventoryWidgets::CancelLoad(IconHandle);
 	ShownDefinition.Reset();
 	StopLongPress();
@@ -125,6 +151,11 @@ void UInventoryItemWidget::NativeDestruct()
 // Content
 void UInventoryItemWidget::SetItem(FInventoryItemHandle InItem)
 {
+	// A widget showing another item, such as one a grid takes from its pool, hasn't been moved aside for it.
+	if (InItem != Item)
+	{
+		bMovedAside = false;
+	}
 	Item = InItem;
 	bPreview = false;
 	Refresh();
@@ -254,9 +285,11 @@ void UInventoryItemWidget::Refresh()
 	}
 	if (CountText && !bValueDisplaysShowCount)
 	{
+		// While no Value Display names it, it shows a stack's count, a count of one included, with no setup. A Stack Count display in it
+		// changes how.
 		const int32 Count = GetCount();
-		const bool bShowCount = Definition && Definition->GetMaxStackSize() > 1 && (Count > 1 || !bHideCountOfOne);
-		CountText->SetText(FText::FormatNamed(CountFormat, TEXT("Count"), FText::AsNumber(Count)));
+		const bool bShowCount = Definition && Definition->GetMaxStackSize() > 1;
+		CountText->SetText(FText::AsNumber(Count));
 		CountText->SetVisibility(bShowCount ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (DetailsTooltip)
@@ -533,6 +566,32 @@ void UInventoryItemWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepri
 			CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryItemWidget", "NoValueTag", "Value Displays {0} shows a Tag Value but has no Tag, so it never shows."), FText::AsNumber(Index)));
 		}
 	}
+
+	// Once a display names Count Text, Count Text shows only what the displays show there, so without a Stack Count display among them, stacks
+	// show no count. A new display names it by default.
+	const FName CountTextName = GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, CountText);
+	const UWidget* CountTextWidget = BlueprintWidgetTree.FindWidget(CountTextName);
+	int32 FirstInCountText = INDEX_NONE;
+	bool bStackCountInCountText = false;
+	for (int32 Index = 0; Index < ValueDisplays.Num(); ++Index)
+	{
+		if (ValueDisplays[Index].TextWidget == CountTextName)
+		{
+			FirstInCountText = FirstInCountText == INDEX_NONE ? Index : FirstInCountText;
+			bStackCountInCountText |= ValueDisplays[Index].Source == EInventoryValueSource::StackCount;
+		}
+	}
+	if (CountTextWidget && CountTextWidget->IsA<UTextBlock>() && FirstInCountText != INDEX_NONE && !bStackCountInCountText)
+	{
+		CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryItemWidget", "CountTextWithoutStackCount", "Value Displays {0} shows in Count Text, so Count Text shows only what Value Displays show there, and stacks show no count. Add a Stack Count display in Count Text, in the same Group after it, or set this one's Text Widget to another Text Block, or None."),
+			FText::AsNumber(FirstInCountText)));
+	}
+
+	// The item acted on and the item the player is on can show at once, such as while another item is chosen for one.
+	if (bHighlightWhenSelected && BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, SelectedMarker)))
+	{
+		CompileLog.Note(NSLOCTEXT("InventoryItemWidget", "SelectedMarkerWithHighlight", "The widget has a Selected Marker, and Highlight When Selected is on, so the item acted on shows Highlight as well, the same look as the item the player points at or steps to. Untick Highlight When Selected, so the two never look alike."));
+	}
 }
 #endif
 
@@ -591,11 +650,17 @@ UInventoryUISubsystem* UInventoryItemWidget::GetInteraction() const
 
 void UInventoryItemWidget::HandleHeldItemChanged()
 {
+	// A widget standing in for the held item, such as a drag visual, follows the hold: turned as it's turned, and gone once nothing is held,
+	// such as after a right-click or a gamepad's B puts the item back mid-drag.
 	const UInventoryUISubsystem* Interaction = GetInteraction();
 	if (bDragVisual && Interaction && Interaction->IsHolding())
 	{
 		bRotated = Interaction->IsHeldRotated();
 		Refresh();
+	}
+	else if (bDragVisual)
+	{
+		HideHeldItem();
 	}
 	RefreshInteraction();
 }
@@ -619,6 +684,33 @@ void UInventoryItemWidget::HandleItemPutDown(FInventoryItemHandle PutDownItem, E
 	}
 }
 
+void UInventoryItemWidget::HandleTargetChanged()
+{
+	// Where the held item is aimed decides only how its own spot shows, with Make Room, so the other items' widgets have nothing to do.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && Item.IsSet() && Interaction->GetHeldItem() == Item)
+	{
+		RefreshInteraction();
+	}
+}
+
+void UInventoryItemWidget::HandleHoveredItemHighlightChanged()
+{
+	// Only the hovered item's widget in its own spot can light or go out, so the others have nothing to do.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	if (bHovered || (bInOwnSpot && Interaction && Item.IsSet() && Interaction->GetHoveredItem() == Item))
+	{
+		RefreshInteraction();
+	}
+}
+
+void UInventoryItemWidget::SetMovedAside(bool bInMovedAside)
+{
+	bMovedAside = bInMovedAside;
+	OnMovedAside(bMovedAside);
+	NativeOnInteractionChanged();
+}
+
 void UInventoryItemWidget::RefreshInteraction()
 {
 	// A preview keeps the look it was given.
@@ -630,18 +722,28 @@ void UInventoryItemWidget::RefreshInteraction()
 	// A drag visual stands in for the held item, so it is never held or hovered itself.
 	const UInventoryUISubsystem* Interaction = bDragVisual || !Item.IsSet() ? nullptr : GetInteraction();
 
-	// Held whole, the item in its own spot fades as Held Opacity says. With only part of the stack held, the spot shows what's left, as it is.
+	// Held whole, the item in its own spot, in a grid, slot or list entry, fades as Left Behind Opacity says; anywhere else, such as a shortcut
+	// slot, it only shows the item, as it is. With only part of the stack held, the spot shows what's left, as it is. With Make Room, its spot in
+	// a grid is empty while the held item is aimed at that grid, whatever Left Behind Opacity says, as the items in its way may move into it.
+	// Where it's drawn is only known once it's constructed, so the fade is worked out each time and set as it changes.
 	bool bChanged = false;
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
 	const int32 HeldNow = Interaction && Interaction->GetHeldItem() == Item ? Interaction->GetHeldCount() : 0;
 	const int32 ItemCount = Inventory ? Inventory->GetItemCount(Item) : 0;
 	const bool bNowHeld = HeldNow > 0 && HeldNow >= ItemCount;
 	const bool bNowPartlyHeld = HeldNow > 0 && !bNowHeld;
+	const bool bSpotLeftToMakeRoom = bNowHeld && bInGrid && Inventory && Interaction->GetStyle().PutOnAnotherItem == EInventoryPutOnItem::MakeRoom
+		&& Interaction->GetTargetContainer() == Inventory->GetItemContainer(Item);
+	const float SpotOpacity = !bNowHeld || !bInOwnSpot ? 1.0f : bSpotLeftToMakeRoom ? 0.0f : LeftBehindOpacity;
+	if (SpotOpacity != ShownSpotOpacity)
+	{
+		ShownSpotOpacity = SpotOpacity;
+		SetRenderOpacity(DefaultRenderOpacity * SpotOpacity);
+	}
 	if (bNowHeld != bHeld)
 	{
 		bHeld = bNowHeld;
 		bChanged = true;
-		SetRenderOpacity(bHeld ? DefaultRenderOpacity * HeldOpacity : DefaultRenderOpacity);
 		OnHeldChanged(bHeld);
 	}
 
@@ -654,8 +756,13 @@ void UInventoryItemWidget::RefreshInteraction()
 		Refresh();
 	}
 
-	// While something is held, its preview shows where it goes, and a drag sends no hover events to keep this up to date.
-	const bool bNowHovered = Interaction && !Interaction->IsHolding() && Interaction->GetHoveredItem() == Item;
+	// The item the highlight is on: the hovered item, while the highlight is on its spot. Only its own spot, in a grid, slot or list entry, is
+	// hovered; a widget that only shows the item elsewhere, such as a shortcut slot or an equipped item's display, isn't, so the hover lights the
+	// item in one place. The hovered item can stay while the highlight is somewhere else, such as on this item's menu, or while keyboard focus is
+	// outside the game, for details panels, but the hover doesn't light it then. While something is held, its preview shows where it goes, and a
+	// drag sends no hover events to keep this up to date.
+	const bool bNowHovered = bInOwnSpot && Interaction && !Interaction->IsHolding() && Interaction->IsHoveredItemHighlighted()
+		&& Interaction->GetHoveredItem() == Item;
 	if (bNowHovered != bHovered)
 	{
 		bHovered = bNowHovered;
@@ -678,6 +785,15 @@ void UInventoryItemWidget::RefreshInteraction()
 	}
 }
 
+void UInventoryItemWidget::SetHoverShownByOwner(bool bOwnerShows)
+{
+	if (bOwnerShows != bHoverShownByOwner)
+	{
+		bHoverShownByOwner = bOwnerShows;
+		RefreshHighlight();
+	}
+}
+
 void UInventoryItemWidget::RefreshHighlight()
 {
 	// Hidden, not collapsed, so nothing moves. A drag visual stands in for the held item, so it's never highlighted itself.
@@ -686,13 +802,20 @@ void UInventoryItemWidget::RefreshHighlight()
 		Background->SetVisibility(bDragVisual ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
 	}
 
-	// A preview drawn lit is hovered, and shows the highlight whatever lights it in game.
-	const bool bLitByHover = bHovered && (bHighlightWhenHovered || bPreview);
+	// A preview drawn lit is hovered, and shows the highlight whatever lights it in game. A slot that shows the highlight itself keeps the
+	// hover from lighting its item too.
+	const bool bLitByHover = bHovered && ((bHighlightWhenHovered && !bHoverShownByOwner) || bPreview);
 	const bool bLitBySelection = bSelected && bHighlightWhenSelected;
 	const bool bNowHighlighted = !bDragVisual && (bLitByHover || bLitBySelection);
 	if (Highlight)
 	{
 		Highlight->SetVisibility(bNowHighlighted ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+
+	// The item acted on, in a look of its own, whatever Highlight shows.
+	if (SelectedMarker)
+	{
+		SelectedMarker->SetVisibility(bSelected && !bDragVisual ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 	if (bNowHighlighted != bHighlighted)
 	{
@@ -709,15 +832,6 @@ FReply UInventoryItemWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 	if (bDragVisual || (!bLeft && !bRight))
 	{
 		return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
-	}
-
-	// A press is the mouse taking over from keyboard focus, on the item it's on, even under a cursor that hasn't moved. Not a gamepad's
-	// Accept, which Common UI turns into a press at the focused cell.
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && !InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer()))
-	{
-		Interaction->EndFocusAim();
-		Interaction->SetHoveredItem(Item);
 	}
 
 	FReply Reply = FReply::Unhandled();
@@ -738,7 +852,8 @@ FReply UInventoryItemWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 	}
 
 	// Items take no focus, so Slate would give the press's focus to whatever around the item does, never a cell, and keys would then go on
-	// from there. The cell under the press takes it instead, as the mouse's focus, which neither aims nor moves the hover.
+	// from there. The cell under the press takes it instead, as the mouse's focus: the highlight is where the player pressed, as Modular UI's
+	// highlight rule says, even under a pointer that hasn't moved.
 	if (Reply.IsEventHandled())
 	{
 		if (UInventoryCellWidget* Cell = FindCellAt(InMouseEvent.GetScreenSpacePosition()))
@@ -807,8 +922,10 @@ void UInventoryItemWidget::Click(const FPointerEvent& MouseEvent)
 		return;
 	}
 
-	// With a gamepad, the press is its Accept, which Common UI turns into a left press at the focused cell, reaching the item drawn over it.
-	const bool bGamepad = InventoryWidgets::IsGamepadInUse(GetOwningLocalPlayer());
+	// With a gamepad, the press is its Accept, which Common UI turns into a left press at the focused cell, reaching the item drawn over it. A
+	// real mouse press would have made the player point before reaching here.
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	const bool bGamepad = CursorSubsystem && CursorSubsystem->GetNavigationInput() == EModularNavigationInput::Gamepad;
 	const bool bTransfer = !bGamepad && MouseEvent.IsShiftDown() && Interaction->GetStyle().bShiftClickTransfers && Interaction->GetTransferContainer().IsSet();
 	if (bTransfer)
 	{
@@ -856,9 +973,9 @@ void UInventoryItemWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const
 		return;
 	}
 
-	if (TooltipClass && !DetailsTooltip)
+	if (MouseTooltipClass && !DetailsTooltip)
 	{
-		DetailsTooltip = CreateWidget<UInventoryItemDetailsWidget>(this, TooltipClass);
+		DetailsTooltip = CreateWidget<UInventoryItemDetailsWidget>(this, MouseTooltipClass);
 		SetToolTip(DetailsTooltip);
 	}
 	if (DetailsTooltip)
@@ -866,33 +983,17 @@ void UInventoryItemWidget::NativeOnMouseEnter(const FGeometry& InGeometry, const
 		DetailsTooltip->SetItem(Item);
 	}
 
-	// After the keyboard aimed, the mouse takes over once it moves, not as the item comes under a still cursor, such as as a menu over it closes.
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && !Interaction->ShouldMouseWait())
-	{
-		Interaction->SetHoveredItem(Item);
-	}
+	// The pointer moving onto the item gives the highlight to the cell under it, or its slot, which makes it the hovered item, as Modular UI's
+	// highlight rule says: not the item itself, so nothing appearing under a still pointer takes the highlight.
 }
 
 void UInventoryItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
 {
 	Super::NativeOnMouseLeave(InMouseEvent);
+
+	// A click needs the press and the release on the item. Whether the item stays hovered is the highlight's to say, as it moves.
 	bPressed = false;
 	StopLongPress();
-
-	// Only the mouse moving off ends the hover, and with Keep Last Hovered Item, only reaching another item does. A menu opening over
-	// the item doesn't, nor anything else under a cursor that hasn't moved since the keyboard aimed, and on a gamepad the focused cell decides,
-	// not the hidden cursor Common UI moves along with focus.
-	const bool bMovedOff = !GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition());
-	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-	const bool bGamepad = Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	const bool bKeepHover = Interaction && Interaction->GetStyle().bKeepLastHoveredItem;
-	const bool bMouseWaits = Interaction && Interaction->ShouldMouseWait();
-	if (!bDragVisual && bMovedOff && !bGamepad && !bKeepHover && !bMouseWaits && Interaction && Interaction->GetHoveredItem() == Item)
-	{
-		Interaction->SetHoveredItem(FInventoryItemHandle());
-	}
 }
 
 void UInventoryItemWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation)
@@ -951,10 +1052,11 @@ void UInventoryItemWidget::HandleLongPress(const FVector2D& ScreenPosition)
 
 UInventoryDragDropOperation* UInventoryItemWidget::BeginMouseDrag(const FPointerEvent& MouseEvent)
 {
-	// Part of the stack held already, such as by a split, is what the drag carries, rather than the whole stack picked up again.
-	if (bPartlyHeld && GetHeldCount() > 0)
+	// While an item is held, such as part of this stack after a split, the drag carries it, whichever item it starts on.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && Interaction->IsHolding())
 	{
-		return BeginDrag(GetHeldCount());
+		return BeginDrag(0);
 	}
 	return BeginDrag(MouseEvent.IsShiftDown() ? FMath::Max(1, GetCount() / 2) : 0);
 }
@@ -963,19 +1065,29 @@ UInventoryDragDropOperation* UInventoryItemWidget::BeginDrag(int32 Count)
 {
 	UInventoryUISubsystem* Interaction = GetInteraction();
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
-	if (bDragVisual || !Interaction || !Inventory || !Interaction->CanBeginHold(Item))
+	if (bDragVisual || !Interaction || !Inventory)
 	{
 		return nullptr;
 	}
 
-	// Aimed at the cell under the cursor first, so that's the cell it's held by, and it's drawn where it lies until the cursor moves on.
+	// One item in hand: while an item is held, the drag carries it and picks nothing else up, so a press that wobbles while putting it down never
+	// swaps it for this one. Otherwise this item is held, by its cell under the cursor.
+	const bool bCarriesHeld = Interaction->IsHolding();
+	if (!bCarriesHeld && !Interaction->CanBeginHold(Item))
+	{
+		return nullptr;
+	}
+
+	// Aimed at the cell under the cursor first: the cell an item picked up now is held by, drawn where it lies until the cursor moves on.
 	const FVector2D CursorPosition = GetCursorPosition();
 	const bool bFromGrid = CellSize > 0.0f;
 	if (bFromGrid)
 	{
 		Interaction->SetTarget(Inventory->GetItemContainer(Item), GetPlacementAt(CursorPosition));
 	}
-	if (!Interaction->BeginHold(Item, Count))
+
+	// Marked as the drag's before anything hears of the hold, so no grid draws it on its cells beside the drag visual.
+	if (!Interaction->BeginDragHold(Item, Count))
 	{
 		return nullptr;
 	}
@@ -984,51 +1096,79 @@ UInventoryDragDropOperation* UInventoryItemWidget::BeginDrag(int32 Count)
 	Operation->Interaction = Interaction;
 	Operation->Pivot = EDragPivot::CenterCenter;
 
-	// Grids draw a snapped held item themselves.
-	if (!Interaction->GetStyle().bSnapHeldItem)
+	// With Snap Held Item, grids draw the held item on its cells themselves. Otherwise a drag visual carries it under the cursor.
+	const bool bVisual = !Interaction->GetStyle().bSnapHeldItem;
+	const float VisualCellSize = bFromGrid ? CellSize : DragCellSize;
+	const float VisualCellGap = bFromGrid ? CellGap : 0.0f;
+	if (bVisual)
 	{
 		UInventoryItemWidget* Visual = CreateWidget<UInventoryItemWidget>(GetOwningPlayer(), DragVisualClass ? DragVisualClass.Get() : GetClass());
 		if (Visual)
 		{
-			Visual->ShowHeldItem(bFromGrid ? CellSize : DragCellSize, bFromGrid ? CellGap : 0.0f);
+			Visual->ShowHeldItem(VisualCellSize, VisualCellGap);
 			Operation->DefaultDragVisual = Visual;
 		}
 
-		// From a grid, the cursor keeps the spot it grabbed, as the item lands by the cell under it.
-		const FGeometry& Geometry = GetCachedGeometry();
-		const FVector2D Size = Geometry.GetLocalSize();
-		if (bFromGrid && Size.X > 0.0 && Size.Y > 0.0)
+		// From a grid, the cursor keeps the spot of the held item it grabbed, as the item lands by its cell under the cursor: where the press was
+		// for an item picked up now, and the middle of the cell it's held by for one held already, which may be another item of another size.
+		if (bFromGrid)
 		{
+			const FGeometry& Geometry = GetCachedGeometry();
+			const FVector2D Size = Geometry.GetLocalSize();
 			const FVector2D Grabbed = Geometry.AbsoluteToLocal(CursorPosition);
 			Operation->Pivot = EDragPivot::TopLeft;
-			Operation->Offset = -(Grabbed / Size).ClampAxes(0.0, 1.0);
+			Operation->Offset = !bCarriesHeld && Size.X > 0.0 && Size.Y > 0.0
+				? -(Grabbed / Size).ClampAxes(0.0, 1.0)
+				: InventoryWidgets::GetGrabOffset(Interaction->GetHeldGrabCell(), Interaction->GetHeldSize(), VisualCellSize, VisualCellGap);
 		}
 	}
+
+	// The drag follows the hold from here: its visual's grab point through turns, and how it ends.
+	Operation->FollowHold(GetOwningLocalPlayer(), bVisual && bFromGrid ? VisualCellSize : 0.0f, VisualCellGap);
 	return Operation;
 }
 
 FInventoryPlacement UInventoryItemWidget::GetPlacementAt(const FVector2D& ScreenPosition) const
 {
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
-	const FInventoryPlacement ItemPlacement = Inventory ? Inventory->GetItemPlacement(Item) : FInventoryPlacement();
+	FInventoryPlacement ItemPlacement = Inventory ? Inventory->GetItemPlacement(Item) : FInventoryPlacement();
 	const UInventoryItemDefinition* Definition = GetDefinition();
 	if (!Definition || CellSize <= 0.0f || bDragVisual)
 	{
 		return ItemPlacement;
 	}
 
+	// While an item is held, the cell at the point is the grid's own, as the pointer aims the held item there: an item moved aside to make room
+	// for it, or still gliding to new cells, is drawn away from its own cells, so a press on it gives focus to the cell the pointer is on, where
+	// the held item is already aimed, rather than moving the aim. Over a locked cell, which takes no focus, or in a grid without cells, it counts
+	// from where the item is drawn: its own cells, or its spot while it's moved aside.
+	const UInventoryUISubsystem* Interaction = bInGrid ? GetInteraction() : nullptr;
+	if (Interaction && Interaction->IsHolding())
+	{
+		const UInventoryGridWidget* Grid = ModularUI::FindEnclosing<UInventoryGridWidget>(*this);
+		const UInventoryCellWidget* GridCell = Grid ? Grid->GetCellAt(ScreenPosition) : nullptr;
+		if (GridCell && GridCell->GetIsEnabled())
+		{
+			return GridCell->GetPlacement();
+		}
+
+		FInventoryItemMove PlannedMove;
+		if (bMovedAside && Interaction->FindTargetMove(Item, PlannedMove))
+		{
+			ItemPlacement = PlannedMove.Placement;
+		}
+	}
+
 	const FVector2D Local = GetCachedGeometry().AbsoluteToLocal(ScreenPosition);
-	const FVector2D InCells = (Local + FVector2D(CellGap * 0.5)) / (CellSize + CellGap);
 	const FIntPoint LastCell = Definition->GetSize(bRotated) - FIntPoint(1, 1);
-	const FIntPoint Offset = FIntPoint(FMath::FloorToInt32(InCells.X), FMath::FloorToInt32(InCells.Y)).ComponentMax(FIntPoint::ZeroValue).ComponentMin(LastCell);
+	const FIntPoint Offset = InventoryWidgets::GetCellAt(Local, CellSize, CellGap).ComponentMax(FIntPoint::ZeroValue).ComponentMin(LastCell);
 	return FInventoryPlacement::AtCell(ItemPlacement.Cell + Offset);
 }
 
 FVector2D UInventoryItemWidget::GetCursorPosition() const
 {
-	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
-	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
-	return SlateUser ? FVector2D(SlateUser->GetCursorPosition()) : FVector2D::ZeroVector;
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	return CursorSubsystem ? CursorSubsystem->GetCursorPosition().Get(FVector2D::ZeroVector) : FVector2D::ZeroVector;
 }
 
 UInventoryCellWidget* UInventoryItemWidget::FindCellAt(const FVector2D& ScreenPosition) const

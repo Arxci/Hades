@@ -21,7 +21,7 @@ struct FInventoryChangeSet;
 
 
 /**
- * An item's name, description, traits and stats: a tooltip, or a panel that follows whatever the player hovers or focuses.
+ * An item's name, description, traits and stats: a tooltip, or a panel that follows the item the highlight is on.
  * Stats are tag values listed as rows in Stat Panel, and can show how the item compares with what's equipped. Traits are tags named in
  * words, such as Two-Handed or Quest Item, listed in Traits Text.
  */
@@ -31,6 +31,15 @@ class MODULARINVENTORYUI_API UInventoryItemDetailsWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	//~ Begin UObject Interface
+	virtual void PostLoad() override;
+	//~ End UObject Interface
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+#endif
+
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Details")
 	void SetItem(FInventoryItemHandle InItem);
 
@@ -48,17 +57,14 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Details")
 	void OnItemChanged();
 
-	/** Shows whatever the player hovers with the mouse or focuses with a gamepad, or the item being moved while one is held. Leave off for tooltips. */
+	/**
+	 * Shows the held item while one is held, with the held part's count while part of a stack is held, else the hovered item, the one the
+	 * highlight is on, else nothing, such as while the highlight is on an empty spot. With Always Show Highlight on (Project Settings > Plugins >
+	 * Modular UI > Highlight), the highlight, and so this panel, stays on the last item while the pointer crosses gaps and empty space; off, the
+	 * panel empties then. Leave off for tooltips, which show the whole stack.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details")
 	bool bFollowHoveredItem = false;
-
-	/**
-	 * With Follow Hovered Item, keeps showing the last item while nothing is hovered, such as while gamepad focus is on an empty cell,
-	 * until it leaves the inventory. Only this panel keeps it: the item stops being hovered and lit. For the hover itself to stay on
-	 * the last item the mouse was over, use the screen's Keep Last Hovered Item instead.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Details", meta = (EditCondition = "bFollowHoveredItem"))
-	bool bKeepLastItem = false;
 
 	/** Hidden rather than collapsed, so it keeps its size and nothing around it moves. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details")
@@ -68,14 +74,21 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details")
 	FText CountFormat = INVTEXT("{Count}");
 
-	/** Colors Name Text by the item's tags, such as its rarity: the first entry whose tag the item has. Without one, Name Text keeps its own color. */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Details")
+	/**
+	 * Colors Name Text by the item's tags, such as its rarity: the first entry whose tag the item has, a child tag of it counting too. Without
+	 * one, Name Text keeps its own color. Without a Name Text in the designer, they color nothing.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Details", meta = (TitleProperty = "Tag"))
 	TArray<FInventoryTagColor> TagColors;
 
-	/** The tag values listed in Stat Panel, in order, such as damage and durability. Each item lists the ones it has. */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Details|Stats")
+	/**
+	 * The tag values listed in Stat Panel, in order, such as damage and durability: a Stat Class row for each one the item has. Each value
+	 * includes the bonuses of the item's attachments and sockets, such as a scope's. Needs a Stat Class and a Stat Panel.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Details|Stats", meta = (TitleProperty = "Label"))
 	TArray<FInventoryStatDisplay> Stats;
 
+	/** The row made in Stat Panel for each stat the item has: its label, value, bar and comparison. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details|Stats")
 	TSubclassOf<UInventoryStatWidget> StatClass;
 
@@ -85,7 +98,7 @@ protected:
 
 	/**
 	 * Tags listed by name in Traits Text, in this order, such as Two-Handed, Quest Item or Silenced. Each item lists those among its
-	 * effective tags, so traits its attachments and neighbouring sockets grant are listed too.
+	 * effective tags, so traits its attachments and neighbouring sockets grant are listed too. Needs a Traits Text.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details|Traits", meta = (TitleProperty = "Label"))
 	TArray<FInventoryTagLabel> Traits;
@@ -143,4 +156,11 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInventoryStatWidget>> StatRows;
+
+#if WITH_EDITORONLY_DATA
+	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, which keeps the highlight, and the panel with it,
+	// on the last item. Loaded only so a panel that had it on is warned about.
+	UPROPERTY()
+	bool bKeepLastItem_DEPRECATED = false;
+#endif
 };

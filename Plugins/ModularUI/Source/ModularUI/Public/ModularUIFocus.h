@@ -8,6 +8,7 @@
 
 #include "ModularUIFocus.generated.h"
 
+class FWidgetPath;
 class ULocalPlayer;
 class UModularActivatableWidget;
 class UObject;
@@ -51,6 +52,41 @@ namespace ModularUI
 	 */
 	MODULARUI_API UWidget* FindFocusedWidgetIn(const UWidget& Root, const ULocalPlayer* LocalPlayer);
 
+	/**
+	 * The deepest user widget on Path below Root, such as the button at the end of a path focus is taking, or Root itself when nothing below it
+	 * on Path is a user widget. Null when Root isn't on Path.
+	 */
+	MODULARUI_API UWidget* FindUserWidgetOnPath(const FWidgetPath& Path, const UWidget& Root);
+
+	/** A widget as the search for where focus starts meets it, in designer order. See Find Focus Start Index. */
+	struct FFocusStartCandidate
+	{
+		/** How deep it is: 0 directly inside the widget searched, one more for each widget it's inside, counting into child user widgets' designers. */
+		int32 Depth = 0;
+
+		/** It's shown. Anything inside a hidden or collapsed widget is passed over with it. */
+		bool bVisible = true;
+
+		/** It's enabled. Anything inside a disabled widget is passed over with it. */
+		bool bEnabled = true;
+
+		/** It can take focus, such as a button. */
+		bool bFocusable = false;
+	};
+
+	/**
+	 * Where focus starts among Candidates, the widgets inside a widget in designer order, depth first: the first that can take focus, is shown
+	 * and enabled, and isn't inside a hidden, collapsed or disabled widget. INDEX_NONE when there's none.
+	 */
+	MODULARUI_API int32 FindFocusStartIndex(TConstArrayView<FFocusStartCandidate> Candidates);
+
+	/**
+	 * The first button inside Root, in designer order, that can take focus now, for a menu with no Desired Focus Target to start on: shown and
+	 * enabled, inside nothing hidden or disabled, and never a Modular Button that can't be the highlight, such as a tab. It looks inside child
+	 * user widgets' designers too, and only at the page a widget switcher shows. Null when there's none.
+	 */
+	MODULARUI_API UWidget* FindFirstFocusableWidget(const UWidget& Root);
+
 	/** The widget named Name: Root itself, or one inside it, in its own designer when it's a user widget. Null when there's none. */
 	MODULARUI_API UWidget* FindWidgetByName(UWidget& Root, FName Name);
 
@@ -91,6 +127,11 @@ namespace ModularUI
 		WidgetItself,
 		/** Something on the widget has focus, such as one of its buttons. */
 		InsideWidget,
+		/**
+		 * Something on another Modular Activatable Widget that takes no input now has focus, such as a cell of a screen under a menu open over
+		 * it, which Tab could reach. No key or gamepad press should act there.
+		 */
+		UnderModal,
 		/** Something else has focus, such as a dialog over the widget, or another window. */
 		Elsewhere
 	};
@@ -102,16 +143,52 @@ namespace ModularUI
 	MODULARUI_API bool IsGameWindowActive(const ULocalPlayer* LocalPlayer);
 
 	/**
-	 * Whether a menu has lost focus that should come back to it: focus in Place is on nothing, on the game viewport or on the menu itself,
-	 * where no key or gamepad press can reach anything on it, while the game's window is active. Focus that something else took, such as a
-	 * dialog over the menu or another window, stays where it is.
+	 * Whether a menu has lost focus that should come back to it: focus in Place is on the game viewport, on the menu itself, or on a widget
+	 * under a menu that takes the input, where no key or gamepad press should act, or on nothing while the game's window is active. Focus that
+	 * something else took, such as a dialog over the menu or another window, stays where it is.
 	 */
 	MODULARUI_API bool ShouldFocusReturn(EFocusPlace Place, bool bGameWindowActive);
 
 	/**
-	 * The navigation a widget answers for a press of an arrow key or a gamepad direction that would take focus out of it, as Edge says, when
-	 * nothing else set one: Default Reply, as Slate found it, unless that's Escape; then Escape for Leave, Stop for Stop, and Wrap for Wrap.
-	 * Tab and Shift+Tab, and anything but a direction, keep Default Reply.
+	 * The navigation a widget answers for a press of an arrow key, Tab, Shift+Tab or a gamepad direction that would take focus out of it, as
+	 * Edge says, when nothing else set one: Default Reply, as Slate found it, unless that's Escape; then Escape for Leave, Stop for Stop, and
+	 * Wrap for Wrap. Anything else, such as Accept, keeps Default Reply.
 	 */
 	MODULARUI_API FNavigationReply MakeEdgeReply(EModularNavigationEdge Edge, EUINavigation Direction, const FNavigationReply& DefaultReply);
+
+	/**
+	 * The highlight rule: a widget shows the highlight, the one thing lit in a menu, while it has focus and the player steps with the keys or
+	 * a gamepad, or the pointer is on it, or Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight). Focus counts
+	 * only while the game's window is the active one, so pass bFocused false while another window has the keyboard.
+	 */
+	MODULARUI_API bool ShouldShowHighlight(bool bFocused, bool bStepping, bool bPointerOn, bool bAlwaysShowHighlight);
+
+	/**
+	 * Whether Widget shows the highlight now, as Should Show Highlight says, for the player that owns it: focus is on it or on something inside
+	 * it while the game's window is the active one, and the pointer is on it while it's hovered. Ask it outside focus changes: Slate tells
+	 * widgets of a focus change before it records the new focus, so a widget asking from its own focus events, such as Added To Focus Path,
+	 * goes by those instead. Ask it again as the Modular UI Cursor Subsystem's On Navigation Input Changed or On Game Window Active Changed
+	 * fires.
+	 */
+	MODULARUI_API bool IsHighlightShown(const UWidget& Widget);
+
+	/**
+	 * While one is alive, navigation is only asked about, not done: a Modular Activatable Widget answers with its Navigation Edge alone, and
+	 * leaves a waiting first press, and focus on itself, as they are. For code that asks the widgets around a widget how navigation is bounded
+	 * before moving focus itself, such as a grid stepping off an item that covers several cells.
+	 */
+	struct MODULARUI_API FScopedNavigationProbe
+	{
+		FScopedNavigationProbe();
+		~FScopedNavigationProbe();
+
+		FScopedNavigationProbe(const FScopedNavigationProbe&) = delete;
+		FScopedNavigationProbe& operator=(const FScopedNavigationProbe&) = delete;
+	};
+
+	/** Whether navigation is only being asked about now, inside a Scoped Navigation Probe. */
+	MODULARUI_API bool IsProbingNavigation();
+
+	/** Whether ModularUI.Focus.Watch is on, so each focus change and navigation input change is logged. */
+	MODULARUI_API bool IsWatchingFocus();
 }

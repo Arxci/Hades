@@ -302,6 +302,19 @@ public:
 	EInventoryError MoveItemToContainers(FInventoryItemHandle Item, TConstArrayView<FInventoryContainerHandle> TargetContainers, int32 Count = 0, bool bAllowPartial = false);
 	/** Each item takes the other's place, keeping its own rotation. */
 	EInventoryError SwapItems(FInventoryItemHandle Item, FInventoryItemHandle Other);
+	/**
+	 * Like MoveItem onto a grid placement, but the items in the way move aside instead of the move failing. Count of Item, 0 for the whole
+	 * stack, goes on Placement, joining a stack there as MoveItem does. Each other item covering those cells moves, in its own turn, into the
+	 * cells Item leaves: all by one offset when that keeps their places beside one another, or else each into the first spot there, biggest
+	 * first. With bAnywhereInGrid, items that don't fit there go to the nearest free spot in the grid. They stay within the rows the grid has,
+	 * plus, for a grid that grows to fit, as many rows below its last as Item is tall. All or nothing, in one transaction: Occupied when
+	 * nothing can move aside (part of a stack, or an item from another container, without bAnywhereInGrid), No Space when one of them has
+	 * nowhere to go, and any other error MoveItem gives, such as Out Of Bounds for a locked cell. Never turns, joins or tops up an item in the
+	 * way, and never moves the rest of Item's own stack. Out Moves gets where each went, listed by where each was, top row first, and only
+	 * on success; run it in a DryRun to preview the result.
+	 */
+	EInventoryError MoveItemMakingRoom(FInventoryItemHandle Item, FInventoryContainerHandle Container, const FInventoryPlacement& Placement,
+		int32 Count = 0, bool bAnywhereInGrid = false, TArray<FInventoryItemMove>* OutMoves = nullptr);
 	/** Moves Count into a new stack on a free spot. An unset Container means the item's own container. */
 	EInventoryError SplitStack(FInventoryItemHandle Item, int32 Count, FInventoryContainerHandle Container = {}, const TOptional<FInventoryPlacement>& Placement = {}, FInventoryItemHandle* OutNewItem = nullptr);
 	/** Moves as much as fits from Source onto Target. Count 0 tries the whole stack. */
@@ -404,6 +417,17 @@ private:
 	bool TopUpStacks(int32 ItemIndex, FInventoryContainerHandle Container);
 	/** For an item that had to make way: Spot if it fits there in its own rotation, else the first free spot in Targets. */
 	EInventoryError PlaceDisplaced(int32 ItemIndex, FInventoryContainerHandle SpotContainer, FInventoryPlacement Spot, TConstArrayView<FInventoryContainerHandle> Targets);
+	/**
+	 * For MoveItemMakingRoom: the first spot in reading order, in the item's own turn, lying wholly on Cells Left, or with bWhollyInside
+	 * false, covering at least one of them; every cell usable, free and in the grid's first Row Limit rows.
+	 */
+	bool FindSpotInCellsLeft(int32 ItemIndex, FInventoryContainerHandle Container, TConstArrayView<FIntPoint> CellsLeft, int32 RowLimit,
+		bool bWhollyInside, FInventoryPlacement& OutPlacement) const;
+	/**
+	 * For MoveItemMakingRoom: the free spot nearest From, counting columns plus rows between top-left cells, in the item's own turn and in the
+	 * grid's first Row Limit rows. Ties go to the first in reading order.
+	 */
+	bool FindNearestFreeSpot(int32 ItemIndex, FInventoryContainerHandle Container, const FIntPoint& From, int32 RowLimit, FInventoryPlacement& OutPlacement) const;
 
 	// Checks take a record so items that don't exist yet can be tested; ItemIndex is INDEX_NONE for those.
 	// CanEnter covers the container as a whole, CanOccupy one spot in it.

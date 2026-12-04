@@ -1,31 +1,45 @@
 #include "Widgets/InventoryGridWidget.h"
 
 #include "Animation/WidgetAnimation.h"
-#include "CommonInputSubsystem.h"
-#include "CommonInputTypeEnum.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "CoreGlobals.h"
+#include "Engine/LocalPlayer.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "Styling/SlateBrush.h"
 
 #include "Data/InventoryContainerLayout.h"
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
 #include "ModularInventory.h"
+#include "ModularUICursorSubsystem.h"
 #include "Widgets/InventoryCellWidget.h"
 #include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventoryGridLinesWidget.h"
 #include "Widgets/InventoryItemWidget.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 namespace
 {
-	// Bottom to top. The highlighted item goes above the others, so a glow around it isn't covered.
+	// Bottom to top. The highlighted item goes above the others, so a glow around it isn't covered. Items moved aside to make room for the held
+	// item go above the held item's own spot, which they may move into, and under Placement Preview and the held item, as they glide out from
+	// under them. The layer under the cells draws nothing and the lines take no pointer, so neither covers the other.
+	constexpr int32 HitLayerZOrder = 0;
 	constexpr int32 LinesZOrder = 0;
 	constexpr int32 CellZOrder = 1;
 	constexpr int32 ItemZOrder = 2;
 	constexpr int32 HighlightedItemZOrder = 3;
-	constexpr int32 PreviewZOrder = 4;
-	constexpr int32 HeldZOrder = 5;
+	constexpr int32 MovedAsideZOrder = 4;
+	constexpr int32 PreviewZOrder = 5;
+	constexpr int32 HeldZOrder = 6;
 }
 
 UInventoryGridWidget::UInventoryGridWidget(const FObjectInitializer& ObjectInitializer)
@@ -33,6 +47,48 @@ UInventoryGridWidget::UInventoryGridWidget(const FObjectInitializer& ObjectIniti
 	, ItemPool(*this)
 {
 }
+
+#if WITH_EDITOR
+void UInventoryGridWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// The grid moves and sizes Placement Preview through its slot in Grid Canvas: anywhere else, it stays where it's laid out.
+	const UWidget* Preview = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryGridWidget, PlacementPreview));
+	const UWidget* Canvas = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryGridWidget, GridCanvas));
+	if (Preview && Canvas && Preview->GetParent() != Canvas)
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryGridWidget", "PreviewOutsideCanvas", "Placement Preview isn't directly inside Grid Canvas, so the grid can't move or size it: it stays where it's laid out, instead of covering the cells the held item would take. Move it into Grid Canvas."));
+	}
+}
+
+void UInventoryGridWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	// A grid that only displays items may leave its cells out, as Cell Class says, so an empty one is a note.
+	if (!CellClass)
+	{
+		CompileLog.Note(NSLOCTEXT("InventoryGridWidget", "NoCellClass", "Cell Class is empty, so the grid has no cells: nothing in it takes the highlight, and the keys, a gamepad and the pointer can't reach its spots, so only its items show. Set a Cell Class, unless the grid only displays items; then put Grid Canvas in a Size Box."));
+	}
+
+	// Without Item Class, no item shows. A Blueprint that's only a base for other grids, or one made from a game's own grid class, which may
+	// set it in C++, gets a note rather than a warning.
+	if (!ItemClass)
+	{
+		const UClass* NativeParent = GetParentNativeClass(GetClass());
+		const FText Message = NSLOCTEXT("InventoryGridWidget", "NoItemClass", "Item Class is empty, so the grid draws no items, and no held item on the cells it would land on. Set an item widget class.");
+		if (NativeParent == UInventoryGridWidget::StaticClass() && !GetClass()->HasAnyClassFlags(CLASS_Abstract))
+		{
+			CompileLog.Warning(Message);
+		}
+		else
+		{
+			CompileLog.Note(Message);
+		}
+	}
+}
+#endif
 
 template <typename WidgetT>
 WidgetT* UInventoryGridWidget::MakeChildWidget(TSubclassOf<WidgetT> Class)
@@ -138,6 +194,18 @@ void UInventoryGridWidget::NativeConstruct()
 		Container = InventoryWidgets::FindPlayerContainer(*this, ContainerTag);
 	}
 	Refresh();
+
+	// Shown again, every item starts where it's drawn now, rather than gliding on from where it was as the grid was last shown.
+	for (TPair<FInventoryItemHandle, FItemEntry>& Pair : ItemEntries)
+	{
+		FItemEntry& Entry = Pair.Value;
+		Entry.Drawn = Entry.Target;
+		UInventoryItemWidget* ItemWidget = Entry.Widget.Get();
+		if (UCanvasPanelSlot* ItemSlot = ItemWidget ? Cast<UCanvasPanelSlot>(ItemWidget->Slot) : nullptr)
+		{
+			ItemSlot->SetPosition(Entry.Drawn);
+		}
+	}
 }
 
 void UInventoryGridWidget::NativeDestruct()
@@ -154,6 +222,10 @@ void UInventoryGridWidget::NativeDestruct()
 		Interaction->OnHoveredItemChanged.RemoveDynamic(this, &ThisClass::HandleHighlightChanged);
 		Interaction->OnSelectedItemChanged.RemoveDynamic(this, &ThisClass::HandleHighlightChanged);
 	}
+
+	// Off screen, the pointer is on none of it, so a screen opened again doesn't count it on the cell it was on as the screen closed.
+	PointedCell.Reset();
+	bGapPressed = false;
 
 	Super::NativeDestruct();
 }
@@ -185,7 +257,18 @@ UInventoryCellWidget* UInventoryGridWidget::GetCellWidget(FIntPoint Cell) const
 
 UInventoryItemWidget* UInventoryGridWidget::GetItemWidget(FInventoryItemHandle Item) const
 {
-	return ItemWidgets.FindRef(Item).Get();
+	const FItemEntry* Entry = ItemEntries.Find(Item);
+	return Entry ? Entry->Widget.Get() : nullptr;
+}
+
+UInventoryCellWidget* UInventoryGridWidget::GetCellAt(const FVector2D& ScreenPosition) const
+{
+	return GridCanvas ? GetCellWidget(GetDropPlacement(ScreenPosition).Cell) : nullptr;
+}
+
+bool UInventoryGridWidget::IsPointerOn(const UInventoryCellWidget& Cell) const
+{
+	return PointedCell.IsSet() && GetCellWidget(PointedCell.GetValue()) == &Cell;
 }
 
 UInventoryUISubsystem* UInventoryGridWidget::GetInteraction() const
@@ -223,7 +306,22 @@ void UInventoryGridWidget::Refresh()
 	RebuildCells(bIsGrid ? Layout : nullptr, Rows, bIsGrid ? Inventory->GetCapacity(Container) : 0);
 	RefreshItems();
 	RefreshPreview();
+
+	// An item arriving on a cell or leaving it changes whether the cell shows the highlight itself, or its item does.
+	RefreshCellHighlights();
 	OnContainerRefreshed();
+}
+
+void UInventoryGridWidget::RefreshCellHighlights()
+{
+	// Only the cell focus is on works anything out, so this costs little.
+	for (UInventoryCellWidget* Cell : Cells)
+	{
+		if (Cell)
+		{
+			Cell->RefreshHighlight();
+		}
+	}
 }
 
 void UInventoryGridWidget::ClearCells()
@@ -279,6 +377,35 @@ void UInventoryGridWidget::RebuildCells(const UInventoryContainerLayout* Layout,
 		Cells[Index]->SetLocked(Layout && UnlockedCells != INDEX_NONE && Index >= UnlockedCells);
 	}
 	RefreshGridLines();
+	RefreshHitLayer();
+}
+
+void UInventoryGridWidget::RefreshHitLayer()
+{
+	// Only for the pointer, so never in the designer.
+	if (!GridCanvas || IsDesignTime())
+	{
+		return;
+	}
+
+	// Under the cells, sized to them and their gaps like the lines, so it never changes the grid's size: the pointer over a gap is over the
+	// grid, which gives it to the cell beside it. It draws nothing.
+	if (!HitLayer)
+	{
+		HitLayer = WidgetTree ? WidgetTree->ConstructWidget<UBorder>() : nullptr;
+		if (!HitLayer)
+		{
+			return;
+		}
+		HitLayer->SetBrush(FSlateNoResource());
+		HitLayer->SetVisibility(ESlateVisibility::Visible);
+		GridCanvas->AddChildToCanvas(HitLayer)->SetZOrder(HitLayerZOrder);
+	}
+	if (UCanvasPanelSlot* LayerSlot = Cast<UCanvasPanelSlot>(HitLayer->Slot))
+	{
+		LayerSlot->SetPosition(FVector2D::ZeroVector);
+		LayerSlot->SetSize(GetCellsExtent(BuiltGridSize));
+	}
 }
 
 void UInventoryGridWidget::RefreshGridLines()
@@ -325,37 +452,104 @@ void UInventoryGridWidget::RefreshItems()
 
 	for (const FInventoryItemHandle& Item : ContainerItems)
 	{
-		TWeakObjectPtr<UInventoryItemWidget>& Entry = ItemWidgets.FindOrAdd(Item);
-		UInventoryItemWidget* ItemWidget = Entry.Get();
-		if (!ItemWidget)
+		// An item new to the grid takes a widget from the pool. Its entry is looked up again after each call into the widget, as what that runs
+		// in Blueprint, from its construction on, may refresh the grid.
+		const FItemEntry* Found = ItemEntries.Find(Item);
+		UInventoryItemWidget* ItemWidget = Found ? Found->Widget.Get() : nullptr;
+		const bool bNew = !ItemWidget;
+		if (bNew)
 		{
 			ItemWidget = ItemPool.GetOrCreateInstance<UInventoryItemWidget>(ItemClass);
 			GridCanvas->AddChildToCanvas(ItemWidget)->SetZOrder(ItemZOrder);
 			// User widgets ignore the mouse by default, and items are dragged and right-clicked.
 			ItemWidget->SetVisibility(ESlateVisibility::Visible);
-			Entry = ItemWidget;
+			FItemEntry& NewEntry = ItemEntries.FindOrAdd(Item);
+			NewEntry = FItemEntry();
+			NewEntry.Widget = ItemWidget;
 		}
 
-		const FInventoryPlacement Placement = Inventory->GetItemPlacement(Item);
-		if (UCanvasPanelSlot* ItemSlot = Cast<UCanvasPanelSlot>(ItemWidget->Slot))
-		{
-			ItemSlot->SetPosition(GetCellPosition(Placement.Cell));
-			ItemSlot->SetSize(GetCellsExtent(Inventory->GetItemSize(Item)));
-		}
 		ItemWidget->SetItem(Item);
-		ItemWidget->SetCellLayout(CellSize, CellGap, Placement.bRotated);
+		ItemWidget->SetCellLayout(CellSize, CellGap, Inventory->GetItemPlacement(Item).bRotated);
+		if (FItemEntry* Entry = ItemEntries.Find(Item))
+		{
+			UpdateItemEntry(Item, *Entry, bNew);
+		}
 	}
 
-	for (auto It = ItemWidgets.CreateIterator(); It; ++It)
+	for (auto It = ItemEntries.CreateIterator(); It; ++It)
 	{
 		if (!ContainerItems.Contains(It.Key()))
 		{
-			if (UInventoryItemWidget* ItemWidget = It.Value().Get())
+			if (UInventoryItemWidget* ItemWidget = It.Value().Widget.Get())
 			{
 				ItemWidget->RemoveFromParent();
 				ItemPool.Release(ItemWidget);
 			}
 			It.RemoveCurrent();
+		}
+	}
+	RefreshItemOrder();
+}
+
+void UInventoryGridWidget::UpdateItemEntry(FInventoryItemHandle Item, FItemEntry& Entry, bool bNew)
+{
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	UInventoryItemWidget* ItemWidget = Entry.Widget.Get();
+	if (!Inventory || !ItemWidget)
+	{
+		return;
+	}
+
+	// Drawn where making room for the held item moves it in this grid, while the held item is aimed, else on its own cells.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	FInventoryItemMove PlannedMove;
+	const bool bMovedAside = Interaction && Interaction->FindTargetMove(Item, PlannedMove) && PlannedMove.Container == Container;
+	const FInventoryPlacement Drawn = bMovedAside ? PlannedMove.Placement : Inventory->GetItemPlacement(Item);
+	const FVector2D OldTarget = Entry.Target;
+	Entry.Target = GetCellPosition(Drawn.Cell);
+
+	// Where it glides from. The held item just put down here, as its own cells change while it's still held, or the part of it put down under a
+	// new handle, or the held item traded into this grid, carries on from where the held item was drawn. Another item new to the grid starts
+	// where it is, and any other glides on from where it's drawn now.
+	const bool bHeldItemLanded = Interaction && Item == Interaction->GetHeldItem() && Entry.Target != OldTarget;
+	if (PreviewPosition.IsSet() && Entry.Target == PreviewTargetPosition && (bNew || bHeldItemLanded))
+	{
+		Entry.Drawn = PreviewPosition.GetValue();
+	}
+	else if (bNew || GlideSpeed <= 0.0f)
+	{
+		Entry.Drawn = Entry.Target;
+	}
+
+	// Items moved aside never turn, so its size is its own.
+	if (UCanvasPanelSlot* ItemSlot = Cast<UCanvasPanelSlot>(ItemWidget->Slot))
+	{
+		ItemSlot->SetPosition(Entry.Drawn);
+		ItemSlot->SetSize(GetCellsExtent(Inventory->GetItemSize(Item)));
+	}
+
+	// Told as it starts being drawn aside, moves on to another such spot, and comes back home or its spot becomes its own, as the plan is put
+	// down. Last, as it runs Blueprint events, which may refresh the grid. The widget's own state counts, as a pooled widget may come back for
+	// the same item.
+	const bool bSpotChanged = bMovedAside && Drawn != Entry.MovedTo;
+	Entry.bMovedAside = bMovedAside;
+	Entry.MovedTo = bMovedAside ? Drawn : FInventoryPlacement();
+	if (bMovedAside != ItemWidget->IsMovedAside() || bSpotChanged)
+	{
+		ItemWidget->SetMovedAside(bMovedAside);
+	}
+}
+
+void UInventoryGridWidget::RefreshItemTargets()
+{
+	// By item, looked up each time, as telling an item widget runs Blueprint events, which may refresh the grid.
+	TArray<FInventoryItemHandle> Items;
+	ItemEntries.GetKeys(Items);
+	for (const FInventoryItemHandle& Item : Items)
+	{
+		if (FItemEntry* Entry = ItemEntries.Find(Item))
+		{
+			UpdateItemEntry(Item, *Entry, false);
 		}
 	}
 	RefreshItemOrder();
@@ -367,17 +561,18 @@ void UInventoryGridWidget::RefreshItemOrder()
 	const FInventoryItemHandle Hovered = Interaction ? Interaction->GetHoveredItem() : FInventoryItemHandle();
 	const FInventoryItemHandle Selected = Interaction ? Interaction->GetSelectedItem() : FInventoryItemHandle();
 
-	for (const TPair<FInventoryItemHandle, TWeakObjectPtr<UInventoryItemWidget>>& Entry : ItemWidgets)
+	for (const TPair<FInventoryItemHandle, FItemEntry>& Pair : ItemEntries)
 	{
-		UInventoryItemWidget* ItemWidget = Entry.Value.Get();
+		const FItemEntry& Entry = Pair.Value;
+		UInventoryItemWidget* ItemWidget = Entry.Widget.Get();
 		UCanvasPanelSlot* ItemSlot = ItemWidget ? Cast<UCanvasPanelSlot>(ItemWidget->Slot) : nullptr;
 		if (!ItemSlot)
 		{
 			continue;
 		}
 
-		const bool bHighlighted = Entry.Key.IsSet() && (Entry.Key == Hovered || Entry.Key == Selected);
-		const int32 ZOrder = bHighlighted ? HighlightedItemZOrder : ItemZOrder;
+		const bool bHighlighted = Pair.Key.IsSet() && (Pair.Key == Hovered || Pair.Key == Selected);
+		const int32 ZOrder = Entry.bMovedAside ? MovedAsideZOrder : bHighlighted ? HighlightedItemZOrder : ItemZOrder;
 		if (ItemSlot->GetZOrder() != ZOrder)
 		{
 			ItemSlot->SetZOrder(ZOrder);
@@ -401,7 +596,8 @@ void UInventoryGridWidget::RefreshPreview()
 	const FIntPoint Start = LandingCell.ComponentMax(FIntPoint::ZeroValue).ComponentMin(BuiltGridSize);
 	const FIntPoint End = bAimedHere ? (LandingCell + Interaction->GetHeldSize()).ComponentMin(BuiltGridSize).ComponentMax(Start) : Start;
 
-	const bool bShowHeld = bAimedHere && Interaction->GetStyle().bSnapHeldItem && ItemClass;
+	// Every hold but a mouse drag without Snap Held Item, which a drag visual carries under the cursor.
+	const bool bShowHeld = bAimedHere && Interaction->IsHeldItemSnapped() && ItemClass;
 	if (bShowHeld && !HeldVisual)
 	{
 		HeldVisual = CreateWidget<UInventoryItemWidget>(this, ItemClass);
@@ -431,12 +627,21 @@ void UInventoryGridWidget::RefreshPreview()
 	PreviewTargetPosition = GetCellPosition(Start);
 	if (!bAimedHere)
 	{
+		// Where it was drawn is kept for the rest of the frame, so a target cleared and set again on the way from one spot to the next glides on
+		// from there, rather than the preview appearing at the next spot.
+		if (PreviewPosition.IsSet())
+		{
+			HiddenPreviewPosition = PreviewPosition;
+			PreviewHiddenFrame = GFrameCounter;
+		}
 		PreviewPosition.Reset();
 	}
-	else if (!PreviewPosition.IsSet() || PreviewGlideSpeed <= 0.0f)
+	else if (!PreviewPosition.IsSet() || GlideSpeed <= 0.0f)
 	{
-		PreviewPosition = PreviewTargetPosition;
-		PlacePreview(PreviewTargetPosition);
+		const bool bGlidesOn = GlideSpeed > 0.0f && HiddenPreviewPosition.IsSet() && PreviewHiddenFrame == GFrameCounter;
+		PreviewPosition = bGlidesOn ? HiddenPreviewPosition.GetValue() : PreviewTargetPosition;
+		HiddenPreviewPosition.Reset();
+		PlacePreview(PreviewPosition.GetValue());
 	}
 
 	const EInventoryDropAction Action = bAimedHere ? Interaction->GetTargetAction() : EInventoryDropAction::None;
@@ -461,11 +666,12 @@ void UInventoryGridWidget::RefreshPreviewLoop()
 		return;
 	}
 
-	if (!PreviewLoopActions.Contains(PreviewAction))
+	// None is nothing aimed at the grid, with Placement Preview hidden, whatever Preview Loop Actions holds.
+	if (PreviewAction == EInventoryDropAction::None || !PreviewLoopActions.Contains(PreviewAction))
 	{
 		StopAnimation(PlacementPreviewLoop);
 	}
-	else if (bRestartPreviewLoop || !IsAnimationPlaying(PlacementPreviewLoop))
+	else if (bRestartPreviewLoopOnChange || !IsAnimationPlaying(PlacementPreviewLoop))
 	{
 		// No end to the loops, and what it animates goes back as it was when it stops.
 		PlayAnimation(PlacementPreviewLoop, 0.0f, 0, PreviewLoopPlayMode, PreviewLoopSpeed, true);
@@ -476,13 +682,28 @@ void UInventoryGridWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
+	// The same share of the way each second at any frame rate, never past it, and landing on it exactly, so its edges round to the same pixels
+	// as the cells' edges do.
 	if (PreviewPosition.IsSet() && PreviewPosition.GetValue() != PreviewTargetPosition)
 	{
-		// Interp To only ever closes in on the target, so the last step lands on it exactly. Left a fraction of a pixel short, its edges
-		// can round to other pixels than the cells' edges do, and the preview is drawn a pixel off the cells under it.
-		const FVector2D Glided = FMath::Vector2DInterpTo(PreviewPosition.GetValue(), PreviewTargetPosition, InDeltaTime, PreviewGlideSpeed);
-		PreviewPosition = Glided.Equals(PreviewTargetPosition, 0.1) ? PreviewTargetPosition : Glided;
+		PreviewPosition = InventoryWidgets::GlideToward(PreviewPosition.GetValue(), PreviewTargetPosition, InDeltaTime, GlideSpeed);
 		PlacePreview(PreviewPosition.GetValue());
+	}
+
+	// Every item still on its way to where it's drawn: moved aside, back home, or to a spot of its own, at the same speed as the held item.
+	for (TPair<FInventoryItemHandle, FItemEntry>& Pair : ItemEntries)
+	{
+		FItemEntry& Entry = Pair.Value;
+		if (Entry.Drawn == Entry.Target)
+		{
+			continue;
+		}
+		Entry.Drawn = InventoryWidgets::GlideToward(Entry.Drawn, Entry.Target, InDeltaTime, GlideSpeed);
+		UInventoryItemWidget* ItemWidget = Entry.Widget.Get();
+		if (UCanvasPanelSlot* ItemSlot = ItemWidget ? Cast<UCanvasPanelSlot>(ItemWidget->Slot) : nullptr)
+		{
+			ItemSlot->SetPosition(Entry.Drawn);
+		}
 	}
 }
 
@@ -499,7 +720,10 @@ void UInventoryGridWidget::PlacePreview(const FVector2D& Position)
 
 void UInventoryGridWidget::HandleTargetChanged()
 {
+	// The preview first, so the held item put down starts where it was drawn. A plan emptied and filled again changes only where items are
+	// going, so nothing jumps.
 	RefreshPreview();
+	RefreshItemTargets();
 }
 
 void UInventoryGridWidget::HandleHeldItemChanged()
@@ -523,28 +747,118 @@ void UInventoryGridWidget::HandleRegistryChanged(const FInventoryChangeSet& Chan
 	}
 }
 
-// Mouse
+// Mouse: the pointer is over the grid whenever it's over a cell, an item or a gap, as the layer under the cells takes the gaps. Cells under items
+// never see the pointer, so the grid says which cell it's on, each taking half the gap around it, and the inventory screen gives that cell the
+// highlight as the pointer moves onto it (its Find Pointer Target).
 FReply UInventoryGridWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// Cells under items never see the mouse, so a held item follows the mouse from here. Gamepad focus aims for itself, and so does the
-	// keyboard, until the mouse moves.
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	const bool bPlayerPoints = CursorSubsystem && CursorSubsystem->IsPointing() && CursorSubsystem->IsOwnInput(InMouseEvent);
+	const UInventoryCellWidget* Cell = GetCellAt(InMouseEvent.GetScreenSpacePosition());
+	SetPointedCell(Cell ? TOptional<FIntPoint>(Cell->GetPlacement().Cell) : TOptional<FIntPoint>(),
+		bPlayerPoints && !FVector2D(InMouseEvent.GetCursorDelta()).IsNearlyZero());
+
+	// While an item is held, the pointer aims it at the cell under it, empty, locked or not, as it moves, a mouse button held or not. The keys
+	// and a gamepad aim with focus, and the cursor Modular UI hides on the highlight moving with it is never the player pointing.
 	UInventoryUISubsystem* Interaction = GetInteraction();
-	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-	const bool bGamepad = Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad;
-	if (Interaction && Interaction->IsHolding() && Container.IsSet() && !bGamepad && !Interaction->ShouldMouseWait())
+	if (Interaction && Interaction->IsHolding() && Container.IsSet() && bPlayerPoints)
 	{
 		Interaction->SetTarget(Container, GetDropPlacement(InMouseEvent.GetScreenSpacePosition()));
 	}
 	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
 }
 
-// Navigation: reached when focus would leave the grid from one of its cells, so Horizontal Edge and Vertical Edge say whether it may.
+void UInventoryGridWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
+{
+	Super::NativeOnMouseLeave(InMouseEvent);
+	SetPointedCell(TOptional<FIntPoint>(), /*bByPlayer*/ false);
+	bGapPressed = false;
+
+	// A held item that isn't snapped stops being aimed here as the pointer leaves, as it's drawn under the cursor instead. Every other hold
+	// keeps its aim, so it stays drawn here, such as while another window takes the pointer.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	const bool bAimedHere = Interaction && Interaction->IsHolding() && Container.IsSet() && Interaction->GetTargetContainer() == Container;
+	if (bAimedHere && !Interaction->IsHeldItemSnapped() && CursorSubsystem && CursorSubsystem->IsPointing())
+	{
+		Interaction->ClearTarget();
+	}
+}
+
+void UInventoryGridWidget::SetPointedCell(const TOptional<FIntPoint>& Cell, bool bByPlayer)
+{
+	if (Cell == PointedCell)
+	{
+		return;
+	}
+
+	// Only the cell focus is on shows the highlight, so this costs nothing for the rest.
+	UInventoryCellWidget* Left = PointedCell.IsSet() ? GetCellWidget(PointedCell.GetValue()) : nullptr;
+	PointedCell = Cell;
+	UInventoryCellWidget* Reached = Cell.IsSet() ? GetCellWidget(Cell.GetValue()) : nullptr;
+	if (Left)
+	{
+		Left->RefreshHighlight(bByPlayer);
+	}
+	if (Reached)
+	{
+		Reached->RefreshHighlight(bByPlayer);
+	}
+}
+
+// A left press that reaches the grid itself is on a gap, or on the held item drawn over a gap, which takes no presses. While an item is held,
+// it's a press on the cell the gap belongs to, as the pointer aims there: let go on the grid, it puts the item down, as a click on a cell does.
+FReply UInventoryGridWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	bGapPressed = Interaction && Interaction->IsHolding() && Container.IsSet() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+	if (!bGapPressed)
+	{
+		return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+	}
+
+	// A press on a cell gives it focus, so the highlight is where the player pressed, and so does a press on the half of a gap that's the cell's,
+	// rather than focus going to whatever around the grid takes it.
+	UInventoryCellWidget* Pressed = GetCellAt(InMouseEvent.GetScreenSpacePosition());
+	if (Pressed && Pressed->GetIsEnabled())
+	{
+		return FReply::Handled().SetUserFocus(Pressed->TakeWidget(), EFocusCause::Mouse);
+	}
+
+	// A locked cell takes no focus, and the held item stays aimed at it: let go, the press there is refused, with its hint. Focus stays where it
+	// is, as any widget taking it would aim the held item there instead, such as the screen giving it to its first cell.
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	const TSharedPtr<SWidget> Focused = SlateUser ? SlateUser->GetFocusedWidget() : TSharedPtr<SWidget>();
+	return Focused ? FReply::Handled().SetUserFocus(Focused.ToSharedRef(), EFocusCause::Mouse) : FReply::Handled();
+}
+
+FReply UInventoryGridWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bGapPressed || InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return Super::NativeOnMouseButtonUp(InGeometry, InMouseEvent);
+	}
+
+	bGapPressed = false;
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && Interaction->IsHolding())
+	{
+		Interaction->PressPlacement(Container, GetDropPlacement(InMouseEvent.GetScreenSpacePosition()), Interaction->GetStyle().LeftClick);
+	}
+	return FReply::Handled();
+}
+
+// Navigation: Slate asks each widget from the focused one outward, so this is reached for every press from one of the grid's cells that the cell
+// doesn't answer itself, whether or not it would leave the grid. Horizontal Navigation Edge, for Left and Right, and Vertical Navigation Edge,
+// for Up, Down, Tab and Shift+Tab, make the grid the edge of Slate's search with Stop or Wrap, so only a press that would leave the grid changes;
+// a press that finds another of its cells moves there either way.
 FNavigationReply UInventoryGridWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
 {
 	const FNavigationReply Reply = Super::NativeOnNavigation(MyGeometry, InNavigationEvent, InDefaultReply);
 	const EUINavigation Direction = InNavigationEvent.GetNavigationType();
 	const bool bHorizontal = Direction == EUINavigation::Left || Direction == EUINavigation::Right;
-	return ModularUI::MakeEdgeReply(bHorizontal ? HorizontalEdge : VerticalEdge, Direction, Reply);
+	return ModularUI::MakeEdgeReply(bHorizontal ? HorizontalNavigationEdge : VerticalNavigationEdge, Direction, Reply);
 }
 
 bool UInventoryGridWidget::IsDropOperation(const UDragDropOperation* Operation) const
@@ -554,10 +868,8 @@ bool UInventoryGridWidget::IsDropOperation(const UDragDropOperation* Operation) 
 
 FInventoryPlacement UInventoryGridWidget::GetDropPlacement(const FVector2D& ScreenPosition) const
 {
-	// Cells are a cell and a gap apart. Shifted by half a gap, each cell starts in the middle of the gap before it.
 	const FVector2D Local = GridCanvas->GetCachedGeometry().AbsoluteToLocal(ScreenPosition);
-	const FVector2D InCells = (Local + FVector2D(CellGap * 0.5)) / (CellSize + CellGap);
-	return FInventoryPlacement::AtCell(FIntPoint(FMath::FloorToInt32(InCells.X), FMath::FloorToInt32(InCells.Y)));
+	return FInventoryPlacement::AtCell(InventoryWidgets::GetCellAt(Local, CellSize, CellGap));
 }
 
 bool UInventoryGridWidget::NativeOnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
@@ -567,16 +879,20 @@ bool UInventoryGridWidget::NativeOnDragOver(const FGeometry& InGeometry, const F
 		return Super::NativeOnDragOver(InGeometry, InDragDropEvent, InOperation);
 	}
 
-	GetInteraction()->SetTarget(Container, GetDropPlacement(InDragDropEvent.GetScreenSpacePosition()));
+	const FInventoryPlacement Aimed = GetDropPlacement(InDragDropEvent.GetScreenSpacePosition());
+	SetPointedCell(GetCellWidget(Aimed.Cell) ? TOptional<FIntPoint>(Aimed.Cell) : TOptional<FIntPoint>(), /*bByPlayer*/ false);
+	GetInteraction()->SetTarget(Container, Aimed);
 	return true;
 }
 
 void UInventoryGridWidget::NativeOnDragLeave(const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
 {
 	Super::NativeOnDragLeave(InDragDropEvent, InOperation);
+	SetPointedCell(TOptional<FIntPoint>(), /*bByPlayer*/ false);
 
+	// A drag without Snap Held Item stops being aimed here as it leaves, as it's drawn under the cursor.
 	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && !Interaction->GetStyle().bSnapHeldItem && Interaction->GetTargetContainer() == Container)
+	if (Interaction && Interaction->IsHolding() && !Interaction->IsHeldItemSnapped() && Interaction->GetTargetContainer() == Container)
 	{
 		Interaction->ClearTarget();
 	}
@@ -589,5 +905,21 @@ bool UInventoryGridWidget::NativeOnDrop(const FGeometry& InGeometry, const FDrag
 		return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 	}
 
-	return GetInteraction()->PlaceHeld(Container, GetDropPlacement(InDragDropEvent.GetScreenSpacePosition()));
+	// The highlight is where the player let go, which a drag, sending no mouse moves, couldn't move it to on the way. First, so the item put
+	// down there takes the highlight as the hold ends.
+	const FInventoryPlacement Dropped = GetDropPlacement(InDragDropEvent.GetScreenSpacePosition());
+	UInventoryCellWidget* DroppedOn = GetCellWidget(Dropped.Cell);
+	if (DroppedOn && DroppedOn->GetIsEnabled())
+	{
+		InventoryWidgets::FocusByPointer(*DroppedOn, InDragDropEvent);
+	}
+
+	// Refused, it says so once here, and the drag puts the held item back rather than trying again.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	const bool bPlaced = Interaction->PlaceHeld(Container, Dropped);
+	if (!bPlaced && Interaction->IsHolding())
+	{
+		CastChecked<UInventoryDragDropOperation>(InOperation)->MarkDropRefused();
+	}
+	return bPlaced;
 }

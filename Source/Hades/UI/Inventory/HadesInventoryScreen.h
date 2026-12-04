@@ -14,8 +14,9 @@ class UInventoryListWidget;
 /**
  * The player's inventory, pushed onto the GameMenu layer by the HUD, or by an item box when the screen has an Item Box List.
  * A click or Accept on an item opens Item Menu Class beside it, on the Modal layer, and dragging or Move picks it up, with the held item
- * drawn on the cells it would land on. Putting it on another item picks that one up. A right-click is left free, for Back.
- * With a Tab List linked to Pages, the items only work on pages that show them, and while an item is held the tab keys turn it instead.
+ * drawn on the cells it would land on. Putting it on another item trades their places and picks that one up. A right-click is left free, for
+ * Back.
+ * With a Tab List linked to Pages, the items only work on pages that show them, and while an item is held the tab keys rotate it instead.
  * The key that opens it closes it: give it the HUD's Inventory Input Action in its Close Input Actions, and the gamepad's Start, such as
  * IA_UI_Resume, so Start goes back to the game too.
  */

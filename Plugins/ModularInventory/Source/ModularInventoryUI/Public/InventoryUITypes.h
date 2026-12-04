@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 #include "InventoryRegistry.h"
+#include "UObject/WeakObjectPtr.h"
 
 #include "InventoryUITypes.generated.h"
 
@@ -19,7 +20,10 @@ enum class EInventoryDropAction : uint8
 	Place,
 	/** Joins the stack already there. */
 	Merge,
-	/** Trades places with the item already there. */
+	/**
+	 * Takes the place of other items, which move: trades places with the item already there, or with Interaction Style's Make Room, the items
+	 * in its way move aside. The Inventory UI Subsystem's Get Target Moves says where each would go.
+	 */
 	Swap,
 	Invalid
 };
@@ -29,34 +33,69 @@ enum class EInventoryDropAction : uint8
 UENUM(BlueprintType)
 enum class EInventoryHoldEvent : uint8
 {
+	/**
+	 * Picked up: the whole stack, or part of it, which the Inventory UI Subsystem's Is Holding Part Of Stack says as this fires, such as for
+	 * Split While Browsing, a Shift+drag or an item menu's Split.
+	 */
 	PickedUp,
 	/** Put down on a free spot. */
 	Placed,
-	/** Put down onto a stack it joined. */
+	/** Put down onto a stack it joined, part of a stack put back on the rest of it included. */
 	Merged,
-	/** Put down in another item's place, trading places with it. */
+	/**
+	 * Put down where other items were, which moved: traded places with one, or with Interaction Style's Make Room, the items in its way moved
+	 * aside.
+	 */
 	Swapped,
-	/** Putting it down was tried where it can't go. */
+	/**
+	 * Putting the held item down, or turning it, was tried where it can't: once for each press, and for the mouse wheel once for each spot
+	 * aimed at.
+	 */
 	Refused,
 	Rotated,
+	/** The held count changed: halved, or back to the whole stack from one. */
 	Split,
 	/** Put back where it was, without being placed. */
 	PutBack
 };
 
 
-/** Sounds an inventory screen plays for what happens to items. Each is optional. Buttons, such as cells and menu rows, play their own from their styles. */
+/**
+ * Sounds an inventory screen plays for what happens to items, and as the player moves the highlight. Each is optional. The screen plays every
+ * highlight sound itself, so leave the Hovered sound of grid cells' and slots' button styles empty, or both play.
+ */
 USTRUCT(BlueprintType)
 struct MODULARINVENTORYUI_API FInventoryUISounds
 {
 	GENERATED_BODY()
 
-	/** The mouse or gamepad focus reaches an item, while nothing is held. */
+	/**
+	 * The player moved the highlight onto an item, with the mouse, the keys or a gamepad, while nothing is held: once per item, not again as
+	 * the highlight crosses another of its cells, and never as the game puts the highlight there itself, such as as the screen opens or a page
+	 * comes back.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> HoverItem;
 
+	/**
+	 * The player moved the highlight onto an empty spot, a grid cell, slot or list entry with no item, as Hover Item plays for items. None, the
+	 * default, keeps empty spots silent, as inventories played with the mouse usually are.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	TObjectPtr<USoundBase> HoverEmptySpot;
+
+	/** Picked up the whole stack. Picking up part of a stack plays Split instead, or this while Split is None. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> PickUp;
+
+	/**
+	 * The held item moved on to other cells, or to another slot or entry, as it's aimed: once for each step, such as a tick for each cell it
+	 * moves, with the mouse, the keys or a gamepad. Not as it's picked up, turned or split, which play their own sounds. While an item is held,
+	 * this is the only sound a step plays: Hover Item and Hover Empty Spot play again once it's put down. None, the default, plays nothing, as
+	 * grids played with the mouse are often silent.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	TObjectPtr<USoundBase> MoveHeld;
 
 	/** Put down on a free spot. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
@@ -66,17 +105,30 @@ struct MODULARINVENTORYUI_API FInventoryUISounds
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> Merge;
 
-	/** Traded places with another item. None plays Put Down. */
+	/**
+	 * Put down where other items were, which moved: trading places with one, or with Interaction Style's Make Room, moving the items in its way
+	 * aside. None plays Put Down.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> Swap;
 
-	/** Putting it down was tried where it can't go. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	/**
+	 * Putting the held item down, or turning it, was tried where it can't, such as on another item, a locked cell, or with nothing aimed at:
+	 * once for each press, and for the mouse wheel once for each spot aimed at. A drag let go where it can't go plays it once, then Put Back.
+	 * With the screen's Action Availability set to By Mode, an action pressed where it doesn't apply plays it too, such as Split over an item
+	 * that doesn't stack.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (DisplayName = "Can't Place"))
 	TObjectPtr<USoundBase> CantPlace;
 
+	/** The held item turned a quarter turn. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> Rotate;
 
+	/**
+	 * Took part of a stack: picked up part of it, with Split While Browsing, a Shift+drag or an item menu's Split, or halved the held stack, or
+	 * went back to the whole stack. Picking up part of a stack plays Pick Up while this is None.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> Split;
 
@@ -123,13 +175,46 @@ enum class EInventoryHeldRightClick : uint8
 };
 
 
-/** How the player handles items. Each inventory screen applies its own while it's open; all defaults is drag-and-drop with click-to-move. */
+/**
+ * What putting the held item down on other items does. Whatever this says, joining a stack of the same kind with room for all of it comes first,
+ * and an equipment slot always makes way, sending what was in it to its owner's storage.
+ */
+UENUM(BlueprintType)
+enum class EInventoryPutOnItem : uint8
+{
+	/** It's refused, and Can't Place plays. */
+	Refuse,
+	/**
+	 * The two trade places, when the whole stack is held. In a grid, only with an item taking the same cells, so a trade never depends on what
+	 * space is free: aimed even partly over one such item, the held item lands exactly on it.
+	 */
+	TradePlaces,
+	/**
+	 * As Trade Places, then the other item is held, from the spot the held one left, to put down somewhere else. The item an equipment slot
+	 * gives up is held too, from the storage it went to.
+	 */
+	PickUpOther,
+	/**
+	 * In the grid it's in, it goes on the cells it's aimed at, and the items there move into the space it leaves, keeping their places beside
+	 * one another; grids draw them there, gliding, until it's put down. Where they don't fit, it can't go there, unless Make Room Anywhere In
+	 * Grid lets them go elsewhere in the grid. Part of a stack leaves no space behind, so only Make Room Anywhere In Grid moves items for it. In
+	 * other containers, it trades places with an item of its size there, as Trade Places does, landing on the cells it's aimed at.
+	 */
+	MakeRoom
+};
+
+
+/**
+ * How the player handles items. Each inventory screen applies its own while it's open; all defaults is drag-and-drop with click-to-move.
+ * The settings run by subject: what presses on an item do, what the pointer highlights, what happens to the held item, then moving items
+ * across.
+ */
 USTRUCT(BlueprintType)
 struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 {
 	GENERATED_BODY()
 
-	/** What a left click on an item does while nothing is held. A drag always picks the item up. */
+	/** What a left click on an item does while nothing is held. A drag picks the item up, or while an item is held, carries that one. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	EInventoryItemPress LeftClick = EInventoryItemPress::PickUp;
 
@@ -138,9 +223,9 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	EInventoryItemPress RightClick = EInventoryItemPress::OpenItemMenu;
 
 	/**
-	 * What Accept on an item does while nothing is held: on the focused cell with a gamepad or the keyboard, or on the hovered item with a
-	 * screen's Confirm action while the mouse is in use. Separate from Left Click, so a gamepad can open item menus while a click picks
-	 * items up, or the other way round.
+	 * What Accept on an item does while nothing is held: on the highlighted cell, the one with focus, whether the player points with the mouse
+	 * or steps with the keys or a gamepad. Separate from Left Click, so a gamepad can open item menus while a click picks items up, or the other
+	 * way round.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	EInventoryItemPress Accept = EInventoryItemPress::PickUp;
@@ -156,38 +241,70 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	EInventoryItemPress LongPress = EInventoryItemPress::OpenItemMenu;
 
-	/** How long a finger is held on an item for a long press, in seconds. Moving off the item, or starting a drag, cancels it. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0.1", Units = "s"))
+	/**
+	 * How long a finger is held on an item for a long press, in seconds. Moving off the item, or starting a drag, cancels it. Shown while Long
+	 * Press does something.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0.1", Units = "s", EditCondition = "LongPress != EInventoryItemPress::None", EditConditionHides))
 	float LongPressTime = 0.5f;
 
-	/** Grids draw the held item on the cells it would land on instead of under the cursor. It stays on the last cells aimed at, and a mouse drag let go anywhere puts it there. */
+	/**
+	 * While browsing, an empty grid cell, slot or list entry the pointer moves onto takes the highlight, as a step of the keys or a gamepad onto
+	 * one does. Off, only items take the highlight from the pointer, as many inventories played with the mouse do: over an empty spot the
+	 * highlight stays where it was while Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight), and nothing is
+	 * highlighted there while it's off. A click on an empty spot highlights it either way, and while an item is held, the pointer aims it at the
+	 * spot under it, empty or not.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	bool bPointerHighlightsEmptySpots = true;
+
+#if WITH_EDITORONLY_DATA
+	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, for every menu at once. Loaded only so a screen
+	// that had it on is warned about.
+	UPROPERTY()
+	bool bKeepLastHoveredItem_DEPRECATED = false;
+#endif
+
+	/**
+	 * How a mouse drag shows the held item. On, grids draw it on the cells it would land on, it stays on the last cells aimed at as the pointer
+	 * leaves them, and the drag let go anywhere puts it there. Off, a drag visual carries it under the cursor, it stops being aimed as the
+	 * pointer leaves an inventory widget, and the drag let go over nothing fires On Dropped Outside and puts it back. Every other hold, by the
+	 * keys, a gamepad, a click, the Move action or a split, is always drawn on the cells it would land on and keeps its aim, whatever this says.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bSnapHeldItem = false;
 
 	/**
-	 * Putting the held item down on another one trades their places. Where either sits in a grid, only an item taking the same cells
-	 * swaps, so a swap never depends on what space is free. Off, an occupied spot is refused. Equipment slots make way either way.
+	 * What putting the held item down on other items does: Refuse; Trade Places, the default, where the two swap spots; Pick Up Other, which
+	 * trades places and then holds the other item, to put down somewhere else; or Make Room, where the items in its way move into the space it
+	 * leaves, as grids show while it's aimed, with Make Room Anywhere In Grid shown below it. Whatever it says, a stack of the same kind with
+	 * room for the held item is joined first, and an equipment slot makes way, sending what was in it to its owner's storage. With Make Room,
+	 * the held item's own spot in its grid is drawn empty while it's aimed at that grid, whatever the item widget's Left Behind Opacity says, so
+	 * the items moving into it are never drawn over it. Snap Held Item works with every value.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bSwapItems = true;
-
-	/** A swap picks the other item up from where the held one was, instead of only trading places. Letting go of it finishes the swap. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bSwapPicksUpOther = false;
-
-	/** Shift and a click on an item moves it to the other side, such as from a chest into the player's inventory, while there's a transfer container. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bShiftClickTransfers = false;
+	EInventoryPutOnItem PutOnAnotherItem = EInventoryPutOnItem::TradePlaces;
 
 	/**
-	 * The selection sticks, as inventories with a details panel keep one: the item last pointed at or stepped to stays selected, lit and in
-	 * details panels, until another is. Moving the mouse across gaps and empty cells, or off the inventory, doesn't end it, and an inventory
-	 * screen selects it again as a page comes back and as the screen opens again. Before anything has been selected, nothing is. Off, only
-	 * what's under the cursor is lit for the mouse, and nothing is selected as a page comes back or the screen opens. Stepping with the keys or
-	 * a gamepad always shows where focus is.
+	 * Items in the held item's way that don't fit in the space it leaves go to the nearest free spot in their grid instead, nearest to where each
+	 * was, as do the items in its way in a grid it doesn't come from, and when only part of a stack is held, which leaves no space behind. Off,
+	 * they only go into the space it leaves, so it can go only where they fit there. Items moved aside never leave their grid, turn or join a
+	 * stack. Shown while Put On Another Item is Make Room, the only value that reads it.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bKeepLastHoveredItem = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "PutOnAnotherItem == EInventoryPutOnItem::MakeRoom", EditConditionHides))
+	bool bMakeRoomAnywhereInGrid = false;
+
+#if WITH_EDITORONLY_DATA
+	// Replaced by Put On Another Item: Swap Items off is Refuse, on is Trade Places, and on with Swap Picks Up Other is Pick Up Other. Loaded
+	// only so an inventory screen's Post Load can carry a screen's setting over before it's saved again, when it differs from its parent
+	// class's. A C++ screen class that gave these other defaults sets Put On Another Item to what they meant in its constructor, and these
+	// again, so its screens are carried over against them. A screen Blueprint made from another screen Blueprint may need setting by hand.
+	UPROPERTY()
+	bool bSwapItems_DEPRECATED = true;
+
+	UPROPERTY()
+	bool bSwapPicksUpOther_DEPRECATED = false;
+#endif
 
 	/** What a right-click does while an item is held. Put Back and Rotate work anywhere on an inventory screen. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
@@ -196,6 +313,10 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	/** The mouse wheel turns the held item, anywhere on an inventory screen except over something that scrolls. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bWheelRotatesHeld = false;
+
+	/** Shift and a click on an item moves it to the other side, such as from a chest into the player's inventory, while there's a transfer container. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	bool bShiftClickTransfers = false;
 };
 
 
@@ -205,15 +326,15 @@ struct MODULARINVENTORYUI_API FInventoryMeterColors
 {
 	GENERATED_BODY()
 
-	/** Low at Low Fraction or emptier, Full at Full Fraction or fuller, and Partly between them, or a blend of the three with Blend. */
+	/** Low at Low Fraction or emptier, Full at Full Fraction or fuller, and Partly Full between them, or a blend of the three with Blend. */
 	FLinearColor Pick(float Fraction) const;
 
 	/** At Full Fraction or fuller. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FLinearColor Full = FLinearColor(FColor(140, 193, 82));
 
-	/** Between Low Fraction and Full Fraction. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	/** Between Low Fraction and Full Fraction: neither low nor full. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (DisplayName = "Partly Full"))
 	FLinearColor Partly = FLinearColor(FColor(232, 226, 212));
 
 	/** Empty, or no fuller than Low Fraction. */
@@ -228,7 +349,7 @@ struct MODULARINVENTORYUI_API FInventoryMeterColors
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0", ClampMax = "1"))
 	float FullFraction = 1.0f;
 
-	/** Fades smoothly from Low through Partly to Full between Low Fraction and Full Fraction, instead of changing in steps. */
+	/** Fades smoothly from Low through Partly Full to Full between Low Fraction and Full Fraction, instead of changing in steps. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bBlend = false;
 };
@@ -288,7 +409,10 @@ struct MODULARINVENTORYUI_API FInventoryValueDisplay
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "Source == EInventoryValueSource::TagValue", EditConditionHides))
 	FGameplayTag MaxTag;
 
-	/** Adds attachments' and sockets' bonuses to the value, as for a stat such as damage. Off, it's the item's own, as for ammo or durability. */
+	/**
+	 * Adds attachments' and sockets' bonuses to the value, as for a stat such as damage. Off, it's the item's own, as for ammo or durability.
+	 * Stats in a details panel always include them: tick it for a number also listed as a stat, such as damage, so the two match.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "Source == EInventoryValueSource::TagValue", EditConditionHides))
 	bool bIncludeBonuses = false;
 
@@ -304,7 +428,11 @@ struct MODULARINVENTORYUI_API FInventoryValueDisplay
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FName Group;
 
-	/** The name of a Text Block in the item widget's designer that shows the number, such as CountText. None shows no number. */
+	/**
+	 * The name of a Text Block in the item widget's designer that shows the number. CountText, the default, takes the item widget's Count Text
+	 * over: from then on, Count Text shows only what Value Displays show there, so give it a Stack Count display too for stacks to show their
+	 * count. Set None, or another Text Block, for a display that only fills a bar. None shows no number.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FName TextWidget = TEXT("CountText");
 
@@ -336,7 +464,8 @@ struct MODULARINVENTORYUI_API FInventoryValueDisplay
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bTintByFullness = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bTintByFullness"))
+	/** The colors Tint By Fullness picks from, by how full the value is. Shown while Tint By Fullness is on. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bTintByFullness", EditConditionHides))
 	FInventoryMeterColors Colors;
 };
 
@@ -362,10 +491,14 @@ struct MODULARINVENTORYUI_API FInventoryStatDisplay
 {
 	GENERATED_BODY()
 
-	/** Items without this tag value leave the stat out. */
+	/**
+	 * The tag value listed, such as Item.Stat.Damage, with the bonuses of the item's attachments and sockets, such as a scope's. Items without
+	 * this tag value leave the stat out.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FGameplayTag Tag;
 
+	/** The stat's name, in the stat widget's Label Text, such as Damage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FText Label;
 
@@ -381,13 +514,21 @@ struct MODULARINVENTORYUI_API FInventoryStatDisplay
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bShowMax = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bShowMax"))
+	/**
+	 * The tag value that's the maximum, such as Item.Stat.MaxDurability, with the bonuses of attachments and sockets. Without it, or for items
+	 * without it, the value the definition starts Tag at is the maximum. Shown while Show Max is on.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bShowMax", EditConditionHides))
 	FGameplayTag MaxTag;
 
 	/** Less is better, such as weight or reload time, so a comparison colors the difference the other way. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bLowerIsBetter = false;
 
+	/**
+	 * Decimal places the value, its maximum and a comparison's difference show at most, such as 1 for a weight of 2.5. 0 rounds them to whole
+	 * numbers. Halves round away from zero, as value displays round them, so one value reads the same on an item and in its details.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0", ClampMax = "3"))
 	int32 FractionalDigits = 0;
 
@@ -477,3 +618,58 @@ private:
 	TWeakObjectPtr<UInventorySubsystem> Subsystem;
 	FDelegateHandle Handle;
 };
+
+
+namespace InventoryWidgets
+{
+	/**
+	 * A held item and where it would land, as an inventory screen last saw them, to tell a step of the held item from the rest, for the Move Held
+	 * sound. Item unset while nothing is held, and Container unset while nothing is aimed at.
+	 */
+	struct FInventoryHeldStep
+	{
+		FInventoryItemHandle Item;
+		int32 Count = 0;
+		bool bRotated = false;
+		FInventoryContainerHandle Container;
+		FInventoryPlacement Landing;
+	};
+
+	/**
+	 * Whether the spot with focus shows the highlight, as the spots, grid cells, slots and list entries, say, and which spot said it last.
+	 * The spot with focus says whether it shows the highlight, taking over from any other. A spot that lost focus says the highlight left it,
+	 * which counts only while it's the spot that said last, or that spot is gone, so a spot losing focus after another took over changes
+	 * nothing. Report and Leave return true when the answer changed.
+	 */
+	struct FInventoryHighlightSpot
+	{
+		bool Report(const UObject& Spot, bool bInShown)
+		{
+			Reporter = &Spot;
+			return SetShown(bInShown);
+		}
+
+		bool Leave(const UObject& Spot)
+		{
+			if (Reporter.IsValid() && Reporter.Get() != &Spot)
+			{
+				return false;
+			}
+			Reporter.Reset();
+			return SetShown(false);
+		}
+
+		bool IsShown() const { return bShown; }
+
+	private:
+		bool SetShown(bool bInShown)
+		{
+			const bool bChanged = bInShown != bShown;
+			bShown = bInShown;
+			return bChanged;
+		}
+
+		TWeakObjectPtr<const UObject> Reporter;
+		bool bShown = false;
+	};
+}

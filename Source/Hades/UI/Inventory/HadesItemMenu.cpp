@@ -29,6 +29,7 @@ UHadesItemMenu::UHadesItemMenu(const FObjectInitializer& ObjectInitializer) : Su
 	// Discard is held to confirm, rather than asked about: the button fills as it's held, and letting go early does nothing.
 	UInventoryItemAction_Drop* Discard = CreateDefaultSubobject<UInventoryItemAction_Drop>(TEXT("Discard"));
 	Discard->DisplayName = LOCTEXT("DiscardName", "Discard");
+	Discard->Description = LOCTEXT("DiscardDescription", "Throw the item away.");
 	Discard->PromptText = LOCTEXT("DiscardPrompt", "Discard {Item}?");
 	Discard->ConfirmBy = EModularEntryConfirmStyle::Hold;
 	AddAction(Discard, TEXT("DiscardButton"));
@@ -40,15 +41,18 @@ UHadesItemMenu::UHadesItemMenu(const FObjectInitializer& ObjectInitializer) : Su
 	OutsideClick = EModularMenuOutsideClick::Close;
 	PromptPresentation = EModularPromptPresentation::Inline;
 
+	// Action bars show Select, on Accept's key, and Back while the menu is open, so the player sees how to choose and how to leave.
+	ConfirmDisplayName = LOCTEXT("ConfirmDisplayName", "Select");
+	bIsBackActionDisplayedInActionBar = true;
+
 	// Slides out from behind the item, as a drawer pulled out from under it, and back in as it closes. Needs Menu Content inside Menu Panel.
 	OpenTransition = MakeTransition();
 	bSlideFromBehindAnchor = true;
 	bCloseReversesOpen = true;
 	ActionTiming = EInventoryMenuActionTiming::AsMenuCloses;
 
-	// A prompt starts on its first button, as the menu starts on its first entry. An action held to confirm says so where it says what it
-	// does, so the player knows to hold it before pressing it.
-	bConfirmStartsOnCancel = false;
+	// A question starts on Cancel, the plugin's default, so the quick answer is the safe one. An action held to confirm says so where it says
+	// what it does, so the player knows to hold it before pressing it.
 	HoldDescriptionFormat = LOCTEXT("HoldDescriptionFormat", "{Description} Hold to confirm.");
 }
 

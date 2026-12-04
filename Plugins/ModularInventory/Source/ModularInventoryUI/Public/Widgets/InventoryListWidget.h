@@ -25,6 +25,8 @@ struct FInventoryChangeSet;
  * Entry Panel lays the entries out: a Wrap Box for tiles, a Vertical Box for rows. Put the panel in a Scroll Box for long lists.
  * Display Filter and Sort By choose which items get entries and in what order, such as one tab per kind of item over a single inventory,
  * sorted by weight. They only change what's shown: the container keeps every item, in its own order.
+ * What the arrow keys, a gamepad, Tab and Shift+Tab do at the list's ends is Entry Panel's Navigation, set in the designer: Wrap goes round
+ * to the other end, and Stop keeps the highlight on the entry at the end.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryListWidget : public UUserWidget
@@ -32,6 +34,10 @@ class MODULARINVENTORYUI_API UInventoryListWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+#endif
+
 	/** Shows a container yourself, such as a chest's, instead of finding Container Tag on the player. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|List")
 	void SetContainer(FInventoryContainerHandle InContainer);
@@ -64,17 +70,23 @@ protected:
 	virtual bool NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
 	//~ End UUserWidget Interface
 
-	/** An empty entry after the items while the list has room, for gamepads to put items on. */
-	UPROPERTY(EditAnywhere, Category = "Inventory|List")
-	bool bShowEmptyEntry = true;
-
 	/** A container of the owning player's inventory component, such as Container.KeyItems. Found on construct, and again when the player's pawn changes. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|List")
 	FGameplayTag ContainerTag;
 
-	/** One per entry. Leave its Container Tag and Slot Tag empty. */
+	/**
+	 * One per entry, the list giving each its place. Leave its Container Tag and Slot Tag empty: an entry with either finds that place again as
+	 * the player's pawn changes, over the one the list gave it.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|List")
 	TSubclassOf<UInventorySlotWidget> EntryClass;
+
+	/**
+	 * An empty entry after the items while the list has room, for the keys and a gamepad to put items on. Without it, an item dropped anywhere
+	 * else on the list goes to its end.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|List")
+	bool bShowEmptyEntry = true;
 
 	/**
 	 * Only items that match get an entry, such as Tag Query Item.Type.Weapon on a weapons tab. Empty shows every item. Items left out stay in

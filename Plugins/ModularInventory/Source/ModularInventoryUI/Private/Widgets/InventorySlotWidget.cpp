@@ -19,7 +19,8 @@ void UInventorySlotWidget::NativeConstruct()
 	RegistryListener.Bind(this, FOnInventoryRegistryChanged::FDelegate::CreateUObject(this, &ThisClass::HandleRegistryChanged));
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
-		Interaction->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleTargetChanged);
+		Interaction->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleSlotTargetChanged);
+		Interaction->OnHeldItemChanged.AddUniqueDynamic(this, &ThisClass::HandleSlotHeldItemChanged);
 	}
 
 	if (ContainerTag.IsValid())
@@ -34,6 +35,13 @@ void UInventorySlotWidget::NativeConstruct()
 	{
 		Refresh();
 	}
+
+	// Hidden until the held item is aimed here, however the designer left it.
+	if (HeldItemWidget)
+	{
+		HeldItemWidget->HideHeldItem();
+	}
+	RefreshHeldItem();
 }
 
 void UInventorySlotWidget::NativeDestruct()
@@ -45,7 +53,8 @@ void UInventorySlotWidget::NativeDestruct()
 	}
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
-		Interaction->OnTargetChanged.RemoveDynamic(this, &ThisClass::HandleTargetChanged);
+		Interaction->OnTargetChanged.RemoveDynamic(this, &ThisClass::HandleSlotTargetChanged);
+		Interaction->OnHeldItemChanged.RemoveDynamic(this, &ThisClass::HandleSlotHeldItemChanged);
 	}
 
 	Super::NativeDestruct();
@@ -90,9 +99,11 @@ void UInventorySlotWidget::Refresh()
 	const FInventoryItemHandle Item = GetItem();
 	if (ItemWidget)
 	{
-		// Hidden, not collapsed: a Size Box whose only child is collapsed shrinks to nothing, overrides and all.
+		// Hidden, not collapsed: a Size Box whose only child is collapsed shrinks to nothing, overrides and all. With a Highlight Style, the
+		// slot shows the highlight itself, with its item or without, so the item's own Highlight only shows what it's acted on.
 		ItemWidget->SetItem(Item);
 		ItemWidget->SetVisibility(Item.IsSet() ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+		ItemWidget->SetHoverShownByOwner(HighlightStyle.Get() != nullptr);
 	}
 	if (NameText)
 	{
@@ -105,6 +116,10 @@ void UInventorySlotWidget::Refresh()
 		ShownItem = Item;
 		OnSlotItemChanged(Item);
 	}
+
+	// An item arriving or leaving, such as a list entry showing the next item after one was taken out, changes the hovered item while the slot
+	// shows the highlight, as a grid's cells do.
+	RefreshHighlight();
 }
 
 void UInventorySlotWidget::HandleRegistryChanged(const FInventoryChangeSet& Changes)
@@ -115,14 +130,41 @@ void UInventorySlotWidget::HandleRegistryChanged(const FInventoryChangeSet& Chan
 	}
 }
 
-void UInventorySlotWidget::HandleTargetChanged()
+void UInventorySlotWidget::HandleSlotTargetChanged()
 {
 	const UInventoryUISubsystem* Interaction = GetInteraction();
-	const EInventoryDropAction Action = IsTargeted() && Interaction->IsHolding() ? Interaction->GetTargetAction() : EInventoryDropAction::None;
+	const EInventoryDropAction Action = Interaction && IsTargeted() && Interaction->IsHolding() ? Interaction->GetTargetAction() : EInventoryDropAction::None;
 	if (Action != PreviewAction)
 	{
 		PreviewAction = Action;
 		OnPlacementPreviewChanged(Action);
+	}
+	RefreshHeldItem();
+}
+
+void UInventorySlotWidget::HandleSlotHeldItemChanged()
+{
+	// Picked up, put down, turned, split, or taken over by a mouse drag, which may draw it under the cursor instead.
+	HandleSlotTargetChanged();
+}
+
+void UInventorySlotWidget::RefreshHeldItem()
+{
+	if (!HeldItemWidget)
+	{
+		return;
+	}
+
+	// Drawn here while it's aimed here, as grids draw it on their cells. Cell size 0 leaves its icon at its own size, as Item Widget's is in a
+	// slot, so a Scale Box around both fits them alike.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && Interaction->IsHeldItemSnapped() && IsTargeted())
+	{
+		HeldItemWidget->ShowHeldItem(0.0f, 0.0f);
+	}
+	else
+	{
+		HeldItemWidget->HideHeldItem();
 	}
 }
 
@@ -143,9 +185,11 @@ void UInventorySlotWidget::NativeOnDragLeave(const FDragDropEvent& InDragDropEve
 {
 	Super::NativeOnDragLeave(InDragDropEvent, InOperation);
 
-	if (IsTargeted() && !GetInteraction()->GetStyle().bSnapHeldItem)
+	// A drag without Snap Held Item stops being aimed here as it leaves, as it's drawn under the cursor.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && Interaction->IsHolding() && !Interaction->IsHeldItemSnapped() && IsTargeted())
 	{
-		GetInteraction()->ClearTarget();
+		Interaction->ClearTarget();
 	}
 }
 
@@ -156,5 +200,18 @@ bool UInventorySlotWidget::NativeOnDrop(const FGeometry& InGeometry, const FDrag
 	{
 		return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 	}
-	return Interaction->PlaceHeld(GetContainer(), GetPlacement());
+
+	// The highlight is where the player let go, which a drag, sending no mouse moves, couldn't move it to on the way.
+	if (GetIsEnabled())
+	{
+		InventoryWidgets::FocusByPointer(*this, InDragDropEvent);
+	}
+
+	// Refused, it says so once here, and the drag puts the held item back rather than trying again.
+	const bool bPlaced = Interaction->PlaceHeld(GetContainer(), GetPlacement());
+	if (!bPlaced && Interaction->IsHolding())
+	{
+		CastChecked<UInventoryDragDropOperation>(InOperation)->MarkDropRefused();
+	}
+	return bPlaced;
 }

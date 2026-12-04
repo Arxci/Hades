@@ -2060,7 +2060,10 @@ namespace InventoryMarkdown
 			return Found;
 		}
 
-		/** Anchors in the order GitHub gives them: a repeated one gets -1, -2 and so on. */
+		/**
+		 * Anchors in the order GitHub gives them: a heading whose anchor an earlier one has gets -1 after it, the next with it -2, each later
+		 * one the next number.
+		 */
 		void AssignAnchors(TArray<FBlock>& Blocks, TMap<FString, int32>& Occurrences, TSet<FString>& OutAnchors)
 		{
 			for (FBlock& Block : Blocks)

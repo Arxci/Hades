@@ -207,9 +207,18 @@ bool UInventoryShortcutWidget::AssignHeldItem()
 
 bool UInventoryShortcutWidget::NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
 {
-	if (Cast<UInventoryDragDropOperation>(InOperation) && AssignHeldItem())
+	UInventoryDragDropOperation* Operation = Cast<UInventoryDragDropOperation>(InOperation);
+	if (Operation && AssignHeldItem())
 	{
 		return true;
+	}
+
+	// A slot that refused the held item answered with On Assign Refused, so the drag puts the held item back, rather than down at the spot of a
+	// grid it was aimed at last.
+	const UInventoryUISubsystem* Interaction = UInventoryUISubsystem::Get(GetOwningLocalPlayer());
+	if (Operation && Interaction && Interaction->IsHolding())
+	{
+		Operation->MarkDropRefused();
 	}
 	return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 }

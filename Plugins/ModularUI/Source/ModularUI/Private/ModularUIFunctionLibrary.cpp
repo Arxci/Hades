@@ -8,6 +8,7 @@
 
 #include "Layers/ModularUISubsystem.h"
 #include "Messages/ModularMessageSubsystem.h"
+#include "ModularUIFocus.h"
 
 // Layers
 UCommonActivatableWidget* UModularUIFunctionLibrary::PushWidgetToLayer(APlayerController* PlayerController, FGameplayTag LayerTag, TSubclassOf<UCommonActivatableWidget> WidgetClass)
@@ -47,6 +48,12 @@ void UModularUIFunctionLibrary::HideMessage(APlayerController* PlayerController,
 	{
 		Messages->HideMessage(Channel, Key);
 	}
+}
+
+// Highlight
+bool UModularUIFunctionLibrary::IsHighlightShown(const UWidget* Widget)
+{
+	return IsValid(Widget) && ModularUI::IsHighlightShown(*Widget);
 }
 
 // Widgets

@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 
+#include "Containers/Ticker.h"
+
 #include "Actions/InventoryItemAction.h"
 #include "InventoryTypes.h"
 #include "InventoryUITypes.h"
@@ -16,6 +18,7 @@ class UInventoryScreenWidget;
 class UInventoryUISubsystem;
 class UPanelWidget;
 class UTextBlock;
+enum class ECommonInputType : uint8;
 struct FInventoryChangeSet;
 
 
@@ -43,8 +46,11 @@ enum class EInventoryMenuActionTiming : uint8
  * button made for it in Action Panel. An action can ask first, to confirm or how many, as Prompt Presentation says: inline in place of the
  * actions, over the menu, or in a dialog of its own. Or it can confirm by its button being held instead, as its Confirm By, or else the
  * menu's Confirm Style, says. Description Text, the menu's and the screen's, says what the highlighted action does, or why it can't run.
- * Running an action closes the menu, unless the action keeps it open. It also closes by itself when its item leaves the inventory, such as
- * when it's used up, and when its screen closes. A press passed through to another item reaches that item, as if the menu weren't open.
+ * Running an action closes the menu, unless the action keeps it open; an action that opens another menu in its place, such as Assign Shortcut,
+ * closes it without its Close Sound, so only the new menu's Open Sound plays. It also closes by itself when its item leaves the inventory,
+ * such as when it's used up, and when its screen closes, and focus comes back to its item's cell. A press passed through to another item
+ * reaches that item, as if the menu weren't open; the second click of the click that opened the menu goes to the item only when the style's
+ * Double Click does something, and otherwise leaves the menu open.
  * Everything else, its placement, dismissing, highlight, prompts and transitions, it gets from Modular Context Menu.
  */
 UCLASS(Abstract, Blueprintable)
@@ -58,6 +64,7 @@ public:
 	//~ End UObject Interface
 
 #if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 
@@ -109,6 +116,10 @@ protected:
 	virtual void NativeOnDeactivated() override;
 	//~ End UCommonActivatableWidget Interface
 
+	//~ Begin UModularActivatableWidget Interface
+	virtual void NativeOnOpeningDoubleClick(const FPointerEvent& MouseEvent) override;
+	//~ End UModularActivatableWidget Interface
+
 	//~ Begin UModularContextMenuWidget Interface
 	virtual bool PassPressThrough(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, FReply& OutReply) override;
 	virtual FText GetEntryDescription(UCommonButtonBase* Entry) const override;
@@ -142,7 +153,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Instanced, Category = "Item Menu|Actions")
 	TArray<TObjectPtr<UInventoryItemAction>> Actions;
 
-	/** Made in Action Panel for each action without a button placed for it. */
+	/**
+	 * Made in Action Panel for each action without a button placed for it: it shows the action's name and icon, and its unavailable look. Not
+	 * Entry Button Class, which only Add Entry uses.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Item Menu|Actions")
 	TSubclassOf<UInventoryItemActionButton> ActionButtonClass;
 
@@ -169,7 +183,10 @@ private:
 		bool bAvailable = false;
 		FText UnavailableReason;
 
-		/** It confirms by its button being held, rather than with its prompt. */
+		/** It's to confirm by its button being held, as its Confirm By, or else the menu's Confirm Style, says. */
+		bool bWantsHold = false;
+
+		/** It confirms by its button being held, rather than with its prompt: it wants to, and the input method in use has a hold time. */
 		bool bConfirmsByHold = false;
 	};
 
@@ -194,6 +211,13 @@ private:
 	void HandleActionClicked(int32 Index);
 	void RunAction(UInventoryItemAction* Action, int32 Count);
 
+	/**
+	 * Each input method has its own hold time, and one without any could never complete a hold: as the input method changes, once the buttons
+	 * have taken its hold time, each action to be held to confirm is checked again, and asks with its prompt where it can't be held.
+	 */
+	void HandleInputMethodChanged(ECommonInputType InputType);
+	void RefreshHoldConfirms();
+
 	/** What an action asks before it runs, with {Item} filled in, and {Count} and {Max} left for the prompt to fill in as the count changes. */
 	FModularPromptRequest MakePromptRequest(const UInventoryItemAction& Action, const FInventoryItemActionContext& Context) const;
 	const FShownAction* FindShownAction(const UCommonButtonBase* Button) const;
@@ -208,6 +232,9 @@ private:
 	FInventoryRegistryListener RegistryListener;
 
 	TArray<FShownAction> ShownActions;
+
+	/** The check of the actions held to confirm, waiting for the next frame after the input method changed. */
+	FTSTicker::FDelegateHandle HoldCheckHandle;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInventoryItemActionButton>> MadeActionButtons;

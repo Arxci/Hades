@@ -91,16 +91,12 @@ void UInventoryItemAction_Split::GetQuantityRange_Implementation(const FInventor
 
 void UInventoryItemAction_Split::Run_Implementation(const FInventoryItemActionContext& Context)
 {
-	// Picked up as Move does, so it's held by the same cell, then cut down to the count chosen.
-	UInventoryUISubsystem* Interaction = GetInteraction(Context);
-	if (!Interaction)
+	// Picked up as Move does, so it's held by the same cell, with the count chosen at once: one pick-up of part of a stack, which sounds as a
+	// split, and the stack's own spot never shows it all held for a moment.
+	if (UInventoryUISubsystem* Interaction = GetInteraction(Context))
 	{
-		return;
-	}
-	Interaction->SetHoveredItem(Context.Item);
-	if (Interaction->PickUpOrPlace() && Context.Count > 0)
-	{
-		Interaction->SetHeldCount(Context.Count);
+		Interaction->SetHoveredItem(Context.Item);
+		Interaction->PickUpOrPlace(FMath::Max(0, Context.Count));
 	}
 }
 

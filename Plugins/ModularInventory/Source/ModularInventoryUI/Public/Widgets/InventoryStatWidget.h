@@ -47,9 +47,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Stat")
 	FText MaxFormat = NSLOCTEXT("InventoryStatWidget", "MaxFormat", "{Value} / {Max}");
 
+	/** Difference Text's color when the item is better than the one equipped, with the details widget's Compare With Equipped. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Stat")
 	FLinearColor BetterColor = FLinearColor(FColor(140, 193, 82));
 
+	/** Difference Text's color when the item is worse than the one equipped, with the details widget's Compare With Equipped. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Stat")
 	FLinearColor WorseColor = FLinearColor(FColor(217, 83, 79));
 };

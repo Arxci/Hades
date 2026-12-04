@@ -97,6 +97,14 @@ void FModularUIReveal::Stop()
 	}
 }
 
+void FModularUIReveal::Finish()
+{
+	for (FPart& Part : Parts)
+	{
+		Part.Player.Finish();
+	}
+}
+
 bool FModularUIReveal::IsPlaying() const
 {
 	return Parts.ContainsByPredicate([](const FPart& Part) { return Part.Player.IsPlaying(); });

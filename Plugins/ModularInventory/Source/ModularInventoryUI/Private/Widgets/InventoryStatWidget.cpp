@@ -5,8 +5,10 @@
 
 void UInventoryStatWidget::SetStat(const FInventoryStatDisplay& Display, float Value, float Max, bool bCompare, float ComparedValue)
 {
+	// Halves round away from zero, as value displays round them, so one value reads the same on an item and in its details.
+	const int32 Digits = FMath::Clamp(Display.FractionalDigits, 0, 3);
 	FNumberFormattingOptions NumberFormat;
-	NumberFormat.SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(Display.FractionalDigits);
+	NumberFormat.SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(Digits).SetRoundingMode(ERoundingMode::HalfFromZero);
 
 	if (LabelText)
 	{
@@ -35,7 +37,7 @@ void UInventoryStatWidget::SetStat(const FInventoryStatDisplay& Display, float V
 
 	// A difference too small to show at this many digits would read as +0.
 	const float Difference = bCompare ? Value - ComparedValue : 0.0f;
-	const bool bDiffers = FMath::Abs(Difference) >= 0.5f * FMath::Pow(10.0f, -static_cast<float>(Display.FractionalDigits));
+	const bool bDiffers = FMath::Abs(Difference) >= 0.5f * FMath::Pow(10.0f, -static_cast<float>(Digits));
 	if (DifferenceText)
 	{
 		DifferenceText->SetVisibility(bDiffers ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

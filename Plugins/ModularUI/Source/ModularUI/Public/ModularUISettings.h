@@ -11,22 +11,6 @@
 class UModularRootLayout;
 
 
-/** What the mouse cursor does in a menu while the keyboard moves focus. */
-UENUM(BlueprintType)
-enum class EModularKeyboardCursor : uint8
-{
-	/**
-	 * Moved onto the focused widget and hidden, as Common UI does with a gamepad, so only the focused widget is lit, by its hover look.
-	 * Moving the mouse shows it there and hands back to the mouse.
-	 */
-	HideOnFocus,
-	/** Moved onto the focused widget, and left showing. */
-	MoveToFocus,
-	/** Left where it is. What's under it keeps its hover look while the keyboard moves focus elsewhere. */
-	Leave
-};
-
-
 /** Project-wide Modular UI settings, under Project Settings > Plugins > Modular UI. Saved to DefaultGame.ini. */
 UCLASS(config = Game, defaultconfig, meta = (DisplayName = "Modular UI"))
 class MODULARUI_API UModularUISettings : public UDeveloperSettings
@@ -60,35 +44,47 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Layers")
 	bool bHideRootLayoutWithHUD = true;
 
-	// Navigation. Unreal's defaults are all on; turning any off replaces the navigation setup while the game runs, and puts it back after.
-	/** Tab and Shift+Tab move focus between widgets. Off, the Tab key is free for the game, such as to open an inventory. */
+	// Navigation. Unreal's defaults are all on; turning any off adjusts the navigation setup in place, the project's own, for the keys pressed
+	// in the game while it runs, and puts it back after.
+	/**
+	 * Tab and Shift+Tab step the highlight from widget to widget, as the arrow keys do. Off, the Tab key is free for the game, such as to open
+	 * an inventory. With Arrow Key Navigation off too, the keyboard can't move the highlight at all: only the mouse and a gamepad can.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = "Navigation")
 	bool bTabNavigation = true;
 
-	/** The arrow keys move focus between widgets. Off, only the gamepad, and the keys the game binds, move it. */
+	/**
+	 * The arrow keys step the highlight from widget to widget. Off, the arrow keys are free for the game, and only Tab, a gamepad and the mouse
+	 * move it. With Tab Navigation off too, the keyboard can't move the highlight at all.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = "Navigation")
 	bool bArrowKeyNavigation = true;
 
-	/** The space bar presses the focused button, as Enter does. Off, the space bar is free for UI actions bound to it. */
+	/** The space bar presses the highlighted button, as Enter does. Off, the space bar is free for UI actions bound to it. */
 	UPROPERTY(config, EditAnywhere, Category = "Navigation")
 	bool bSpaceBarAccepts = true;
 
+	// Highlight
 	/**
-	 * What the cursor does in menus while the arrow keys or Tab move focus: Hide On Focus, the default, moves it onto the focused widget and
-	 * hides it there, as Common UI does with a gamepad, so only one thing is lit; Move To Focus leaves it showing there; Leave doesn't move it.
-	 * Moving the mouse, or pressing it, hands back to the mouse at once. Shortcut keys, such as I to open an inventory or Escape, never hide
-	 * the cursor: only the keys that move focus hand over to the keyboard.
+	 * A menu that takes input always has one highlight, the one thing lit, as console menus keep one: its start as it opens, with the mouse
+	 * too; the last thing the player pointed at or stepped to while the pointer is over nothing, such as a gap between buttons; and its
+	 * highlight again once a menu or dialog over it closes. Description lines keep describing it, and Accept acts on it. So every menu, with
+	 * Input Config Menu or Default, takes back focus it loses to nothing, the game viewport or itself, as its Keep Focus would, whatever Keep
+	 * Focus says. Off, as desktop menus do: while the player points with the mouse, only what's under the pointer is highlighted, so nothing
+	 * is as a menu opens with the mouse, or while the pointer is over nothing; then the highlight's look and the description line clear
+	 * together, and Accept does nothing until the pointer is on something. The keys and a gamepad always show it. Modular Buttons show it with
+	 * their Highlight Style. First Press Shows Highlight only applies while this is off.
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Navigation")
-	EModularKeyboardCursor KeyboardCursor = EModularKeyboardCursor::HideOnFocus;
+	UPROPERTY(config, EditAnywhere, Category = "Highlight", meta = (DisplayName = "Always Show Highlight"))
+	bool bAlwaysShowHighlight = true;
 
 	/**
-	 * The first arrow key, Tab or gamepad direction after the mouse shows where focus is, rather than moving it, when the player can't see
-	 * it: on what the mouse was over, or else where focus is. Each press after it moves, and so does a first press where focus already shows,
-	 * such as on a button under the cursor. Off, the first press moves at once from wherever focus was. In every menu, and in inventory
-	 * screens' grids.
+	 * The first arrow key, Tab or gamepad direction after the mouse shows the highlight where it is, rather than moving it, when the player
+	 * couldn't see it, as the pointer was over nothing. A first press where the highlight already shows, such as on the button under the
+	 * pointer, moves at once, as every press after it does. Off, the first press moves at once from where the highlight is. Only while Always
+	 * Show Highlight is off: with it on, the highlight always shows, so a first press always moves.
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Navigation")
+	UPROPERTY(config, EditAnywhere, Category = "Highlight", meta = (DisplayName = "First Press Shows Highlight", EditCondition = "!bAlwaysShowHighlight", EditConditionHides))
 	bool bFirstPressShowsFocus = true;
 
 	// Input

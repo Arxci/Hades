@@ -1,5 +1,6 @@
 #include "InventoryRegistry.h"
 
+#include "Algo/AllOf.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Data/InventoryContainerLayout.h"
@@ -8,6 +9,34 @@
 
 namespace
 {
+	/** An item in the way of a move that makes room: where it was, its turn included, and the cells it takes in that turn. */
+	struct FInventoryItemInTheWay
+	{
+		int32 Index = INDEX_NONE;
+		FInventoryPlacement From;
+		FIntPoint Size = FIntPoint::ZeroValue;
+	};
+
+	/** Whether cell A comes before cell B reading a grid: rows top to bottom, each left to right. */
+	bool IsBeforeInReadingOrder(const FIntPoint& A, const FIntPoint& B)
+	{
+		return A.Y != B.Y ? A.Y < B.Y : A.X < B.X;
+	}
+
+	/** The grid cells an item of Size covers with its top-left on Top Left, in reading order. */
+	TArray<FIntPoint> GetGridFootprint(const FIntPoint& TopLeft, const FIntPoint& Size)
+	{
+		TArray<FIntPoint> Cells;
+		for (int32 Y = TopLeft.Y; Y < TopLeft.Y + Size.Y; ++Y)
+		{
+			for (int32 X = TopLeft.X; X < TopLeft.X + Size.X; ++X)
+			{
+				Cells.Add(FIntPoint(X, Y));
+			}
+		}
+		return Cells;
+	}
+
 	/**
 	 * Why containers turned an item away, for operations that try several. When none would take it at all, the reason is what's
 	 * reported, preferring a rule such as a carry limit over a filter; when one took it but had no room, it's the fallback, No Space.
@@ -635,6 +664,225 @@ EInventoryError FInventoryRegistry::SwapItems(FInventoryItemHandle Item, FInvent
 	});
 }
 
+EInventoryError FInventoryRegistry::MoveItemMakingRoom(FInventoryItemHandle Item, FInventoryContainerHandle Container, const FInventoryPlacement& Placement,
+	int32 Count, bool bAnywhereInGrid, TArray<FInventoryItemMove>* OutMoves)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Inventory_MoveItemMakingRoom);
+
+	if (OutMoves)
+	{
+		OutMoves->Reset();
+	}
+
+	const FInventoryItemRecord* Record = FindItem(Item);
+	if (!Record)
+	{
+		return EInventoryError::InvalidItem;
+	}
+	if (!IsValid(Container))
+	{
+		return EInventoryError::InvalidContainer;
+	}
+	if (Count < 0 || Count > Record->Count)
+	{
+		return EInventoryError::InvalidCount;
+	}
+
+	// A free spot, or a stack there that takes the whole count, needs nothing moved aside. MoveItem changes nothing when it fails, and every
+	// refusal but Occupied stands: a full stack, a split of an item that can't split, a locked cell, a filter, a carry limit. Only a grid
+	// can make room.
+	const EInventoryError MoveError = MoveItem(Item, Container, Placement, Count);
+	if (MoveError != EInventoryError::Occupied || Containers[Container.Index].Layout->Type != EInventoryContainerType::Grid)
+	{
+		return MoveError;
+	}
+
+	// Everything up to the transaction is worked out before anything changes. Inside it, records are only read by index: splitting a stack
+	// adds a record, which can move every record in memory, so Grid and Moving aren't used there.
+	const FInventoryContainerRecord& Grid = Containers[Container.Index];
+	const FInventoryItemRecord& Moving = Items[Item.Index];
+	const bool bWholeStack = !(Count > 0 && Count < Moving.Count);
+	const FIntPoint NewSize = Moving.Definition->GetSize(Placement.bRotated);
+	const TArray<FIntPoint> NewCells = GetGridFootprint(Placement.Cell, NewSize);
+
+	// The cells it leaves, and the cells it newly covers, both in reading order. Part of a stack leaves no cells, as the rest stays where it
+	// is, and nor does an item from another container.
+	TArray<FIntPoint> CellsLeft;
+	TArray<FIntPoint> CellsCovered = NewCells;
+	if (bWholeStack && Moving.Container == Container)
+	{
+		for (const FIntPoint& Cell : GetGridFootprint(Moving.Placement.Cell, Moving.Definition->GetSize(Moving.Placement.bRotated)))
+		{
+			if (NewCells.Contains(Cell))
+			{
+				CellsCovered.RemoveSingle(Cell);
+			}
+			else
+			{
+				CellsLeft.Add(Cell);
+			}
+		}
+	}
+
+	// The items in the way: every other item on a cell it would cover. Its own cells never block a whole stack, and the rest of its own stack
+	// never moves aside for a part of it.
+	TArray<int32> InTheWay;
+	for (const FIntPoint& Cell : NewCells)
+	{
+		const int32 Occupant = FindOccupant(Grid, FInventoryPlacement::AtCell(Cell));
+		if (Occupant == Item.Index && !bWholeStack)
+		{
+			return EInventoryError::Occupied;
+		}
+		if (Occupant != INDEX_NONE && Occupant != Item.Index)
+		{
+			InTheWay.AddUnique(Occupant);
+		}
+	}
+	if (CellsLeft.IsEmpty() && !bAnywhereInGrid)
+	{
+		return EInventoryError::Occupied;
+	}
+
+	// The rows a grid widget draws while the item is held: the rows the grid has, and for a grid that grows to fit, as many rows below its last
+	// as the item is tall. Read now, as lifting items can give up a grown grid's empty bottom rows. Max Rows and the capacity are CanOccupy's.
+	const int32 RowLimit = GetRecordGridRows(Grid) + (Grid.Layout->GridGrowth == EInventoryGridGrowth::ToFitItems ? FMath::Max(1, NewSize.Y) : 0);
+
+	// Placed biggest first, then from the top-left in reading order, and reported in reading order. No two items share a top-left cell, so
+	// both orders are total, and neither depends on the order items came into the container.
+	TArray<FInventoryItemInTheWay> PlaceOrder;
+	for (const int32 Index : InTheWay)
+	{
+		FInventoryItemInTheWay& Other = PlaceOrder.AddDefaulted_GetRef();
+		Other.Index = Index;
+		Other.From = Items[Index].Placement;
+		Other.Size = Items[Index].Definition->GetSize(Other.From.bRotated);
+	}
+	PlaceOrder.Sort([](const FInventoryItemInTheWay& A, const FInventoryItemInTheWay& B)
+	{
+		const int32 CellsA = A.Size.X * A.Size.Y;
+		const int32 CellsB = B.Size.X * B.Size.Y;
+		return CellsA != CellsB ? CellsA > CellsB : IsBeforeInReadingOrder(A.From.Cell, B.From.Cell);
+	});
+	TArray<FInventoryItemInTheWay> ReportOrder = PlaceOrder;
+	ReportOrder.Sort([](const FInventoryItemInTheWay& A, const FInventoryItemInTheWay& B)
+	{
+		return IsBeforeInReadingOrder(A.From.Cell, B.From.Cell);
+	});
+
+	// Step 1 keeps the items' places beside one another: when the cells left have the shape of the cells newly covered, every item in the way
+	// can move by the one offset that carries the one onto the other.
+	bool bSameShape = !CellsLeft.IsEmpty() && CellsLeft.Num() == CellsCovered.Num();
+	const FIntPoint Offset = bSameShape ? CellsLeft[0] - CellsCovered[0] : FIntPoint::ZeroValue;
+	for (int32 Index = 0; bSameShape && Index < CellsLeft.Num(); ++Index)
+	{
+		bSameShape = CellsCovered[Index] + Offset == CellsLeft[Index];
+	}
+
+	return RunTransaction([&]() -> EInventoryError
+	{
+		// Part of a stack becomes a stack of its own with no cells yet, the rest staying where it is. MoveItem has already refused a split of
+		// an item that can't split.
+		const int32 MovingIndex = bWholeStack ? Item.Index : SplitOff(Item.Index, Count);
+
+		// Checked while the item is still where it was, as PlaceWholeStack does, so a move inside what's carried isn't weighed twice. The items
+		// in the way stay in this container, so they never enter it again.
+		EInventoryError Error = CanEnter(MovingIndex, Items[MovingIndex], Container);
+		if (Error != EInventoryError::None)
+		{
+			return Error;
+		}
+
+		// The items in the way are lifted, and the item goes on the cells aimed at, unless something else keeps it off them: a locked cell
+		// that comes after an item in reading order, which MoveItem reported as Occupied, is Out Of Bounds here.
+		for (const FInventoryItemInTheWay& Other : PlaceOrder)
+		{
+			DetachItem(Other.Index);
+		}
+		Error = CanOccupy(MovingIndex, Items[MovingIndex], Container, Placement);
+		if (Error != EInventoryError::None)
+		{
+			return Error;
+		}
+		DetachItem(MovingIndex);
+		AttachItem(MovingIndex, Container, Placement);
+
+		// Step 1: every item in the way by the one offset, or none of them this way. Its failure only undoes its own part.
+		bool bArranged = false;
+		if (bSameShape)
+		{
+			bArranged = RunTransaction([&]() -> EInventoryError
+			{
+				for (const FInventoryItemInTheWay& Other : PlaceOrder)
+				{
+					const FInventoryPlacement Spot = FInventoryPlacement::AtCell(Other.From.Cell + Offset, Other.From.bRotated);
+					if (Spot.Cell.Y + Other.Size.Y > RowLimit)
+					{
+						return EInventoryError::NoSpace;
+					}
+
+					const EInventoryError SpotError = CanOccupy(Other.Index, Items[Other.Index], Container, Spot);
+					if (SpotError != EInventoryError::None)
+					{
+						return SpotError;
+					}
+					AttachItem(Other.Index, Container, Spot);
+				}
+				return EInventoryError::None;
+			}) == EInventoryError::None;
+		}
+
+		if (!bArranged)
+		{
+			// Step 2, into the space it leaves, biggest first: each on the first spot lying wholly on the cells it left, then each still
+			// without one on the first spot covering at least one of them.
+			TArray<FInventoryItemInTheWay> Unplaced = PlaceOrder;
+			for (const bool bWhollyInside : { true, false })
+			{
+				TArray<FInventoryItemInTheWay> StillUnplaced;
+				for (const FInventoryItemInTheWay& Other : Unplaced)
+				{
+					FInventoryPlacement Spot;
+					if (FindSpotInCellsLeft(Other.Index, Container, CellsLeft, RowLimit, bWhollyInside, Spot))
+					{
+						AttachItem(Other.Index, Container, Spot);
+					}
+					else
+					{
+						StillUnplaced.Add(Other);
+					}
+				}
+				Unplaced = MoveTemp(StillUnplaced);
+			}
+
+			// Step 3, only when allowed anywhere in the grid: each item still without a spot, in the same order, on the free spot nearest
+			// where it was. Otherwise nothing moves.
+			for (const FInventoryItemInTheWay& Other : Unplaced)
+			{
+				FInventoryPlacement Spot;
+				if (!bAnywhereInGrid || !FindNearestFreeSpot(Other.Index, Container, Other.From.Cell, RowLimit, Spot))
+				{
+					return EInventoryError::NoSpace;
+				}
+				AttachItem(Other.Index, Container, Spot);
+			}
+		}
+
+		// Items in the way keep their records, so their handles stay valid after a dry run is undone.
+		if (OutMoves)
+		{
+			for (const FInventoryItemInTheWay& Other : ReportOrder)
+			{
+				FInventoryItemMove& ItemMove = OutMoves->AddDefaulted_GetRef();
+				ItemMove.Item = MakeHandle(Other.Index);
+				ItemMove.Container = Container;
+				ItemMove.Placement = Items[Other.Index].Placement;
+			}
+		}
+		return EInventoryError::None;
+	});
+}
+
 EInventoryError FInventoryRegistry::SplitStack(FInventoryItemHandle Item, int32 Count, FInventoryContainerHandle Container, const TOptional<FInventoryPlacement>& Placement, FInventoryItemHandle* OutNewItem)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Inventory_SplitStack);
@@ -945,6 +1193,77 @@ EInventoryError FInventoryRegistry::PlaceDisplaced(int32 ItemIndex, FInventoryCo
 	return EInventoryError::NoSpace;
 }
 
+bool FInventoryRegistry::FindSpotInCellsLeft(int32 ItemIndex, FInventoryContainerHandle Container, TConstArrayView<FIntPoint> CellsLeft, int32 RowLimit,
+	bool bWhollyInside, FInventoryPlacement& OutPlacement) const
+{
+	const FInventoryItemRecord& Item = Items[ItemIndex];
+	const bool bRotated = Item.Placement.bRotated;
+	const FIntPoint Size = Item.Definition->GetSize(bRotated);
+
+	// Every top-left from which the item would cover one of the cells, each once, tried in reading order.
+	const TArray<FIntPoint> Parts = GetGridFootprint(FIntPoint::ZeroValue, Size);
+	TArray<FIntPoint> TopLefts;
+	for (const FIntPoint& Cell : CellsLeft)
+	{
+		for (const FIntPoint& Part : Parts)
+		{
+			TopLefts.AddUnique(Cell - Part);
+		}
+	}
+	TopLefts.Sort([](const FIntPoint& A, const FIntPoint& B) { return IsBeforeInReadingOrder(A, B); });
+
+	for (const FIntPoint& TopLeft : TopLefts)
+	{
+		if (TopLeft.X < 0 || TopLeft.Y < 0 || TopLeft.Y + Size.Y > RowLimit)
+		{
+			continue;
+		}
+		if (bWhollyInside && !Algo::AllOf(GetGridFootprint(TopLeft, Size), [&CellsLeft](const FIntPoint& Cell) { return CellsLeft.Contains(Cell); }))
+		{
+			continue;
+		}
+
+		const FInventoryPlacement Candidate = FInventoryPlacement::AtCell(TopLeft, bRotated);
+		if (CanOccupy(ItemIndex, Item, Container, Candidate) == EInventoryError::None)
+		{
+			OutPlacement = Candidate;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FInventoryRegistry::FindNearestFreeSpot(int32 ItemIndex, FInventoryContainerHandle Container, const FIntPoint& From, int32 RowLimit, FInventoryPlacement& OutPlacement) const
+{
+	const FInventoryContainerRecord* ContainerRecord = FindContainer(Container);
+	if (!ContainerRecord)
+	{
+		return false;
+	}
+
+	const FInventoryItemRecord& Item = Items[ItemIndex];
+	const bool bRotated = Item.Placement.bRotated;
+	const FIntPoint Size = Item.Definition->GetSize(bRotated);
+	const int32 Columns = ContainerRecord->Layout->GridSize.X;
+
+	// Only a strictly nearer spot replaces the best so far, so a tie keeps the first in reading order.
+	int32 BestDistance = MAX_int32;
+	for (int32 Y = 0; Y + Size.Y <= RowLimit; ++Y)
+	{
+		for (int32 X = 0; X + Size.X <= Columns; ++X)
+		{
+			const int32 Distance = FMath::Abs(X - From.X) + FMath::Abs(Y - From.Y);
+			const FInventoryPlacement Candidate = FInventoryPlacement::AtCell(FIntPoint(X, Y), bRotated);
+			if (Distance < BestDistance && CanOccupy(ItemIndex, Item, Container, Candidate) == EInventoryError::None)
+			{
+				OutPlacement = Candidate;
+				BestDistance = Distance;
+			}
+		}
+	}
+	return BestDistance != MAX_int32;
+}
+
 EInventoryError FInventoryRegistry::MoveItemToContainers(FInventoryItemHandle Item, TConstArrayView<FInventoryContainerHandle> TargetContainers, int32 Count, bool bAllowPartial)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Inventory_MoveItemToContainers);
@@ -1187,7 +1506,8 @@ EInventoryError FInventoryRegistry::SortContainer(FInventoryContainerHandle Cont
 		return Rank == INDEX_NONE ? Settings.TagOrder.Num() : Rank;
 	};
 
-	// Negative when A goes first, positive when B does, by the first key they differ by.
+	// Negative when A goes first, positive when B does, by the first key they differ by. Reverse flips every key, but an item without a key's
+	// tag or value goes after one with it either way.
 	auto Compare = [this, bGrid, &Settings, &GetTagRank](const FInventoryItemHandle& A, const FInventoryItemHandle& B) -> int32
 	{
 		const FInventoryItemRecord& RecordA = Items[A.Index];
@@ -1197,6 +1517,9 @@ EInventoryError FInventoryRegistry::SortContainer(FInventoryContainerHandle Cont
 		for (const EInventorySortKey Key : Settings.Keys)
 		{
 			int32 Order = 0;
+
+			// One of the two has the key's tag or value and the other hasn't, so the order is which has it, which Reverse leaves.
+			bool bOneWithout = false;
 			switch (Key)
 			{
 			case EInventorySortKey::Size:
@@ -1209,8 +1532,15 @@ EInventoryError FInventoryRegistry::SortContainer(FInventoryContainerHandle Cont
 				Order = DefinitionA.Category.CompareTo(DefinitionB.Category);
 				break;
 			case EInventorySortKey::TagOrder:
-				Order = GetTagRank(A) - GetTagRank(B);
+			{
+				// Items with none of Tag Order's tags rank past its end.
+				const int32 RankA = GetTagRank(A);
+				const int32 RankB = GetTagRank(B);
+				const int32 NoRank = Settings.TagOrder.Num();
+				bOneWithout = (RankA == NoRank) != (RankB == NoRank);
+				Order = RankA - RankB;
 				break;
+			}
 			case EInventorySortKey::TagValue:
 				if (Settings.ValueTag.IsValid())
 				{
@@ -1218,6 +1548,7 @@ EInventoryError FInventoryRegistry::SortContainer(FInventoryContainerHandle Cont
 					const bool bHasB = HasTagValue(B, Settings.ValueTag);
 					const float ValueA = bHasA ? GetTagValue(A, Settings.ValueTag) : 0.0f;
 					const float ValueB = bHasB ? GetTagValue(B, Settings.ValueTag) : 0.0f;
+					bOneWithout = bHasA != bHasB;
 					Order = bHasA != bHasB ? (bHasA ? -1 : 1) : ValueA > ValueB ? -1 : ValueA < ValueB ? 1 : 0;
 				}
 				break;
@@ -1227,7 +1558,7 @@ EInventoryError FInventoryRegistry::SortContainer(FInventoryContainerHandle Cont
 			}
 			if (Order != 0)
 			{
-				return Settings.bReverse ? -Order : Order;
+				return Settings.bReverse && !bOneWithout ? -Order : Order;
 			}
 		}
 		return 0;

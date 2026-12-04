@@ -11,10 +11,21 @@
 #include "Engine/Texture2D.h"
 #include "ICommonInputModule.h"
 #include "Input/UIActionBinding.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SlateSound.h"
+#include "Sound/SoundBase.h"
+
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
 
 #include "ModularActivatableWidget.h"
+#include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
+#include "ModularUISettings.h"
 #include "Widgets/ModularInputKeyWidget.h"
+
+#define LOCTEXT_NAMESPACE "ModularButton"
 
 void UModularButton::SetLabelText(const FText& InText)
 {
@@ -58,13 +69,66 @@ UWidget* UModularButton::FindIconInRow() const
 	return InRow ? InRow : Icon.Get();
 }
 
+#if WITH_EDITOR
+void UModularButton::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	if (!CanBeHighlighted())
+	{
+		return;
+	}
+
+	// Common UI plays a style's Hovered sound each time the cursor enters the button, the cursor hidden on the highlight included, so it ticks
+	// again as the pointer comes back onto the highlight, and, with Highlight Style, plays the other style's sound for the pointer and the keys.
+	const UCommonButtonStyle* HighlightLook = HighlightStyle ? GetDefault<UCommonButtonStyle>(HighlightStyle.Get()) : nullptr;
+	const UCommonButtonStyle* BaseLook = GetStyle();
+	const bool bStyleSounds = BaseLook && BaseLook->HoveredSlateSound.GetResourceObject() != nullptr;
+	const bool bHighlightStyleSounds = HighlightLook && HighlightLook->HoveredSlateSound.GetResourceObject() != nullptr;
+	if (bStyleSounds || bHighlightStyleSounds)
+	{
+		CompileLog.Note(LOCTEXT("HoveredSound", "Style or Highlight Style has a Hovered sound, which Common UI plays each time the cursor enters the button, the cursor hidden on the highlight included, so it can tick twice for one highlight change. Move it to Highlight Sound, so it plays once each time the player makes the button the highlight."));
+	}
+
+	// Highlight Style shows the highlight; Style is the look it goes back to, so it can't light a button the pointer only rests on.
+	UCommonButtonStyle* DesignedStyle = GetStyle();
+	if (HighlightStyle && !DesignedStyle)
+	{
+		CompileLog.Warning(LOCTEXT("HighlightStyleWithoutStyle", "Highlight Style is set, but Style isn't, so the button has no look to go back to and never shows Highlight Style. Give it a Style."));
+	}
+	else if (HighlightStyle)
+	{
+		FSlateBrush BaseBrush;
+		FSlateBrush HoveredBrush;
+		DesignedStyle->GetNormalBaseBrush(BaseBrush);
+		DesignedStyle->GetNormalHoveredBrush(HoveredBrush);
+		if (!(BaseBrush == HoveredBrush))
+		{
+			CompileLog.Note(LOCTEXT("StyleHoverLights", "Style's Normal Hovered differs from its Normal Base, so a button under a still pointer looks lit without being the highlight, beside the button Highlight Style lights. Set Style's Normal Hovered to its Normal Base, and leave the lit look to Highlight Style."));
+		}
+	}
+	else if (GetDefault<UModularUISettings>()->bAlwaysShowHighlight)
+	{
+		CompileLog.Note(LOCTEXT("NoHighlightStyle", "Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight), but Highlight Style is empty, so this button shows the highlight only through Style's hovered look, while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on it: a menu opening on it with the mouse shows nothing. Give it a Highlight Style."));
+	}
+}
+#endif
+
+void UModularButton::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	// The look the highlight goes back to, as the button was made.
+	BaseStyle = GetStyle() ? GetStyle()->GetClass() : nullptr;
+}
+
 void UModularButton::NativePreConstruct()
 {
 	Super::NativePreConstruct();
 
 	SetLabelText(LabelText);
 	SetIconTexture(IconTexture);
-	SetHoverLit(false);
+	RefreshIconColor();
 	ApplyTextStyle();
 	ApplyJustification();
 
@@ -81,8 +145,18 @@ void UModularButton::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	// The highlight follows the player stepping or pointing too, such as the first arrow key after the mouse showing it, and goes while
+	// another window has the keyboard.
+	if (UModularUICursorSubsystem* CursorSubsystem = CanBeHighlighted() ? UModularUICursorSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
+	{
+		NavigationInputHandle = CursorSubsystem->OnNavigationInputChangedNative.AddUObject(this, &ThisClass::HandleNavigationInputChanged);
+		GameWindowHandle = CursorSubsystem->OnGameWindowActiveChangedNative.AddUObject(this, &ThisClass::HandleGameWindowActiveChanged);
+		WatchedCursor = CursorSubsystem;
+	}
+
 	// Menus are reused, and a row can be left lit when its menu closed under the mouse, or filled when it closed as a hold completed.
-	SetHoverLit(false);
+	bHovered = false;
+	RefreshHighlight();
 	ApplyTextStyle();
 	ApplyJustification();
 	RefreshKeyWidget();
@@ -92,6 +166,20 @@ void UModularButton::NativeConstruct()
 void UModularButton::NativeDestruct()
 {
 	Hold.Clear();
+	if (UModularUICursorSubsystem* CursorSubsystem = WatchedCursor.Get())
+	{
+		CursorSubsystem->OnNavigationInputChangedNative.Remove(NavigationInputHandle);
+		CursorSubsystem->OnGameWindowActiveChangedNative.Remove(GameWindowHandle);
+	}
+	NavigationInputHandle.Reset();
+	GameWindowHandle.Reset();
+	WatchedCursor.Reset();
+
+	// Off screen, it has no focus or pointer; the next construct starts from there.
+	bInFocusPath = false;
+	bHovered = false;
+	bHighlighted = false;
+	RefreshHoverDescription();
 
 	Super::NativeDestruct();
 }
@@ -198,6 +286,11 @@ void UModularButton::UpdateInputActionWidget()
 	RefreshKeyWidget();
 }
 
+const UInputAction* UModularButton::GetKeyWidgetInputAction() const
+{
+	return GetEnhancedInputAction();
+}
+
 void UModularButton::RefreshKeyWidget()
 {
 	if (!KeyWidget)
@@ -205,56 +298,176 @@ void UModularButton::RefreshKeyWidget()
 		return;
 	}
 
-	// Only the button's own key, never Accept's: none without a triggering action, and none while the button can't be pressed, unless
-	// Common UI's Display Input Action When Not Interactable says to show it then too.
+	// Only the button's own key, or the one it stands for, never Accept's: none without one, and none while the button can't be pressed,
+	// unless Common UI's Display Input Action When Not Interactable says to show it then too.
 	const bool bPressable = GetIsEnabled() && IsInteractionEnabled();
-	const UInputAction* ShownAction = bPressable || bDisplayInputActionWhenNotInteractable ? GetEnhancedInputAction() : nullptr;
+	const UInputAction* ShownAction = bPressable || bDisplayInputActionWhenNotInteractable ? GetKeyWidgetInputAction() : nullptr;
 	if (KeyWidget->GetInputAction() != ShownAction)
 	{
 		KeyWidget->SetInputAction(ShownAction);
 	}
 }
 
+// Highlight: the button is the highlight while it has focus, or something inside it does, and the player steps, the pointer is on it, or Always
+// Show Highlight is on. Slate tells a button of a focus change before it records it, so the button goes by its own focus and hover events.
 void UModularButton::NativeOnHovered()
 {
 	Super::NativeOnHovered();
 
-	SetHoverLit(true);
-	SetHighlightedForDescription(true);
+	bHovered = true;
+	RefreshHighlight();
+	RefreshHoverDescription();
 }
 
 void UModularButton::NativeOnUnhovered()
 {
 	Super::NativeOnUnhovered();
 
-	SetHoverLit(false);
-	SetHighlightedForDescription(false);
+	bHovered = false;
+	RefreshHighlight();
+	RefreshHoverDescription();
+}
+
+void UModularButton::RefreshHoverDescription(bool bDescriptionChanged)
+{
+	if (CanBeHighlighted() || IsDesignTime())
+	{
+		return;
+	}
+	UModularActivatableWidget* Screen = ModularUI::FindDescriptionOwner(*this);
+	if (!Screen)
+	{
+		return;
+	}
+
+	// Whatever shows the highlight on the screen keeps the line, so it never describes something that isn't lit.
+	const UWidget* Focused = ModularUI::FindFocusedWidgetIn(*Screen, GetOwningLocalPlayer());
+	const bool bSomethingHighlighted = Focused && Focused != Screen && ModularUI::IsHighlightShown(*Focused);
+	const bool bDescribes = bHovered && !Description.IsEmpty() && !bSomethingHighlighted;
+	if (bDescribes == bDescribingOnHover && !(bDescribes && bDescriptionChanged))
+	{
+		return;
+	}
+	bDescribingOnHover = bDescribes;
+	if (bDescribes)
+	{
+		Screen->HighlightForDescription(this);
+	}
+	else
+	{
+		Screen->ClearHighlightedDescription(this, /*bEvenIfKept*/ true);
+	}
 }
 
 void UModularButton::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnAddedToFocusPath(InFocusEvent);
 
-	SetHighlightedForDescription(true);
+	bInFocusPath = true;
+	const bool bWasHighlighted = bHighlighted;
+	RefreshHighlight();
+
+	// The player made it the highlight, the pointer moving onto it or a step: never the game setting focus, such as as a menu opens.
+	const EFocusCause Cause = InFocusEvent.GetCause();
+	const bool bByPlayer = Cause == EFocusCause::Mouse || Cause == EFocusCause::Navigation;
+	if (HighlightSound && bByPlayer && !bWasHighlighted && bHighlighted)
+	{
+		UGameplayStatics::PlaySound2D(this, HighlightSound);
+	}
 }
 
 void UModularButton::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
 
-	SetHighlightedForDescription(false);
+	bInFocusPath = false;
+	RefreshHighlight();
+}
+
+void UModularButton::HandleNavigationInputChanged(EModularNavigationInput NavigationInput)
+{
+	RefreshHighlight();
+}
+
+void UModularButton::HandleGameWindowActiveChanged(bool bActive)
+{
+	RefreshHighlight();
+}
+
+void UModularButton::RefreshHighlight()
+{
+	// Focus counts only while the game's window is the active one: with the keyboard in another window, no menu shows the highlight.
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UModularUICursorSubsystem* CursorSubsystem = !IsDesignTime() && CanBeHighlighted() ? UModularUICursorSubsystem::Get(LocalPlayer) : nullptr;
+	const bool bFocused = bInFocusPath && ModularUI::IsGameWindowActive(LocalPlayer);
+	const bool bNowHighlighted = CursorSubsystem && ModularUI::ShouldShowHighlight(bFocused, CursorSubsystem->IsStepping(), bHovered,
+		GetDefault<UModularUISettings>()->bAlwaysShowHighlight);
+	if (bNowHighlighted != bHighlighted)
+	{
+		bHighlighted = bNowHighlighted;
+		SetHighlightedForDescription(bHighlighted);
+	}
+	RefreshHighlightStyle();
+	RefreshIconColor();
+}
+
+void UModularButton::SetBaseStyle(TSubclassOf<UCommonButtonStyle> InStyle)
+{
+	// The look shown now is the button's own, its last base look or highlight look, so it isn't taken for a style set some other way, which
+	// would put it back in place of the one just given.
+	BaseStyle = InStyle;
+	ApplyHighlightStyle(/*bAdoptStyleSetElsewhere*/ false);
+}
+
+void UModularButton::RefreshHighlightStyle()
+{
+	ApplyHighlightStyle(/*bAdoptStyleSetElsewhere*/ true);
+}
+
+void UModularButton::ApplyHighlightStyle(bool bAdoptStyleSetElsewhere)
+{
+	if (IsDesignTime())
+	{
+		return;
+	}
+
+	// A style set some other way, such as with Set Style, becomes the look the highlight goes back to.
+	const UCommonButtonStyle* Current = GetStyle();
+	const UClass* CurrentClass = Current ? Current->GetClass() : nullptr;
+	if (bAdoptStyleSetElsewhere && CurrentClass && CurrentClass != BaseStyle.Get() && CurrentClass != ShownHighlightStyle.Get())
+	{
+		BaseStyle = Current->GetClass();
+	}
+
+	// Without a base look to go back to, the button never takes a highlight look.
+	TSubclassOf<UCommonButtonStyle> HighlightToShow;
+	if (bHighlighted && BaseStyle)
+	{
+		HighlightToShow = GetHighlightStyleToShow();
+	}
+	ShownHighlightStyle = HighlightToShow;
+	const TSubclassOf<UCommonButtonStyle> Wanted = HighlightToShow ? HighlightToShow : BaseStyle;
+	if (Wanted && CurrentClass != Wanted.Get())
+	{
+		SetStyle(Wanted);
+	}
 }
 
 void UModularButton::SetDescription(const FText& InDescription)
 {
 	Description = InDescription;
-	if (IsHovered() || HasAnyUserFocus())
+	if (bHighlighted)
 	{
 		SetHighlightedForDescription(true);
 	}
+	else
+	{
+		// A button that can't be the highlight, such as a tab, says the new one at once while the pointer is on it.
+		RefreshHoverDescription(/*bDescriptionChanged*/ true);
+	}
 }
 
-void UModularButton::SetHighlightedForDescription(bool bHighlighted)
+void UModularButton::SetHighlightedForDescription(bool bInHighlighted)
 {
 	// Buttons without a description leave the screen's Description Text as it is, such as the last option's while the mouse crosses them.
 	UModularActivatableWidget* Screen = !IsDesignTime() ? ModularUI::FindDescriptionOwner(*this) : nullptr;
@@ -262,7 +475,7 @@ void UModularButton::SetHighlightedForDescription(bool bHighlighted)
 	{
 		return;
 	}
-	if (!bHighlighted)
+	if (!bInHighlighted)
 	{
 		Screen->UnhighlightForDescription(this);
 	}
@@ -303,17 +516,12 @@ void UModularButton::FitHoldFill()
 	Hold.SetButtonPadding(ButtonPadding, bHoldFillCoversPadding);
 }
 
-void UModularButton::SetHoverLit(bool bInHoverLit)
-{
-	bHoverLit = bInHoverLit;
-	RefreshIconColor();
-}
-
 void UModularButton::RefreshIconColor()
 {
+	// The highlight, not the pointer resting on it, lights the icon, so only one button's icon is ever lit.
 	if (Icon)
 	{
-		Icon->SetColorAndOpacity(bHoverLit || GetSelected() ? LitIconColor : IconColor);
+		Icon->SetColorAndOpacity(bHighlighted || GetSelected() ? LitIconColor : IconColor);
 	}
 }
 
@@ -362,3 +570,5 @@ void UModularButton::ApplyJustification()
 		InButton->SetHorizontalAlignment(RowAlignment);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

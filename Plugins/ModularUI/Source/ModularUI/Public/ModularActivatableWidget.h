@@ -8,20 +8,26 @@
 #include "Input/UIActionBindingHandle.h"
 
 #include "ModularUIFocus.h"
+#include "ModularUINavigationState.h"
 #include "ModularUIReveal.h"
 #include "ModularUITransition.h"
 
 #include "ModularActivatableWidget.generated.h"
 
-class FModularUIClosingGuard;
+class FModularUIInputGuard;
 class FWeakWidgetPath;
 class FWidgetPath;
 class SWidget;
+class UCommonActivatableWidgetContainerBase;
+class UCommonUIActionRouterBase;
 class UInputAction;
+class UModularUICursorSubsystem;
 class USoundBase;
 class UTextBlock;
 class UWidgetAnimation;
 struct FFocusEvent;
+struct FKeyEvent;
+struct FPointerEvent;
 struct FUIInputConfig;
 
 
@@ -53,6 +59,12 @@ enum class EModularUIInputMode : uint8
  * Description Text, the line along the bottom of a console menu, says what the player can do now: what the highlighted option of a menu
  * open over this one does, what to do in a mode the widget is in, such as "Select an item to combine with.", or what the highlighted
  * button does. It never says what a thing is: that belongs in a details panel. With nothing to say, it's empty.
+ * The highlight, the one thing lit, is the widget with keyboard and gamepad focus, as Modular UI's Is Highlight Shown says. While the player
+ * points with the mouse, the button the pointer moves onto takes focus, so Accept and the keys act on and go on from what the player sees.
+ * It remembers where focus was on it: as a dialog over it closes, or a screen pushed over it on its own layer goes, focus comes back there.
+ * Covered on its own layer, it's only put aside, not closed: it keeps the world paused, plays no sound, and comes back without its opening.
+ * As it opens and while it closes, the second click of a double-click never presses anything on it, and while it closes nothing on it
+ * reacts to the pointer, the keys or a gamepad.
  */
 UCLASS(Abstract, Blueprintable)
 class MODULARUI_API UModularActivatableWidget : public UCommonActivatableWidget
@@ -61,6 +73,10 @@ class MODULARUI_API UModularActivatableWidget : public UCommonActivatableWidget
 
 public:
 	UModularActivatableWidget(const FObjectInitializer& ObjectInitializer);
+
+	//~ Begin UObject Interface
+	virtual void PostLoad() override;
+	//~ End UObject Interface
 
 	//~ Begin UCommonActivatableWidget Interface
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
@@ -75,8 +91,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular UI")
 	void CloseWidget();
 
-	/** Close Widget, then After Close once it has closed. Nothing runs if it's closed some other way first, such as with Close Widget Now. */
-	void CloseWidgetThen(TFunction<void()>&& AfterClose);
+	/**
+	 * Close Widget, then After Close once it has closed. Nothing runs if it's closed some other way first, such as with Close Widget Now. With
+	 * bPlayCloseSound false, Close Sound doesn't play as the close starts, such as for a menu another menu may replace at once, whose Open Sound
+	 * is the only sound then: play Close Sound yourself should nothing replace it.
+	 */
+	void CloseWidgetThen(TFunction<void()>&& AfterClose, bool bPlayCloseSound = true);
 
 	/** Closes it at once, without its close transition or animation, or cuts a close short. */
 	UFUNCTION(BlueprintCallable, Category = "Modular UI")
@@ -93,9 +113,57 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Focus")
 	void FocusWhenDrawn(UWidget* Target);
 
-	/** Whether it keeps keyboard and gamepad focus on itself while it's open, as Keep Focus says. */
+	/**
+	 * Whether Keep Focus is on, so it keeps keyboard and gamepad focus on itself while it's open. With Always Show Highlight on (Project
+	 * Settings > Plugins > Modular UI > Highlight), every menu keeps its focus that way, whatever this says.
+	 */
 	UFUNCTION(BlueprintPure, Category = "Modular UI|Focus")
 	bool KeepsFocus() const { return bKeepFocus; }
+
+	/**
+	 * Whether it takes back focus it loses now: Keep Focus is on, or Always Show Highlight is (Project Settings > Plugins > Modular UI >
+	 * Highlight); its Input Config is Menu or Default; it's open, not closing and taking input; only the UI takes input; and no open Modular
+	 * Activatable Widget around it takes input, which keeps focus for both.
+	 */
+	bool ShouldKeepFocusNow() const;
+
+	/**
+	 * Whether it takes input now, as Common UI routes it: one of the bindings it made is among its player's active ones, so nothing modal is
+	 * open over it. Every Modular Activatable Widget binds something for this, a hidden Accept that lets Accept through, unless it binds
+	 * Confirm, or shows every action it binds with Display in Action Bar.
+	 */
+	bool IsTakingInput() const;
+
+	/**
+	 * The Modular UI Subsystem pushed it onto Layer, so it can tell being covered there, by a widget pushed over it, from being closed. Called
+	 * by the subsystem as it pushes it, before it opens.
+	 */
+	void SetPushedLayer(UCommonActivatableWidgetContainerBase* Layer);
+
+	/**
+	 * Whether a widget pushed over it on its own layer covers it now: it's put aside rather than closed, so it keeps its pause request and
+	 * where focus was on it, and comes back as it was, with no sound and without its opening, as that widget goes.
+	 */
+	bool IsCovered() const { return bCovered; }
+
+	/** What the arrow keys and a gamepad's directions do at its edges, as Navigation Edge says. */
+	EModularNavigationEdge GetNavigationEdge() const { return NavigationEdge; }
+
+	/**
+	 * Where focus goes as Page shows, a page of a Modular Tab List on this widget. By default nothing, which leaves it to the tab list: back
+	 * where focus was on the page, or the tab's Focus Widget. Override it for a widget that keeps where it was on a page itself, such as an
+	 * inventory screen's highlighted cell, so the tab list and the widget give focus back to the same place.
+	 */
+	virtual UWidget* GetPageFocusTarget(const UWidget& Page) const { return nullptr; }
+
+	/**
+	 * For a widget on this one that answers navigation itself, such as a grid cell, from its own Native On Navigation: answers the first press,
+	 * the first arrow key, Tab or gamepad direction after the player pointed with the mouse, as Project Settings > Plugins > Modular UI >
+	 * Highlight > First Press Shows Highlight says. True with Out Reply when the press only shows the highlight, on Find First Press Target,
+	 * and false to navigate as usual, such as where the highlight already shows. From is the widget asking, focus being on it. This widget's
+	 * own navigation asks it too.
+	 */
+	bool ShowHighlightForFirstPress(const UWidget* From, FNavigationReply& OutReply);
 
 	// Description
 	/**
@@ -128,14 +196,14 @@ public:
 	void RefreshDescription();
 
 	/**
-	 * A widget inside this one was highlighted: the mouse is over it, or focus is on it. Description Text says what it does from now on, by
-	 * Get Description Of, until something else is highlighted, or with Keep Last Description off, until it isn't. Modular Buttons with a
-	 * Description call it for themselves; call it for widgets of your own.
+	 * A widget inside this one shows the highlight, as Modular UI's Is Highlight Shown says. Description Text says what it does from now on,
+	 * by Get Description Of, until something else is highlighted, or with Always Show Highlight off (Project Settings > Plugins > Modular UI >
+	 * Highlight), until it isn't. Modular Buttons with a Description call it for themselves; call it for widgets of your own.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Description")
 	void HighlightForDescription(UWidget* Widget);
 
-	/** The widget isn't highlighted any more: the mouse left it, or focus did. */
+	/** The widget doesn't show the highlight any more: focus left it, or with Always Show Highlight off, the pointer did. */
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Description")
 	void UnhighlightForDescription(UWidget* Widget);
 
@@ -147,8 +215,8 @@ public:
 	void SetHighlightedDescription(const FText& Description, const UObject* Source);
 
 	/**
-	 * Source's highlight ended. Its description goes, unless Keep Last Description keeps it; with bEvenIfKept it goes either way, such as
-	 * once what it describes is no longer on screen.
+	 * Source's highlight ended. Its description goes, unless Always Show Highlight keeps it until something else is highlighted; with
+	 * bEvenIfKept it goes either way, such as once what it describes is no longer on screen.
 	 */
 	void ClearHighlightedDescription(const UObject* Source, bool bEvenIfKept = false);
 
@@ -164,6 +232,7 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FNavigationReply NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply) override;
 	//~ End UUserWidget Interface
@@ -229,13 +298,78 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Modular UI|Description")
 	void OnDescriptionChanged(const FText& Description);
 
+	// Highlight
+	/**
+	 * The widget on this one that the pointer is on and that takes the highlight, focus, as the pointer moves onto it while the player points,
+	 * or null for none, such as over a gap. By default, the deepest enabled Common UI button under the pointer, so pointing never gives focus
+	 * to a text box or a slider. Override it for widgets that map the pointer themselves, such as a grid whose gaps belong to the cells beside
+	 * them.
+	 */
+	virtual UWidget* FindPointerTarget(const FPointerEvent& MouseEvent) const;
+
+	/**
+	 * Where the highlight is, for a first press, and for a press while focus is on this widget itself, rather than on anything on it: by
+	 * default the focused widget on it, such as the button the pointer last moved onto, or else Get Focus Return Target. Override it for a
+	 * widget that keeps its highlight somewhere of its own.
+	 */
+	virtual UWidget* FindFirstPressTarget() const;
+
+	/**
+	 * Where focus goes back to: as a dialog over this widget closes, as a widget pushed over it on its layer goes, when it takes back focus it
+	 * lost, and for a press while focus is on the widget itself. By default the widget on it that had focus last, while it's still drawn,
+	 * shown and enabled; else Get Desired Focus Target; else, for a widget whose Input Config is Menu, its first button in designer order,
+	 * looking inside the user widgets on it too. Override it for a widget that keeps where it was some other way, such as a grid's highlighted
+	 * cell.
+	 */
+	virtual UWidget* GetFocusReturnTarget() const;
+
+	/**
+	 * A left double-click on this widget in the half second after it opened, usually the second click of the click that opened it, which is
+	 * kept from everything on it so it presses nothing there, such as an answer of a dialog opened under the cursor. Override it to use it,
+	 * such as to pass it on to what the widget opened for; by default it's dropped.
+	 */
+	virtual void NativeOnOpeningDoubleClick(const FPointerEvent& MouseEvent) {}
+
+	/**
+	 * Whether a mouse press, or double-click, at Mouse Event's position is kept from what's on this widget now, as every press is while it
+	 * closes. Override it to keep presses from a part of it for a while, such as a prompt's answers until the pointer moves. False by default.
+	 */
+	virtual bool KeepsPressFromContent(const FPointerEvent& MouseEvent) const { return false; }
+
+	/**
+	 * As it's deactivated, whether that's because a widget was pushed over it on the layer the Modular UI Subsystem pushed it onto, rather than
+	 * because it closed: it's in that stack's list with another widget after it. Ask it from Native On Deactivated before calling the base's,
+	 * such as to keep what should still be there as the widget shows again; the base then reports it with Is Covered.
+	 */
+	bool IsCoveredOnLayer() const;
+
+	/**
+	 * Whether the player saw the highlight on Widget while pointing with the mouse, so a first press moves on from it and Accept acts on it:
+	 * Always Show Highlight is on, or the pointer is on Widget. By default, the pointer is on it while it's hovered; override it for a widget
+	 * that maps the pointer itself.
+	 */
+	virtual bool IsHighlightShownOn(const UWidget& Widget) const;
+
+	/** The player started pointing with the mouse, or stepping with the keys or a gamepad, while this is active. */
+	virtual void NativeOnNavigationInputChanged(EModularNavigationInput NavigationInput) {}
+
+	/**
+	 * The player's game window became the active one again, or another window took the keyboard, such as another application's, while this
+	 * is active. No menu shows the highlight while the game's window isn't the active one, as Modular UI's Is Highlight Shown says.
+	 */
+	virtual void NativeOnGameWindowActiveChanged(bool bActive) {}
+
 	// Input
 	/** Whether input reaches the game, the UI or both while this is active. Default leaves it to whatever else is active. */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	EModularUIInputMode InputConfig = EModularUIInputMode::Default;
 
-	/** How the mouse behaves while the game gets input. */
-	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input", meta = (EditCondition = "InputConfig == EModularUIInputMode::Game || InputConfig == EModularUIInputMode::GameAndMenu"))
+	/**
+	 * How the mouse behaves while the game gets input, with Input Config Game or Game And Menu. Capture Permanently hides the cursor and keeps
+	 * the mouse for play, as a HUD the player plays through needs; use No Capture for a widget the player points at, whose buttons the mouse
+	 * couldn't reach otherwise.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input", meta = (EditCondition = "InputConfig == EModularUIInputMode::Game || InputConfig == EModularUIInputMode::GameAndMenu", EditConditionHides))
 	EMouseCaptureMode GameMouseCaptureMode = EMouseCaptureMode::CapturePermanently;
 
 	/**
@@ -261,20 +395,24 @@ protected:
 
 	/**
 	 * While it's on top and only the UI takes input, keyboard and gamepad focus stays on it, so the arrow keys, Tab and the gamepad always
-	 * reach something: when focus is lost to nothing, to the game viewport, or to this widget itself rather than anything on it, such as
-	 * after a click on its empty space, or as it opens before its Desired Focus Target is drawn, focus goes back to its Desired Focus Target
-	 * once that's drawn. Focus that something else takes, such as a dialog over it, or another window, such as the editor's, is left there.
-	 * It doesn't move the mouse's hover. Off, focus stays wherever Slate and Common UI leave it.
+	 * reach something: when focus is lost to nothing, to the game viewport, to this widget itself rather than anything on it, such as after a
+	 * click on its empty space, or to a widget under it, focus goes back where it was on it, as Get Focus Return Target says, once that's
+	 * drawn. Focus that something else takes, such as a dialog over it, or another window, such as the editor's, is left there; while the
+	 * game plays in the editor, focus lost to nothing comes back only while the cursor is over the game. It doesn't move the mouse's hover.
+	 * Only for Input Config Menu, or Default over a menu. It matters only while Always Show Highlight is off (Project Settings > Plugins >
+	 * Modular UI > Highlight): with it on, every menu keeps its focus this way, so one highlight always shows. Off, focus stays wherever Slate
+	 * and Common UI leave it.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Navigation", meta = (EditCondition = "InputConfig == EModularUIInputMode::Menu || InputConfig == EModularUIInputMode::Default", EditConditionHides))
 	bool bKeepFocus = true;
 
 	/**
-	 * What the arrow keys and a gamepad's directions do at its edges, so focus stays on it while it's open: Stop, the default, keeps focus
-	 * on it, Wrap goes round to the far side, such as from a menu's last entry to its first, and Leave lets focus go to whatever is beside it,
-	 * such as a screen under a menu. Navigation set in the designer on the widgets inside it, and on its root, stands.
+	 * What the arrow keys, Tab, Shift+Tab and a gamepad's directions do at its edges, so focus stays on it while it's open: Stop, the default,
+	 * keeps focus on it, Wrap goes round to the far side, such as from a menu's last entry to its first, and Leave lets focus go to whatever is
+	 * beside it. Use Leave on a widget placed inside another, such as a page of a screen, so the keys can reach the rest of that screen.
+	 * Navigation set in the designer on the widgets inside it, and on its root, stands.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
+	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Navigation")
 	EModularNavigationEdge NavigationEdge = EModularNavigationEdge::Stop;
 
 	/** Whether Confirm has anything to show: a Confirm Display Name, and an Accept in the project's Common UI Input Data. */
@@ -298,12 +436,16 @@ protected:
 
 	/**
 	 * Closing sends the parts back the way they came, all at once, from wherever they got to, and plays OpenAnimation backwards unless
-	 * there's a CloseAnimation. Off, the parts all go with Close Transition.
+	 * there's a CloseAnimation. Off, the parts all go with Close Transition, and only a CloseAnimation plays, never OpenAnimation backwards.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition")
 	bool bCloseReversesOpen = true;
 
-	/** How the parts all go as this closes, from however they look then, such as a quick fade. */
+	/**
+	 * How the parts all go as this closes, from however they look then, such as a quick fade. It plays only on the reveal's parts, Open
+	 * Reveal's and any a subclass adds, so it does nothing on a widget without them; widget animations go with CloseAnimation. Shown while
+	 * Close Reverses Open is off.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition", meta = (EditCondition = "!bCloseReversesOpen", EditConditionHides))
 	FModularUITransition CloseTransition;
 
@@ -316,10 +458,11 @@ protected:
 	TObjectPtr<UWidgetAnimation> CloseAnimation;
 
 	// Sound
+	/** Played as it opens; not as it shows again once a widget pushed over it on its layer goes, as it was only covered. */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Sound")
 	TObjectPtr<USoundBase> OpenSound;
 
-	/** Played as the close starts, however it closes. */
+	/** Played as the close starts, however it closes; not as a widget pushed over it on its layer covers it, as it isn't closing. */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Sound")
 	TObjectPtr<USoundBase> CloseSound;
 
@@ -339,20 +482,21 @@ protected:
 
 	/**
 	 * What Description Text says while nothing else does, such as what the screen is for. Empty, as an inventory's line is while the
-	 * player browses it, hides Description Panel then.
+	 * player browses it, hides Description Panel then. With Always Show Highlight off, it shows while the pointer is over nothing.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Description", meta = (MultiLine = true))
 	FText DefaultDescription;
 
-	/**
-	 * Description Text keeps describing the last thing highlighted until something else is, as console menus do, so the mouse crossing a
-	 * gap leaves it as it was. Off, it goes back to Default Description as soon as the mouse or focus leaves what it describes.
-	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Description")
-	bool bKeepLastDescription = true;
-
 private:
+	friend class FModularUIInputGuard;
+
 	void SetPauseRequested(bool bRequested);
+
+	/**
+	 * Binds a hidden Accept that lets Accept through, so Is Taking Input knows when nothing modal is open over it, whatever else it binds.
+	 * Not when it binds Confirm, which is Accept already, nor when Display in Action Bar would show it.
+	 */
+	void RegisterPresenceBinding();
 
 	/** Goes Back for one of the project's Extra Back Keys, while this is open, handles Back and takes input. False when it didn't. */
 	bool HandleExtraBackKey(const FKey& Key);
@@ -366,34 +510,72 @@ private:
 	/** Whether Common UI's Consume Pointer Input is on for it. Common UI keeps the setting private, so it's read through reflection. */
 	bool ConsumesPointerInput() const;
 
-	/**
-	 * Whether it takes input now, as Common UI routes it: one of the bindings it made, such as its Back, is among its player's active ones, so
-	 * nothing modal is open over it.
-	 */
-	bool IsTakingInput() const;
+	// Highlight
+	/** Gives Find Pointer Target focus, as the pointer really moved onto it while the player points. */
+	void MoveHighlightToPointer(const FPointerEvent& MouseEvent);
 
-	// Keep Focus: Slate's focus changes are watched while it's open, and each is checked on the next frame, once it has settled.
+	/**
+	 * Whether the pointer may move focus on it: its Input Config is Menu, or Default, following the screen under it, and only the UI takes
+	 * input, so the pointer never takes focus from play, such as on a HUD's buttons. It also has to take input itself, asked last.
+	 */
+	bool TakesPointerFocus() const;
+
+	/** Whether it's a menu now: its Input Config is Menu, or Default, following the screen under it, and only the UI takes input. */
+	bool IsMenuNow() const;
+
+	/** For a press while focus is on this widget itself, which reaches nothing in any direction: the reply sending it to Find First Press Target. */
+	bool SendPressToHighlight(FNavigationReply& OutReply);
+
+	/**
+	 * Whether a key is Accept for a button on it that doesn't show the highlight, which Accept then leaves alone: with Always Show Highlight
+	 * off, while the player points at nothing, nothing is highlighted.
+	 */
+	bool IsAcceptWithoutHighlight(const FKeyEvent& KeyEvent) const;
+
+	// The navigation input, and whether the game's window is the active one, are watched while it's active, for Native On Navigation Input
+	// Changed and Native On Game Window Active Changed.
+	void StartWatchingNavigationInput();
+	void StopWatchingNavigationInput();
+	void HandleNavigationInputChanged(EModularNavigationInput NavigationInput);
+	void HandleGameWindowActiveChanged(bool bActive);
+
+	// Focus: Slate's focus changes are watched while it's open, to remember where focus was on it, and for Keep Focus each is checked on the
+	// next frame, once it has settled.
 	void StartKeepingFocus();
 	void StopKeepingFocus();
 	void HandleSlateFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget,
 		const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
 	void ScheduleFocusCheck();
 
-	/** Gives its Desired Focus Target focus back, once it's drawn, if focus has been lost, as Keep Focus says. */
+	/** Remembers the widget on it that focus is going to, from the path focus is taking, while it takes input. */
+	void RememberFocus(const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
+
+	/** Forgets where focus was on it, as it closes, so its next opening starts afresh. */
+	void ForgetFocus();
+
+	/** Gives Get Focus Return Target focus back, once it's drawn, if focus has been lost, as Should Keep Focus Now says. */
 	void ReturnFocusIfLost();
 
-	/** Whether Keep Focus applies now: it's on, this is open, not closing and taking input, and only the UI takes input. */
-	bool ShouldKeepFocusNow() const;
-
 	/**
-	 * For a press that only shows where focus is, the first of stepping after the mouse, as First Press Shows Focus says: the reply showing it,
-	 * on the widget on this one under the cursor, or else where focus is, without moving it, or, with focus on this one itself, on its Desired
-	 * Focus Target. False to navigate as usual.
+	 * Gives Get Focus Return Target focus once it's drawn, while it's a menu that's open, not closing and taking input, and no open Modular
+	 * Activatable Widget around it takes input. With bOnlyIfLost, only if focus has been lost by then, as Has Lost Focus says.
 	 */
-	bool ShowFocusForFirstPress(FNavigationReply& OutReply);
+	void ReturnFocusWhenDrawn(bool bOnlyIfLost);
 
-	/** Whether focus has been lost, so it should come back to its Desired Focus Target. */
+	/** Gives Target focus: the very Slate widget that had it last when Target is the widget remembered, such as a slider in a row, else Target. */
+	void GiveFocusTo(UWidget& Target);
+
+	/** Whether focus has been lost to nothing, the game viewport, this widget itself or a widget under it, so it should come back. */
 	bool HasLostFocus() const;
+
+	/** Whether an open Modular Activatable Widget around this one, such as the screen a page is on, takes input, and so returns focus for both. */
+	bool LeavesFocusToEnclosing() const;
+
+	// Input: the player's bound actions are watched while it's open, so focus comes back where it was as it takes input again, such as once a
+	// dialog over it closes.
+	void StartWatchingBoundActions();
+	void StopWatchingBoundActions();
+	void HandleBoundActionsUpdated();
 
 	/**
 	 * Moves the reveal on, and watches the close animation, from the core ticker, so both play with the game paused too. A close finishes
@@ -404,24 +586,61 @@ private:
 	void FinishClosing();
 
 	/**
-	 * Sets whether it's closing. While it is, and it's on screen, the closing guard keeps double-clicks from it and from everything on it, as
-	 * its preview keeps every other press from them.
+	 * Sets whether it's closing. While it is, nothing on it reacts to the pointer, as its content is hit-test invisible while it still keeps
+	 * the pointer from whatever is under it; its preview keeps presses and keys from everything on it; and the input guard keeps double-clicks,
+	 * the stick and the wheel from it.
 	 */
 	void SetClosing(bool bInClosing);
-	void AddClosingGuard();
-	void RemoveClosingGuard();
+
+	/**
+	 * The input guard keeps double-clicks, the stick and the wheel from it, as Slate gives them no preview: registered with Slate while it's
+	 * open and on screen.
+	 */
+	void AddInputGuard();
+	void RemoveInputGuard();
 
 	FModularUIReveal Reveal;
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle DrawnHandle;
 
-	// Keep Focus
+	// Focus: Slate's focus changes, the next frame's check, and giving focus back, with a wait of its own.
 	FDelegateHandle FocusChangingHandle;
 	FTSTicker::FDelegateHandle FocusCheckHandle;
 	FTSTicker::FDelegateHandle FocusReturnHandle;
 
-	/** Keeps double-clicks from it while it closes. Registered with Slate only meanwhile. */
-	TSharedPtr<FModularUIClosingGuard> ClosingGuard;
+	/**
+	 * Where focus was on it last: the user widget, such as a button, and the very Slate widget, such as a slider inside a row. Kept while it's
+	 * covered on its layer, and forgotten as it closes.
+	 */
+	TWeakObjectPtr<UWidget> RememberedFocus;
+	TWeakPtr<SWidget> RememberedFocusSlate;
+
+	// The navigation input, and whether the game's window is the active one, watched while it's active.
+	FDelegateHandle NavigationInputHandle;
+	FDelegateHandle GameWindowHandle;
+	TWeakObjectPtr<UModularUICursorSubsystem> WatchedCursor;
+
+	// The player's bound actions, watched while it's active, and whether it took input, and lost it, since it opened.
+	FDelegateHandle BoundActionsHandle;
+	TWeakObjectPtr<UCommonUIActionRouterBase> WatchedRouter;
+	bool bWasTakingInput = false;
+	bool bLostInput = false;
+
+	/** Keeps double-clicks, the stick and the wheel from it while it closes, and the second click of the click that opened it. */
+	TSharedPtr<FModularUIInputGuard> InputGuard;
+
+	/** When it last opened, or showed again after being covered, in FPlatformTime seconds, as the game may be paused. */
+	double OpenedTime = 0.0;
+
+	/** The layer the Modular UI Subsystem pushed it onto, if it did. */
+	TWeakObjectPtr<UCommonActivatableWidgetContainerBase> PushedLayer;
+
+	/** A widget pushed over it on its own layer covers it. See Is Covered. */
+	bool bCovered = false;
+
+	/** Its own visibility and its content's as the close started, given back as it ends, unless something else changed them meanwhile. */
+	TOptional<ESlateVisibility> VisibilityBeforeClosing;
+	TOptional<ESlateVisibility> ContentVisibilityBeforeClosing;
 
 	/** The animation a close waits for. */
 	TWeakObjectPtr<const UWidgetAnimation> AwaitedAnimation;
@@ -445,4 +664,11 @@ private:
 
 	bool bClosing = false;
 	bool bPauseRequested = false;
+
+#if WITH_EDITORONLY_DATA
+	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, for every menu at once. Loaded only so a widget
+	// that had it off is warned about.
+	UPROPERTY()
+	bool bKeepLastDescription_DEPRECATED = true;
+#endif
 };

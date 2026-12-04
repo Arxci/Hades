@@ -248,6 +248,16 @@ void UModularTabListWidget::HandleTabSelected(FName TabId)
 
 UWidget* UModularTabListWidget::FindFocusTarget(FName TabId, UWidget& Page) const
 {
+	// The screen the tab list is on may keep where it was on a page itself, such as an inventory's highlight: then it says, so focus comes back
+	// to the one place both would give it.
+	if (const UModularActivatableWidget* Screen = ModularUI::FindEnclosing<UModularActivatableWidget>(*this))
+	{
+		if (UWidget* ScreenTarget = Screen->GetPageFocusTarget(Page))
+		{
+			return ScreenTarget;
+		}
+	}
+
 	const TWeakObjectPtr<UWidget>* Remembered = LastFocused.Find(TabId);
 	UWidget* Last = Remembered ? Remembered->Get() : nullptr;
 	if (Last && Last->IsVisible() && Last->GetIsEnabled() && ModularUI::IsWidgetDrawn(*Last))

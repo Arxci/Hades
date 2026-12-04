@@ -1,11 +1,21 @@
 ﻿#include "ModularUIFocus.h"
-#include "ModularUICursorSubsystem.h"
+#include "ModularUINavigationState.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 
 BEGIN_DEFINE_SPEC(FModularUIFocusSpec, "ModularUI.Focus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+	/** A widget as the search for where focus starts meets it, in designer order. */
+	static ModularUI::FFocusStartCandidate MakeCandidate(int32 Depth, bool bFocusable, bool bVisible = true, bool bEnabled = true)
+	{
+		ModularUI::FFocusStartCandidate Candidate;
+		Candidate.Depth = Depth;
+		Candidate.bFocusable = bFocusable;
+		Candidate.bVisible = bVisible;
+		Candidate.bEnabled = bEnabled;
+		return Candidate;
+	}
 END_DEFINE_SPEC(FModularUIFocusSpec)
 
 void FModularUIFocusSpec::Define()
@@ -17,6 +27,11 @@ void FModularUIFocusSpec::Define()
 			TestTrue(TEXT("Nothing"), ModularUI::ShouldFocusReturn(ModularUI::EFocusPlace::Nothing, true));
 			TestTrue(TEXT("The game viewport"), ModularUI::ShouldFocusReturn(ModularUI::EFocusPlace::GameViewport, true));
 			TestTrue(TEXT("The menu itself"), ModularUI::ShouldFocusReturn(ModularUI::EFocusPlace::WidgetItself, true));
+		});
+
+		It("takes focus back from a widget under a menu that has the input, such as one Tab reached", [this]()
+		{
+			TestTrue(TEXT("Under a menu"), ModularUI::ShouldFocusReturn(ModularUI::EFocusPlace::UnderModal, true));
 		});
 
 		It("leaves focus that's on it, or that something else took", [this]()
@@ -41,10 +56,60 @@ void FModularUIFocusSpec::Define()
 			TestTrue(TEXT("Leave"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Leave, EUINavigation::Up, Escape).GetBoundaryRule() == EUINavigationRule::Escape);
 		});
 
-		It("leaves navigation set in the designer, and Tab, as they are", [this]()
+		It("keeps Tab and Shift+Tab on the widget, or wraps them, as it does the directions", [this]()
+		{
+			const FNavigationReply Escape = FNavigationReply::Escape();
+			TestTrue(TEXT("Tab, Stop"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Stop, EUINavigation::Next, Escape).GetBoundaryRule() == EUINavigationRule::Stop);
+			TestTrue(TEXT("Shift+Tab, Stop"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Stop, EUINavigation::Previous, Escape).GetBoundaryRule() == EUINavigationRule::Stop);
+			TestTrue(TEXT("Tab, Wrap"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Wrap, EUINavigation::Next, Escape).GetBoundaryRule() == EUINavigationRule::Wrap);
+			TestTrue(TEXT("Shift+Tab, Wrap"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Wrap, EUINavigation::Previous, Escape).GetBoundaryRule() == EUINavigationRule::Wrap);
+			TestTrue(TEXT("Tab, Leave"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Leave, EUINavigation::Next, Escape).GetBoundaryRule() == EUINavigationRule::Escape);
+		});
+
+		It("leaves navigation set in the designer, and anything but a direction or Tab, as they are", [this]()
 		{
 			TestTrue(TEXT("Set to Stop in the designer"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Wrap, EUINavigation::Right, FNavigationReply::Stop()).GetBoundaryRule() == EUINavigationRule::Stop);
-			TestTrue(TEXT("Tab"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Wrap, EUINavigation::Next, FNavigationReply::Escape()).GetBoundaryRule() == EUINavigationRule::Escape);
+			TestTrue(TEXT("Tab set to Stop in the designer"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Wrap, EUINavigation::Next, FNavigationReply::Stop()).GetBoundaryRule() == EUINavigationRule::Stop);
+			TestTrue(TEXT("No direction"), ModularUI::MakeEdgeReply(EModularNavigationEdge::Wrap, EUINavigation::Invalid, FNavigationReply::Escape()).GetBoundaryRule() == EUINavigationRule::Escape);
+		});
+	});
+
+	Describe("Where focus starts on a menu without a Desired Focus Target", [this]()
+	{
+		It("is the first widget that can take focus, in designer order", [this]()
+		{
+			// A panel holding a title and two buttons.
+			const TArray<ModularUI::FFocusStartCandidate> Candidates = { MakeCandidate(0, false), MakeCandidate(1, false), MakeCandidate(1, true), MakeCandidate(1, true) };
+			TestEqual(TEXT("The first button"), ModularUI::FindFocusStartIndex(Candidates), 2);
+		});
+
+		It("looks inside what comes first before what comes after it, such as a child user widget's buttons", [this]()
+		{
+			// A child user widget holding a button, then a button after it.
+			const TArray<ModularUI::FFocusStartCandidate> Candidates = { MakeCandidate(0, false), MakeCandidate(1, false), MakeCandidate(2, true), MakeCandidate(0, true) };
+			TestEqual(TEXT("The button inside the child"), ModularUI::FindFocusStartIndex(Candidates), 2);
+		});
+
+		It("passes over hidden or disabled buttons, and everything inside a hidden or disabled widget", [this]()
+		{
+			const TArray<ModularUI::FFocusStartCandidate> Candidates = {
+				MakeCandidate(0, true, /*bVisible*/ false),
+				MakeCandidate(0, true, /*bVisible*/ true, /*bEnabled*/ false),
+				MakeCandidate(0, false, /*bVisible*/ false),
+				MakeCandidate(1, true),
+				MakeCandidate(2, true),
+				MakeCandidate(0, false, /*bVisible*/ true, /*bEnabled*/ false),
+				MakeCandidate(1, true),
+				MakeCandidate(0, true) };
+			TestEqual(TEXT("The first button outside them"), ModularUI::FindFocusStartIndex(Candidates), 7);
+		});
+
+		It("finds nothing where nothing can take focus", [this]()
+		{
+			const TArray<ModularUI::FFocusStartCandidate> Candidates = { MakeCandidate(0, false), MakeCandidate(1, false) };
+			const TArray<ModularUI::FFocusStartCandidate> NoCandidates;
+			TestEqual(TEXT("Nothing focusable"), ModularUI::FindFocusStartIndex(Candidates), static_cast<int32>(INDEX_NONE));
+			TestEqual(TEXT("Nothing at all"), ModularUI::FindFocusStartIndex(NoCandidates), static_cast<int32>(INDEX_NONE));
 		});
 	});
 
@@ -59,18 +124,37 @@ void FModularUIFocusSpec::Define()
 		});
 	});
 
-	Describe("The first step after the mouse", [this]()
+	Describe("The highlight", [this]()
 	{
-		It("only shows where focus is for the first press while the player points with the mouse", [this]()
+		It("never shows on a widget without focus", [this]()
 		{
-			TestTrue(TEXT("First press after the mouse"), ModularUI::IsFirstStep(true, false, false));
-			TestFalse(TEXT("Once stepping has begun"), ModularUI::IsFirstStep(true, true, false));
-			TestFalse(TEXT("A held key repeating"), ModularUI::IsFirstStep(true, false, true));
+			for (int32 Case = 0; Case < 8; ++Case)
+			{
+				const bool bStepping = (Case & 1) != 0;
+				const bool bPointerOn = (Case & 2) != 0;
+				const bool bAlwaysShowHighlight = (Case & 4) != 0;
+				TestFalse(*FString::Printf(TEXT("Stepping %s, pointer on it %s, Always Show Highlight %s"), bStepping ? TEXT("yes") : TEXT("no"),
+					bPointerOn ? TEXT("yes") : TEXT("no"), bAlwaysShowHighlight ? TEXT("on") : TEXT("off")),
+					ModularUI::ShouldShowHighlight(false, bStepping, bPointerOn, bAlwaysShowHighlight));
+			}
 		});
 
-		It("always moves with First Press Shows Focus off", [this]()
+		It("shows on the focused widget while the player steps with the keys or a gamepad, wherever the pointer is", [this]()
 		{
-			TestFalse(TEXT("First press after the mouse"), ModularUI::IsFirstStep(false, false, false));
+			TestTrue(TEXT("Pointer elsewhere, Always Show Highlight off"), ModularUI::ShouldShowHighlight(true, true, false, false));
+			TestTrue(TEXT("Hidden cursor on it"), ModularUI::ShouldShowHighlight(true, true, true, false));
+		});
+
+		It("shows on the focused widget the pointer is on", [this]()
+		{
+			TestTrue(TEXT("Always Show Highlight off"), ModularUI::ShouldShowHighlight(true, false, true, false));
+			TestTrue(TEXT("Always Show Highlight on"), ModularUI::ShouldShowHighlight(true, false, true, true));
+		});
+
+		It("stays on the focused widget with Always Show Highlight while the pointer is over nothing", [this]()
+		{
+			TestTrue(TEXT("Always Show Highlight on"), ModularUI::ShouldShowHighlight(true, false, false, true));
+			TestFalse(TEXT("Always Show Highlight off"), ModularUI::ShouldShowHighlight(true, false, false, false));
 		});
 	});
 }

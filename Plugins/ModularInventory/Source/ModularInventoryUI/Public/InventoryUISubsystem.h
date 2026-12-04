@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 
+#include "Containers/Ticker.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 
 #include "InventoryTypes.h"
@@ -9,14 +10,14 @@
 
 #include "InventoryUISubsystem.generated.h"
 
-class FInventoryMouseWatcher;
 class UInventoryComponent;
 class ULocalPlayer;
 struct FInventoryChangeSet;
-struct FPointerEvent;
 struct FInventoryRegistry;
 
 
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FInventoryUIHighlightMovedNativeSignature, FInventoryContainerHandle /*Container*/, const FInventoryPlacement& /*Placement*/, bool /*bByPlayer*/);
+DECLARE_MULTICAST_DELEGATE(FInventoryUIHoveredItemHighlightChangedNativeSignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FInventoryUIHeldItemChangedSignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FInventoryUITargetChangedSignature);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FInventoryUIHoveredItemChangedSignature, FInventoryItemHandle, Item);
@@ -28,8 +29,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FInventoryUIPutDownSignature, FInve
 
 
 /**
- * The player's inventory interaction, shared by every inventory widget: the item being held, where it would land, and what's under the cursor.
- * Mouse drag-and-drop and gamepad pick-up-and-place both go through here, so they follow the same rules.
+ * The player's inventory interaction, shared by every inventory widget: the item being held, where it would land, and the item the highlight
+ * is on. Mouse drag-and-drop and gamepad pick-up-and-place both go through here, so they follow the same rules.
+ * The highlight follows Modular UI's highlight rule, as every menu does: it's the grid cell, slot or list entry with focus, which the pointer
+ * moving onto it, a click, or a step of the keys or a gamepad puts there. That spot is the target, and its item the hovered item, while it shows
+ * the highlight. Ask the Modular UI Cursor Subsystem whether the player points or steps.
  * Holding an item changes nothing in the inventory; only placing it does, so cancelling is always safe.
  */
 UCLASS()
@@ -58,18 +62,43 @@ public:
 	 * Count 0 holds the whole stack. Items that can't split are always held whole.
 	 * In a grid, the item is held by the cell aimed at, when that's one of its cells, such as the focused one or the one under the cursor;
 	 * otherwise by its middle cell. That cell then goes wherever the held item is aimed.
+	 * One item is held at a time: while another item is held, that one is put back first, with On Hold Event's Put Back; asked for the item
+	 * held already, it keeps its hold as it is, count and turn included.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	bool BeginHold(FInventoryItemHandle Item, int32 Count = 0);
+
+	/**
+	 * Holds the item for a mouse drag that starts on it, as Begin Hold does, marked as the drag's before anything hears of the hold, so no grid
+	 * draws it on its cells beside the drag visual. While an item is held already, the drag carries that one instead: it's marked as the drag's,
+	 * and nothing else is picked up. False when nothing is held after. The mark goes as the hold ends; a drag that ends without ending the hold,
+	 * such as one Slate ends by itself, puts the held item back.
+	 */
+	bool BeginDragHold(FInventoryItemHandle Item, int32 Count);
+
+	/** Whether the held item is carried by a mouse drag, one Begin Drag Hold started or took over. */
+	bool IsHeldByDrag() const { return IsHolding() && bHeldByDrag; }
+
+	/**
+	 * Whether the held item is drawn on the cells it would land on, and keeps its aim as the pointer leaves the spot aimed at: every hold but a
+	 * mouse drag's, which does only with Interaction Style's Snap Held Item, and otherwise shows the held item in a drag visual under the
+	 * cursor. False while nothing is held.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	bool IsHeldItemSnapped() const;
 
 	/** False for items in containers whose Player Access doesn't let the player take items out, and while choosing an item. */
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	bool CanBeginHold(FInventoryItemHandle Item) const;
 
+	/** Puts the held item back where it was, with On Hold Event's Put Back and On Item Put Down. Nothing while nothing is held. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void CancelHold();
 
-	/** Turns the held item a quarter turn around the cell it's held by, if Can Rotate Held. */
+	/**
+	 * Turns the held item a quarter turn around the cell it's held by, if Can Rotate Held. While an item is held that can't turn there, the turn
+	 * is refused, with On Hold Event's Refused, so a press of a rotate key always gets an answer.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void RotateHeld();
 
@@ -118,6 +147,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	bool IsHeldRotated() const { return bHeldRotated; }
 
+	/**
+	 * The cell of the held item it's held by, from its top-left as it's turned now: the cell that goes on the cell aimed at, and stays under the
+	 * cursor in a drag visual, after a turn too. (0, 0) while nothing is held.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	FIntPoint GetHeldGrabCell() const { return HeldGrabCell; }
+
+	/**
+	 * Whether only part of the held item's stack is held, the rest left where it was. As On Hold Event's Picked Up fires, it says the pick-up
+	 * took part of a stack, as Split While Browsing, a Shift+drag and an item menu's Split do, so inventory screens play their Split sound for it
+	 * rather than Pick Up.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	bool IsHoldingPartOfStack() const;
+
 	/** Cells the held item takes in its held rotation. */
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	FIntPoint GetHeldSize() const;
@@ -130,14 +174,19 @@ public:
 	int32 GetGridRowsShown(FInventoryContainerHandle Container) const;
 
 	// Placing. In a grid, a placement passed in is the cell aimed at: the held item goes with the cell it's held by there.
-	/** Puts the held item there: on a free spot, onto a stack it can join, or by swapping with an item of its size there. */
+	/**
+	 * Puts the held item there: on a free spot, onto a stack it can join, by swapping with an item of its size there, or with Interaction Style's
+	 * Make Room, by moving the items in its way aside, as Get Target Moves showed for the target. Where it can't go, it stays held, and On Hold
+	 * Event says Refused.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	bool PlaceHeld(FInventoryContainerHandle Container, const FInventoryPlacement& Placement);
 
 	/**
-	 * What a press on a spot does: places the held item there, or while an item is being chosen, chooses the one there. Otherwise it does
-	 * Press to the item there, such as pick it up or ask for its menu. Item widgets pass the style's Left Click, Right Click, Double Click
-	 * or Long Press.
+	 * What a press on a spot does: places the held item where it's drawn, at the target, or for a mouse drag without Snap Held Item, there; or
+	 * while an item is being chosen, chooses the one there. Otherwise it does Press to the item there, such as pick it up or ask for its menu.
+	 * Item widgets pass the style's Left Click, Right Click, Double Click or Long Press. A press that can't put the held item down, nothing aimed
+	 * at included, is refused, with On Hold Event's Refused.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	bool PressPlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, EInventoryItemPress Press);
@@ -146,16 +195,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	bool ActivatePlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement);
 
-	/** What a Move action does, whatever the style: puts the held item down where it's aimed, or picks up the hovered item. */
+	/**
+	 * What a Move action does, whatever the style: puts the held item down where it's aimed, or picks up the hovered item, Count of it, 0 for the
+	 * whole stack, such as an item menu's Split with the count chosen. Putting down where it can't go, nothing aimed at included, is refused,
+	 * with On Hold Event's Refused.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
-	bool PickUpOrPlace();
+	bool PickUpOrPlace(int32 Count = 0);
 
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	bool CanPickUpOrPlace() const;
 
 	/**
-	 * What a Confirm key does with the mouse, where keyboard focus isn't on what the mouse is: the style's Accept on the hovered item, or
-	 * puts the held item down where it's aimed. On the focused cell, a gamepad's Accept does the same.
+	 * What a screen's Confirm does where Accept doesn't reach a cell itself: the style's Accept on the hovered item, the one the highlight is
+	 * on, or puts the held item down where it's aimed, refused where it can't go, nothing aimed at included. Accept on the highlighted cell does
+	 * the same.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	bool ActivateAimed();
@@ -167,7 +221,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	EInventoryDropAction PreviewPlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement);
 
-	// Target: where the cursor or gamepad focus points. Widgets preview the held item there.
+	// Target: where the highlight is, the spot with focus, or where the held item is aimed, such as the cell a drag is over. Widgets preview the
+	// held item there.
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void SetTarget(FInventoryContainerHandle Container, const FInventoryPlacement& Placement);
 
@@ -191,50 +246,78 @@ public:
 	EInventoryError GetTargetError() const { return TargetError; }
 
 	/**
-	 * Where the held item would land at the target. In a grid: exactly on an item of its size there, or moved in from the edge so it fits,
-	 * rows that are wholly locked counting as past the edge.
+	 * Where the held item would land at the target. In a grid: moved in from the edge so it fits, rows that are wholly locked counting as past
+	 * the edge; and with Interaction Style's Trade Places or Pick Up Other, aimed even partly over an item of its size that it would trade places
+	 * with or join, exactly on that item. Over any other item, and always with Make Room, it stays where it's aimed.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	FInventoryPlacement GetLandingPlacement() const { return FitInGrid(TargetContainer, TargetPlacement); }
 
-	// Hover: the item under the cursor or gamepad focus, for details panels.
+	/**
+	 * Where the items in the held item's way would go if it were put down at the target, with Interaction Style's Make Room: each item, its
+	 * container and its spot, listed by where each is now, top row first. Empty when nothing would move aside, such as for a free spot, a stack
+	 * it joins, a trade with a slot or another grid, or a spot it can't go. Worked out with the real rules each time the target changes, and
+	 * On Target Changed says when; nothing changes in the inventory until the put-down, which makes the same moves. Grids draw each item at its
+	 * spot meanwhile, gliding, and tell its item widget with On Moved Aside.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	TArray<FInventoryItemMove> GetTargetMoves() const { return TargetMoves; }
+
+	/** Whether putting the held item down at the target would move Item aside, as Get Target Moves says, and to where. */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	bool FindTargetMove(FInventoryItemHandle Item, FInventoryItemMove& OutMove) const;
+
+	// Hover: the item the highlight is on, for details panels and the screen's actions. The highlighted spot sets it: none for an empty spot,
+	// and with Always Show Highlight off (Project Settings > Plugins > Modular UI > Highlight), none while the pointer is over nothing.
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void SetHoveredItem(FInventoryItemHandle Item);
 
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	FInventoryItemHandle GetHoveredItem() const { return HoveredItem; }
 
-	// Focus aim: keyboard navigation aims and hovers as the mouse does, and the mouse takes over again once it moves, wherever it is.
 	/**
-	 * Focus just aimed rather than the mouse: the keyboard, such as with an arrow key or Tab, or with bByKeys false, a screen aiming at where
-	 * focus starts as it opens. Until the mouse moves, or presses, its hovers wait, so a still cursor never takes the aim back, such as when
-	 * a menu over it closes. Cells call it as the keyboard moves focus onto them. Called again while focus aims, it takes where the cursor is
-	 * now as where the mouse takes over from, such as after the cursor was moved onto the cell aimed at, and the keyboard taking over from a
-	 * screen's opening aim makes it the keyboard's.
+	 * Whether the grid cell, slot or list entry with focus shows the highlight now: the hovered item's spot, or an empty spot, where Get Hovered
+	 * Item is none. False while an item is held, while focus is somewhere else, such as on the item's own menu over the screen, and while
+	 * keyboard focus is outside the game. The hovered item can stay while this is false, for details panels and the screen's actions. Set
+	 * Hovered Item changes the hovered item, not this. Item widgets show the hover only while this is true, and only in the hovered item's own
+	 * spot.
 	 */
-	void BeginFocusAim(bool bByKeys = true);
-
-	/** The mouse took over, such as by moving or pressing: its hovers no longer wait. */
-	void EndFocusAim();
-
-	/** Whether focus aims rather than the mouse: the keyboard aimed last, or a screen as it opened, and the mouse hasn't moved or pressed since. */
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
-	bool IsFocusAiming() const { return FocusAimCursor.IsSet(); }
+	bool IsHoveredItemHighlighted() const { return HighlightSpot.IsShown(); }
 
-	/** Whether the keyboard aims now: it aimed last, such as with an arrow key or Tab, and the mouse hasn't moved or pressed since. */
-	UFUNCTION(BlueprintPure, Category = "Inventory UI")
-	bool IsKeyboardAiming() const { return FocusAimCursor.IsSet() && bFocusAimByKeys; }
+	// Highlight
+	/**
+	 * The highlight moved to a spot, a grid cell, slot or list entry, whose item, if any, is now the hovered item. bByPlayer when the player
+	 * moved it there, the pointer moving onto the spot, a click or a step, rather than the game, such as as a screen opens on it. Cells call it
+	 * as they take the highlight; it broadcasts On Highlight Moved.
+	 */
+	void ReportHighlightMoved(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bByPlayer);
+
+	/** The highlight moved to a spot, as Report Highlight Moved says, for what follows it, such as an inventory screen's Hover Item sound. */
+	FInventoryUIHighlightMovedNativeSignature OnHighlightMoved;
 
 	/**
-	 * Whether a hover by the mouse should wait: focus aims, and the cursor is still where it was then. The subsystem watches the mouse itself,
-	 * so focus stops aiming as soon as the mouse moves, wherever it is. Cells, item widgets and grids ask it before the mouse aims.
+	 * Whether the cell with focus shows the highlight, as Is Hovered Item Highlighted says. Cells call Report Highlight Shown while they
+	 * have focus, with whether they show the highlight, after setting the hovered item, and Report Highlight Left as they lose focus, unless
+	 * it goes to another cell of their item. Spot is the cell. Each broadcasts On Hovered Item Highlight Changed as the answer changes.
 	 */
-	bool ShouldMouseWait();
+	void ReportHighlightShown(const UObject& Spot, bool bShown);
+	void ReportHighlightLeft(const UObject& Spot);
 
-	/** Focus started or stopped aiming, or the keyboard took the aim over from a screen's opening aim, for widgets that show it, such as cells. */
-	FSimpleMulticastDelegate OnFocusAimChanged;
+	/** Is Hovered Item Highlighted changed, for the item widgets, which show the hover only while it's true. */
+	FInventoryUIHoveredItemHighlightChangedNativeSignature OnHoveredItemHighlightChanged;
 
-	// Selection: the item being acted on, such as the one whose item menu is open. Item widgets show it with On Selected Changed.
+	/** Whether the player steps the highlight with the keys or a gamepad now, rather than pointing with the mouse. */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI", meta = (DeprecatedFunction, DeprecationMessage = "The inventory follows Modular UI's highlight rule now: use the Modular UI Cursor Subsystem's Is Stepping."))
+	bool IsFocusAiming() const;
+
+	/** Whether the player steps the highlight with the keys now. */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI", meta = (DeprecatedFunction, DeprecationMessage = "The inventory follows Modular UI's highlight rule now: use the Modular UI Cursor Subsystem's Get Navigation Input, which is Keys while the keys step the highlight."))
+	bool IsKeyboardAiming() const;
+
+	// Selection: the item acted on, such as the one whose item menu is open, or the one another item is being chosen for, such as to combine
+	// with it. Never the highlight, which is the hovered item. Item widgets show it with Selected Marker, Highlight When Selected and On Selected
+	// Changed.
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void SetSelectedItem(FInventoryItemHandle Item);
 
@@ -301,17 +384,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	bool CanTakeAll() const;
 
-	/** Drops the hold, the choosing, the target, the hover, the selection and keyboard focus's aim. Call it when an inventory screen closes. */
+	/** Drops the hold, the choosing, the target, the hover and the selection. Call it when an inventory screen closes. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void ClearInteraction();
 
-	/** Picked up, put down, rotated or split. */
+	/** Picked up, put down, rotated or split, or taken over by a mouse drag, which changes how it's drawn (Is Held Item Snapped). */
 	UPROPERTY(BlueprintAssignable, Category = "Inventory UI")
 	FInventoryUIHeldItemChangedSignature OnHeldItemChanged;
 
 	/**
 	 * What just happened to the held item, for sounds and effects: picked up, placed, merged, swapped, refused, rotated, split or put back.
-	 * After On Held Item Changed. Holds that end because the item went away, was transferred, or the screen closed send nothing.
+	 * After On Held Item Changed. A pick-up of part of a stack says so with Is Holding Part Of Stack. Every press that can't put the held item
+	 * down or turn it is refused. Holds that end because the item went away or was transferred send nothing, and so does a hold dropped by
+	 * Clear Interaction; an inventory screen puts the held item back, with Put Back, as it starts to close or its items page is left.
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Inventory UI")
 	FInventoryUIHoldEventSignature OnHoldEvent;
@@ -347,25 +432,14 @@ public:
 	FInventoryUIItemChosenSignature OnItemChosen;
 
 	/**
-	 * A mouse drag of the held item ended outside every inventory widget, such as to drop it in the world, as many games do.
-	 * Never with Snap Held Item, which puts the item where it's drawn instead. The hold is dropped after.
+	 * A mouse drag of the held item was let go outside every inventory widget, with nothing aimed at, such as to drop it in the world, as many
+	 * games do. With Snap Held Item, a drag let go while aimed puts the item where it's drawn instead. Never for a drag ended with Escape, or
+	 * while the game's window wasn't the active one, which put the item back. The held item is put back after.
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Inventory UI")
 	FInventoryUIDroppedOutsideSignature OnDroppedOutside;
 
 private:
-	friend class FInventoryMouseWatcher;
-
-	/** The player's mouse moved, or pressed: focus stops aiming once the cursor is far enough from where it was as focus aimed. */
-	void HandlePointerMoved(const FPointerEvent& PointerEvent);
-	void HandlePointerPressed(const FPointerEvent& PointerEvent);
-
-	/** Whether a pointer event is this player's. */
-	bool IsOwnPointerEvent(const FPointerEvent& PointerEvent) const;
-
-	/** Modular UI moved the cursor onto the focused cell: where it is now is where the mouse takes over from. */
-	void HandleCursorMovedByUI();
-
 	FInventoryRegistry* GetRegistry() const;
 	UInventoryComponent* GetPlayerInventory() const;
 
@@ -375,10 +449,22 @@ private:
 	 */
 	bool FindTransferDirection(FInventoryItemHandle Item, bool& bOutToPlayer) const;
 	FInventoryPlacement FitInGrid(FInventoryContainerHandle Container, const FInventoryPlacement& Placement) const;
+
+	/**
+	 * Whether putting the held item down on Other at Container would trade their places: Put On Another Item isn't Refuse, the whole stack is
+	 * held, Other isn't a stack it joins, both take the same cells at both ends in a grid, and the player may move Other where the held item
+	 * was. The swap test of Resolve Placement, which Fit In Grid's snap shares, so the preview and the put-down agree. With Make Room, only a
+	 * put-down in another container trades this way: in the held item's own grid, making room covers a trade too.
+	 */
+	bool CanSwapWith(FInventoryContainerHandle Container, FInventoryItemHandle Other) const;
 	EInventoryDropAction ResolvePlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bApply);
 
-	/** Also says why, when it's Invalid. */
-	EInventoryDropAction ResolvePlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bApply, EInventoryError& OutError);
+	/**
+	 * Also says why, when it's Invalid, and with Make Room, where the items in the held item's way go, in Out Moves, which it empties first. The
+	 * target's plan is the only caller that keeps the moves, so a preview of another spot never changes it.
+	 */
+	EInventoryDropAction ResolvePlacement(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bApply, EInventoryError& OutError,
+		TArray<FInventoryItemMove>* OutMoves = nullptr);
 	/** Picked Up is announced unless bAnnounce is false, such as for the item a swap picks up. */
 	bool BeginHoldBy(FInventoryItemHandle Item, int32 Count, const FIntPoint& GrabCell, bool bAnnounce = true);
 
@@ -386,13 +472,20 @@ private:
 	void EndHold();
 	void SetHeld(FInventoryItemHandle Item, int32 Count, bool bRotated);
 
+	/**
+	 * Place Held for a press: with nowhere to put the held item at all, such as nothing aimed at, the press is refused here, so every press gets
+	 * an answer. A drag let go answers through the widget it's let go over instead.
+	 */
+	bool PressPlaceHeld(FInventoryContainerHandle Container, const FInventoryPlacement& Placement);
+
+	/** Watches a hold marked as a mouse drag's, each frame, until it isn't one: a drag Slate ends without telling UMG puts the held item back. */
+	void WatchDragHold();
+	void StopWatchingDragHold();
+
 	/** Which of the item's cells is aimed at, from its top-left. Unset unless the target is one of its cells in a grid. */
 	TOptional<FIntPoint> GetTargetedCell(FInventoryItemHandle Item) const;
 	void RefreshTarget();
 	void HandleRegistryChanged(const FInventoryChangeSet& Changes);
-
-	/** Where the player's cursor is, in absolute (desktop) space. Unset without one. */
-	TOptional<FVector2D> GetCursorPosition() const;
 
 	FInventoryInteractionStyle Style;
 
@@ -403,22 +496,23 @@ private:
 	/** The cell of the held item it's held by, from its top-left as it's turned now. In a grid, it goes on the cell aimed at. */
 	FIntPoint HeldGrabCell = FIntPoint::ZeroValue;
 
+	/** The hold is carried by a mouse drag, so it's drawn as Snap Held Item says. Cleared as the hold ends. */
+	bool bHeldByDrag = false;
+	FTSTicker::FDelegateHandle DragHoldWatch;
+
 	FInventoryContainerHandle TargetContainer;
 	FInventoryPlacement TargetPlacement;
 	EInventoryDropAction TargetAction = EInventoryDropAction::None;
 	EInventoryError TargetError = EInventoryError::None;
 
+	/** The plan: where the items in the held item's way go if it's put down at the target, with Make Room. See Get Target Moves. */
+	TArray<FInventoryItemMove> TargetMoves;
+
 	FInventoryItemHandle HoveredItem;
 	FInventoryItemHandle SelectedItem;
 
-	/** Where the cursor was as focus last aimed. Unset once the mouse takes over. */
-	TOptional<FVector2D> FocusAimCursor;
-
-	/** Focus aims for the keyboard, rather than for a screen as it opened. */
-	bool bFocusAimByKeys = false;
-
-	/** Watches the player's mouse while focus aims, for the moment it takes over. Registered with Slate while the subsystem lives. */
-	TSharedPtr<FInventoryMouseWatcher> MouseWatcher;
+	/** Whether the cell with focus shows the highlight, and which cell said so. */
+	InventoryWidgets::FInventoryHighlightSpot HighlightSpot;
 
 	bool bChoosingItem = false;
 	FInventoryItemHandle ChoosingFor;

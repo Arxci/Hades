@@ -1,14 +1,75 @@
 #include "Widgets/InventoryItemDetailsWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
 
 #include "Equipment/InventoryEquipmentComponent.h"
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
+#include "ModularInventory.h"
 #include "Widgets/InventoryStatWidget.h"
+
+#define LOCTEXT_NAMESPACE "InventoryItemDetailsWidget"
+
+void UInventoryItemDetailsWidget::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Keep Last Item became Always Show Highlight, one setting for every menu, so there's nothing to carry over: a panel that had it on is named,
+	// once as its class loads, until it's saved again, which drops the old value.
+	if (bKeepLastItem_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s had Keep Last Item on. It's gone: the panel shows the held item, else the item the highlight is on, else nothing, and Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps the highlight on the last item while the pointer crosses gaps and empty space. Save the widget to stop this warning."),
+			*GetPathNameSafe(GetClass()));
+	}
+#endif
+}
+
+#if WITH_EDITOR
+void UInventoryItemDetailsWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// Each list shows only in its own widget, so without it, it shows nothing, without a word as the game runs.
+	const bool bHasStatPanel = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryItemDetailsWidget, StatPanel)) != nullptr;
+	if (!Stats.IsEmpty() && (!StatClass || !bHasStatPanel))
+	{
+		CompileLog.Warning(LOCTEXT("StatsShownNowhere", "Stats lists tag values, but there's no Stat Class, or no panel named StatPanel, to make their rows in, so no stat shows. Set Stat Class, and name a panel StatPanel, such as a Vertical Box."));
+	}
+	if (!Traits.IsEmpty() && !BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryItemDetailsWidget, TraitsText)))
+	{
+		CompileLog.Warning(LOCTEXT("TraitsShownNowhere", "Traits lists tags, but no Text Block is named TraitsText, so no trait shows. Name a Text Block TraitsText."));
+	}
+	if (!TagColors.IsEmpty() && !BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryItemDetailsWidget, NameText)))
+	{
+		CompileLog.Warning(LOCTEXT("TagColorsShownNowhere", "Tag Colors colors Name Text, but no Text Block is named NameText, so the colors show nowhere. Name a Text Block NameText."));
+	}
+	if (bCompareWithEquipped && Stats.IsEmpty())
+	{
+		CompileLog.Note(LOCTEXT("CompareWithoutStats", "Compare With Equipped is on, but Stats is empty, so there's nothing to compare. Add the stats to compare, such as damage."));
+	}
+}
+
+void UInventoryItemDetailsWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+#if WITH_EDITORONLY_DATA
+	if (bKeepLastItem_DEPRECATED)
+	{
+		CompileLog.Warning(LOCTEXT("KeepLastItemGone", "Keep Last Item was on, and it's gone: the panel shows the held item, else the item the highlight is on, else nothing, such as while the highlight is on an empty spot. Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps the highlight, and the panel with it, on the last item while the pointer crosses gaps and empty space. Save the widget to stop this warning."));
+	}
+#endif
+}
+#endif
 
 void UInventoryItemDetailsWidget::NativeOnInitialized()
 {
@@ -75,12 +136,9 @@ void UInventoryItemDetailsWidget::HandleHoveredItemChanged(FInventoryItemHandle 
 
 void UInventoryItemDetailsWidget::FollowInteraction()
 {
+	// The held item, else the item the highlight is on, else nothing: the panel shows what the player is on, as long as the highlight does.
 	const UInventoryUISubsystem* Interaction = UInventoryUISubsystem::Get(GetOwningLocalPlayer());
-	const FInventoryItemHandle Followed = !Interaction ? FInventoryItemHandle() : Interaction->IsHolding() ? Interaction->GetHeldItem() : Interaction->GetHoveredItem();
-	if (Followed.IsSet() || !bKeepLastItem)
-	{
-		SetItem(Followed);
-	}
+	SetItem(!Interaction ? FInventoryItemHandle() : Interaction->IsHolding() ? Interaction->GetHeldItem() : Interaction->GetHoveredItem());
 }
 
 void UInventoryItemDetailsWidget::HandleEquipmentChanged(FInventoryItemHandle EquippedItem, FGameplayTag EquipSlot)
@@ -100,7 +158,12 @@ void UInventoryItemDetailsWidget::Refresh()
 {
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
 	const UInventoryItemDefinition* Definition = Inventory ? Inventory->GetItemDefinition(Item) : nullptr;
-	const int32 Count = Inventory ? Inventory->GetItemCount(Item) : 0;
+
+	// Following the interaction, the panel describes what's in hand: the held part's count while part of a stack is held, as the held item
+	// shows it. A tooltip describes the item where it lies, the whole stack.
+	const UInventoryUISubsystem* Interaction = bFollowHoveredItem ? UInventoryUISubsystem::Get(GetOwningLocalPlayer()) : nullptr;
+	const bool bShowsHeld = Interaction && Interaction->IsHolding() && Interaction->GetHeldItem() == Item;
+	const int32 Count = !Inventory ? 0 : bShowsHeld ? Interaction->GetHeldCount() : Inventory->GetItemCount(Item);
 
 	if (Definition != ShownDefinition.Get())
 	{
@@ -199,3 +262,5 @@ void UInventoryItemDetailsWidget::RefreshStats(const UInventorySubsystem* Invent
 		StatRows[Index]->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

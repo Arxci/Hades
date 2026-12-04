@@ -19,12 +19,19 @@
 #include "Layout/WidgetPath.h"
 #include "UObject/ObjectKey.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 #include "Layers/ModularUISubsystem.h"
 #include "ModularUI.h"
+#include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUISettings.h"
 #include "Widgets/ModularButton.h"
 #include "Widgets/ModularPromptWidget.h"
+
+#define LOCTEXT_NAMESPACE "ModularContextMenuWidget"
 
 namespace
 {
@@ -77,45 +84,13 @@ namespace
 		return false;
 	}
 
-	/** Presses and lets go of the left mouse button where the cursor is, as Common UI does for a gamepad's Accept while its cursor shows. */
-	void ClickAtCursor(ULocalPlayer* LocalPlayer)
+	/** Has Slate work out again what's under the still cursor on the next frame, such as after the entries gave way to a prompt. */
+	void RefreshHoverUnderCursor(const ULocalPlayer* LocalPlayer)
 	{
-		const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
-		if (!SlateUser)
+		if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer))
 		{
-			return;
+			CursorSubsystem->RefreshHoverUnderCursor();
 		}
-
-		FSlateApplication& SlateApp = FSlateApplication::Get();
-		const FVector2D Position = SlateUser->GetCursorPosition();
-		const FModifierKeysState Modifiers = SlateApp.GetPlatformApplication()->GetModifierKeys();
-		const uint32 UserIndex = static_cast<uint32>(SlateUser->GetUserIndex());
-
-		const FPointerEvent Press(UserIndex, FSlateApplication::CursorPointerIndex, Position, Position, SlateApp.GetPressedMouseButtons(), EKeys::LeftMouseButton, 0.0f, Modifiers);
-		SlateApp.ProcessMouseButtonDownEvent(TSharedPtr<FGenericWindow>(), Press);
-
-		const FPointerEvent Release(UserIndex, FSlateApplication::CursorPointerIndex, Position, Position, SlateApp.GetPressedMouseButtons(), EKeys::LeftMouseButton, 0.0f, Modifiers);
-		SlateApp.ProcessMouseButtonUpEvent(Release);
-	}
-
-	/**
-	 * Moves the cursor nowhere, as Slate does itself when what's under a still cursor changes: widgets no longer under it get Mouse Leave
-	 * and stop looking hovered, and the one under it now gets Mouse Enter. Synthetic, so it changes neither the input method nor tooltips.
-	 */
-	void MoveCursorInPlace(ULocalPlayer* LocalPlayer)
-	{
-		const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
-		if (!SlateUser)
-		{
-			return;
-		}
-
-		FSlateApplication& SlateApp = FSlateApplication::Get();
-		const FVector2D Position = SlateUser->GetCursorPosition();
-		const FModifierKeysState Modifiers = SlateApp.GetPlatformApplication()->GetModifierKeys();
-		const uint32 UserIndex = static_cast<uint32>(SlateUser->GetUserIndex());
-		const FPointerEvent Move(UserIndex, FSlateApplication::CursorPointerIndex, Position, Position, SlateApp.GetPressedMouseButtons(), EKeys::Invalid, 0.0f, Modifiers);
-		SlateApp.ProcessMouseMoveEvent(Move, /*bIsSynthetic*/ true);
 	}
 
 	/** Whether a widget was hidden in the designer, so it's shown as Visibility once something asks for it. */
@@ -138,6 +113,54 @@ UModularContextMenuWidget::UModularContextMenuWidget(const FObjectInitializer& O
 	bIsModal = true;
 	InputConfig = EModularUIInputMode::Menu;
 }
+
+void UModularContextMenuWidget::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Keep Entry Highlighted became Always Show Highlight, one setting for every menu, so there's nothing to carry over: a menu that had it on
+	// is named, once as its class loads, until it's saved again, which drops the old value.
+	if (bKeepEntryHighlighted_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] %s had Keep Entry Highlighted on. It's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps one entry highlighted in every menu, shown with its Modular Button's Highlight Style rather than the Selected look. Save the menu to stop this warning."),
+			*GetPathNameSafe(GetClass()));
+	}
+#endif
+}
+
+#if WITH_EDITOR
+void UModularContextMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+#if WITH_EDITORONLY_DATA
+	if (bKeepEntryHighlighted_DEPRECATED)
+	{
+		CompileLog.Warning(LOCTEXT("KeepEntryHighlightedGone", "Keep Entry Highlighted was on for this menu, and it's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps one entry highlighted in every menu now. Leave it on, and give the entry buttons, Modular Buttons, a Highlight Style: the highlight no longer shows with the Selected look. Save the menu to stop this warning."));
+	}
+#endif
+
+	// A Dialog prompt needs a dialog and a layer to push it onto; without either, the question is asked Inline.
+	if (PromptPresentation == EModularPromptPresentation::Dialog && (!PromptClass || !PromptLayer.IsValid()))
+	{
+		CompileLog.Warning(LOCTEXT("DialogWithoutClassOrLayer", "Prompt Presentation is Dialog, but Prompt Class or Prompt Layer is empty, so its prompts ask Inline instead, in Prompt Panel. Set both, or pick Inline or Overlay."));
+	}
+
+	// Open Transition fades the whole menu and moves Menu Panel, or Menu Content, as one part of the reveal: a step of Open Reveal on any of
+	// them comes first and takes its place.
+	const FName MenuPanelName = GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, MenuPanel);
+	const FName MenuContentName = GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, MenuContent);
+	for (const FModularUIRevealStep& Step : OpenReveal)
+	{
+		if (Step.Widget.IsNone() || Step.Widget == MenuPanelName || Step.Widget == MenuContentName)
+		{
+			CompileLog.Warning(FText::Format(LOCTEXT("RevealStepReplacesOpenTransition", "Open Reveal has a step for {0}, which Open Transition already fades or moves, so that step replaces Open Transition. Reveal the parts inside Menu Content instead, or leave the menu's coming in to Open Transition."),
+				Step.Widget.IsNone() ? LOCTEXT("TheWholeMenu", "the whole menu") : FText::FromName(Step.Widget)));
+		}
+	}
+}
+#endif
 
 void UModularContextMenuWidget::NativeOnInitialized()
 {
@@ -225,7 +248,7 @@ void UModularContextMenuWidget::AddRevealParts(FModularUIReveal& InReveal)
 void UModularContextMenuWidget::RegisterConfirmAction()
 {
 	// Bound once, and never changed while the menu is open, so action bars showing it stay as they are. It only shows what Accept does:
-	// not consuming it lets Accept go on to the focused entry, or with the mouse on an entry, to that one (see Native On Preview Key Down).
+	// not consuming it lets Accept go on to the focused entry, the highlight, which the pointer moves too.
 	if (HasConfirmAction())
 	{
 		FBindUIActionArgs ConfirmArgs = MakeConfirmBindArgs(true, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleConfirmAction));
@@ -245,7 +268,7 @@ void UModularContextMenuWidget::SetAnchorWidget(UWidget* InAnchorWidget)
 
 	AnchorWidget = InAnchorWidget;
 	AnchorBox = GetAbsoluteBox(InAnchorWidget->GetCachedGeometry());
-	OpeningCursor = GetCursorPosition();
+	OpeningCursor = GetPointerPosition();
 	bHasAnchor = true;
 	PlaceMenu();
 }
@@ -254,7 +277,7 @@ void UModularContextMenuWidget::SetAnchorBox(FVector2D AbsolutePosition, FVector
 {
 	AnchorWidget.Reset();
 	AnchorBox = FBox2D(AbsolutePosition, AbsolutePosition + AbsoluteSize.ComponentMax(FVector2D::ZeroVector));
-	OpeningCursor = GetCursorPosition();
+	OpeningCursor = GetPointerPosition();
 	bHasAnchor = true;
 	PlaceMenu();
 }
@@ -263,15 +286,16 @@ void UModularContextMenuWidget::SetAnchorToFocusOrCursor()
 {
 	AnchorWidget.Reset();
 	AnchorBox = FBox2D(ForceInit);
-	OpeningCursor = GetCursorPosition();
+	OpeningCursor = GetPointerPosition();
 
+	// Beside the highlight while the keys or a gamepad step, as the cursor is hidden on it, or wasn't put there by the player; at the pointer
+	// while the player points.
 	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
 	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
 	if (SlateUser)
 	{
-		const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(LocalPlayer);
 		const TSharedPtr<SWidget> Focused = SlateUser->GetFocusedWidget();
-		if (Focused && Input && Input->GetCurrentInputType() == ECommonInputType::Gamepad)
+		if (Focused && !OpeningCursor.IsSet())
 		{
 			AnchorBox = GetAbsoluteBox(Focused->GetTickSpaceGeometry());
 		}
@@ -425,12 +449,10 @@ void UModularContextMenuWidget::NativeOnActivated()
 	// that can be before the menu was ever drawn, when it can't take focus yet. A menu shown again from under another keeps its entry,
 	// highlighted afresh so its description shows again.
 	UCommonButtonBase* Entry = Cast<UCommonButtonBase>(GetDesiredFocusTarget());
+	FocusedEntry = Cast<UCommonButtonBase>(ModularUI::FindFocusedWidgetIn(*this, GetOwningLocalPlayer()));
 	ClearHighlight();
 	HighlightEntry(Entry, /*bFocus*/ false);
 	FocusDesiredTarget();
-
-	// The menu is reused, and an entry it last closed under, or hid under the cursor for a prompt, can still think it's hovered.
-	RefreshHover();
 }
 
 void UModularContextMenuWidget::NativeOnDeactivated()
@@ -441,6 +463,8 @@ void UModularContextMenuWidget::NativeOnDeactivated()
 	// The screen says its own description again, if it didn't as the close started, such as for a menu closed at once.
 	StopSayingOnScreen();
 	DescriptionScreen.Reset();
+	FocusedEntry.Reset();
+	ShownEntry.Reset();
 
 	// A question still asked goes unanswered: its dialog closes with the menu, and the prompt is ready for the next opening.
 	PromptAnswer = TFunction<void(bool, int32)>();
@@ -452,10 +476,15 @@ void UModularContextMenuWidget::NativeOnDeactivated()
 	bPrompting = false;
 	HidePrompt();
 
-	// Anchored afresh the next time it opens. The entries it goes from under stop looking hovered, so they don't come back lit.
-	bHasAnchor = false;
-	AnchorWidget.Reset();
-	RefreshHover();
+	// Anchored afresh the next time it opens, and highlighted afresh on its first entry, as Common UI may reuse this widget for the next menu
+	// of its class, unless a widget pushed over it on its layer only covers it, as it shows again where it was, on the entry it had. The base
+	// has the hover under the cursor worked out again, so the entries it goes from under stop looking hovered and don't come back lit.
+	if (IsClosing() || !IsCoveredOnLayer())
+	{
+		bHasAnchor = false;
+		AnchorWidget.Reset();
+		ClearHighlight();
+	}
 
 	Super::NativeOnDeactivated();
 }
@@ -548,42 +577,14 @@ void UModularContextMenuWidget::HighlightEntry(UCommonButtonBase* Entry, bool bF
 		return;
 	}
 
-	UCommonButtonBase* Previous = HighlightedEntry.Get();
-	if (Entry == Previous)
+	if (Entry != HighlightedEntry.Get())
 	{
-		return;
-	}
-	HighlightedEntry = Entry;
-
-	if (bKeepEntryHighlighted)
-	{
-		// Only one entry is ever selected: not only the one highlighted before, but any other left selected, such as a prompt's button
-		// from the last time this reused menu was open, or one a button style selects as it takes focus.
-		ForEachEntry([Entry](UCommonButtonBase& Other)
-		{
-			if (&Other != Entry && Other.GetSelected())
-			{
-				Other.ClearSelection();
-			}
-		});
-
-		// Selected, so its style's Selected look shows it, yet still clickable, and only the menu unselects it.
-		Entry->SetIsSelectable(true);
-		Entry->SetIsToggleable(false);
-		Entry->SetIsInteractableWhenSelected(true);
-		Entry->SetIsSelected(true, /*bGiveClickFeedback*/ false);
+		HighlightedEntry = Entry;
+		RefreshShownEntry();
 	}
 
-	// The prompt's buttons say nothing of their own: the question is on screen, and the screen keeps saying what the entry that asked does.
-	if (!IsPromptButton(Entry))
-	{
-		const FText Description = GetDescriptionOf(*Entry);
-		SetHighlightedDescription(Description, Entry);
-		SayOnScreen(Description);
-		NativeOnEntryHighlighted(Entry, Description);
-		OnEntryHighlighted(Entry, Description);
-	}
-	if (bFocus)
+	// Also for the entry already highlighted, so focus that left the menu, such as for something behind it, comes back to it.
+	if (bFocus && !Entry->HasAnyUserFocus() && !Entry->HasFocusedDescendants())
 	{
 		Entry->SetFocus();
 	}
@@ -591,12 +592,66 @@ void UModularContextMenuWidget::HighlightEntry(UCommonButtonBase* Entry, bool bF
 
 void UModularContextMenuWidget::ClearHighlight()
 {
-	UCommonButtonBase* Previous = HighlightedEntry.Get();
-	if (Previous && bKeepEntryHighlighted)
-	{
-		Previous->ClearSelection();
-	}
 	HighlightedEntry.Reset();
+	ShownEntry.Reset();
+}
+
+void UModularContextMenuWidget::RefreshShownEntry()
+{
+	// The prompt's buttons say nothing of their own: the question is on screen, and the screen keeps saying what the entry that asked does.
+	UCommonButtonBase* Entry = HighlightedEntry.Get();
+	if (Entry && IsPromptButton(Entry))
+	{
+		return;
+	}
+
+	// With Always Show Highlight on, the highlighted entry stays described while the pointer crosses gaps, and while a dialog over the menu has
+	// focus. Off, only while it has focus, with the game's window the active one, and the player steps to it or points at it, as its Highlight
+	// Style shows.
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer);
+	const bool bStepping = CursorSubsystem && CursorSubsystem->IsStepping();
+	const bool bFocused = FocusedEntry.Get() == Entry && ModularUI::IsGameWindowActive(LocalPlayer);
+	const bool bShown = Entry && IsActivated() && !IsClosing() && (GetDefault<UModularUISettings>()->bAlwaysShowHighlight
+		|| ModularUI::ShouldShowHighlight(bFocused, bStepping, Entry->IsHovered(), /*bAlwaysShowHighlight*/ false));
+	UCommonButtonBase* Shown = bShown ? Entry : nullptr;
+	UCommonButtonBase* WasShown = ShownEntry.Get();
+	if (Shown == WasShown)
+	{
+		return;
+	}
+
+	// Off means off everywhere at once: the menu's line, the screen's line and whatever On Entry Highlighted shows clear together.
+	ShownEntry = Shown;
+	const FText Description = Shown ? GetDescriptionOf(*Shown) : FText::GetEmpty();
+	if (Shown)
+	{
+		SetHighlightedDescription(Description, Shown);
+		SayOnScreen(Description);
+	}
+	else
+	{
+		ClearHighlightedDescription(WasShown, /*bEvenIfKept*/ true);
+		StopSayingOnScreen();
+	}
+	NativeOnEntryHighlighted(Shown, Description);
+	OnEntryHighlighted(Shown, Description);
+}
+
+void UModularContextMenuWidget::NativeOnNavigationInputChanged(EModularNavigationInput NavigationInput)
+{
+	Super::NativeOnNavigationInputChanged(NavigationInput);
+
+	// Stepping shows the focused entry's highlight, and pointing shows it only under the pointer, with Always Show Highlight off.
+	RefreshShownEntry();
+}
+
+void UModularContextMenuWidget::NativeOnGameWindowActiveChanged(bool bActive)
+{
+	Super::NativeOnGameWindowActiveChanged(bActive);
+
+	// With Always Show Highlight off, no entry shows the highlight while another window has the keyboard, so its descriptions clear with it.
+	RefreshShownEntry();
 }
 
 void UModularContextMenuWidget::DescribeHighlightedEntry(const FText& Description)
@@ -754,19 +809,6 @@ void UModularContextMenuWidget::ForEachEntry(TFunctionRef<void(UCommonButtonBase
 	}
 }
 
-void UModularContextMenuWidget::RefreshHover()
-{
-	// Slate only sends a widget Mouse Leave as the cursor moves, so one hidden or moved from under a still cursor stays hovered. A move in
-	// place sends it, on the next frame, once the change has been drawn: what's under the cursor is found from what was drawn last.
-	FTSTicker::GetCoreTicker().RemoveTicker(HoverHandle);
-	HoverHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
-	{
-		HoverHandle = FTSTicker::FDelegateHandle();
-		MoveCursorInPlace(GetOwningLocalPlayer());
-		return false;
-	}));
-}
-
 void UModularContextMenuWidget::FocusDesiredTarget()
 {
 	// Chosen once it's drawn rather than now, as what shows can still change this frame, such as entries listed again.
@@ -783,8 +825,8 @@ void UModularContextMenuWidget::NativeOnFocusChanging(const FWeakWidgetPath& Pre
 {
 	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
 
-	// Gamepad and keyboard focus highlight the entry they reach, the prompt's buttons included. Focus on anything else, such as Quantity
-	// Slider, leaves the highlight where it was.
+	// Focus highlights the entry it reaches, by the pointer, the keys or a gamepad, the prompt's buttons included. Focus on anything else, such
+	// as Quantity Slider, leaves the highlight where it was. Slate records the new focus only after this, so the new path says where it went.
 	UCommonButtonBase* Focused = nullptr;
 	ForEachEntry([&Focused, &NewWidgetPath](UCommonButtonBase& Button)
 	{
@@ -794,32 +836,49 @@ void UModularContextMenuWidget::NativeOnFocusChanging(const FWeakWidgetPath& Pre
 			Focused = &Button;
 		}
 	});
+	FocusedEntry = Focused;
 	HighlightEntry(Focused, /*bFocus*/ false);
+	RefreshShownEntry();
 }
 
 FReply UModularContextMenuWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// The mouse highlights any entry it's over, and focus goes with it so Accept picks what's highlighted. Off the entries, the last one
-	// stays highlighted.
-	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-	if (Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard)
-	{
-		HighlightEntry(FindHoveredButton(), /*bFocus*/ true);
-	}
-	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+	// A prompt's answers take presses once the pointer has moved.
+	PromptPressWait.OnPointerAt(FVector2D(InMouseEvent.GetScreenSpacePosition()));
+
+	// The base gives the entry the pointer moves onto focus, which highlights it. Off the entries, the last one stays highlighted, and with
+	// Always Show Highlight off, it stops showing, so its descriptions clear.
+	const FReply Reply = Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+	RefreshShownEntry();
+	return Reply;
 }
 
-UCommonButtonBase* UModularContextMenuWidget::FindHoveredButton() const
+bool UModularContextMenuWidget::KeepsPressFromContent(const FPointerEvent& MouseEvent) const
 {
-	UCommonButtonBase* Hovered = nullptr;
-	ForEachEntry([&Hovered](UCommonButtonBase& Button)
+	if (!bPromptShown || !PromptPressWait.IsWaiting() || MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
 	{
-		if (!Hovered && Button.IsHovered() && Button.IsVisible() && Button.GetIsEnabled())
-		{
-			Hovered = &Button;
-		}
-	});
-	return Hovered;
+		return Super::KeepsPressFromContent(MouseEvent);
+	}
+
+	// Until the pointer moves, the prompt's answers take no left-click, the press that answers them, though a gamepad's Accept, a press Common
+	// UI makes at the hidden cursor, still answers. Other buttons, such as a right-click going Back, are left to the menu.
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
+	if (Input && Input->GetIsGamepadSimulatedClick())
+	{
+		return false;
+	}
+	const FVector2D Position(MouseEvent.GetScreenSpacePosition());
+	const auto IsOn = [&Position](const UCommonButtonBase* Button)
+	{
+		return Button && Button->IsVisible() && Button->GetCachedGeometry().IsUnderLocation(Position);
+	};
+	return IsOn(ConfirmButton) || IsOn(CancelButton);
+}
+
+TOptional<FVector2D> UModularContextMenuWidget::GetPointerPosition() const
+{
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	return CursorSubsystem && CursorSubsystem->IsPointing() ? GetCursorPosition() : TOptional<FVector2D>();
 }
 
 // Mouse: Right Click and Outside Click decide what presses do, on the menu and off it. While a prompt asks over the menu, presses off it never
@@ -910,8 +969,8 @@ bool UModularContextMenuWidget::PassPressThrough(const FGeometry& InGeometry, co
 	return false;
 }
 
-// Accept goes to the focused button, before any action binding sees the key, but focus doesn't follow the mouse. So with the mouse on an
-// entry, Accept clicks that one. The menu sees the key before its buttons do.
+// Accept goes to the focused button, the highlight, before any action binding sees the key, and the pointer moves focus, so Accept picks the
+// entry the player sees, whatever moved the highlight there. The menu sees the key before its buttons do.
 FReply UModularContextMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (IsClosing())
@@ -919,52 +978,25 @@ FReply UModularContextMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeom
 		return FReply::Handled();
 	}
 
-	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-	const bool bMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard;
-	UCommonButtonBase* Hovered = bMouse ? FindHoveredButton() : nullptr;
-	if (Hovered && FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept)
+	// A held Accept never presses an entry: its repeats are kept from the entries, such as Enter held on what opened the menu, so letting go
+	// never runs the entry the menu starts on. An entry that has to be held holds from a press of its own.
+	if (InKeyEvent.IsRepeat() && FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept)
 	{
-		// An entry that has to be held is pressed as Accept goes down and let go as it comes up, which a click can't do. So Accept goes on to it
-		// once it has focus, as it does once the mouse moved onto it; otherwise this Accept gives it focus, and the next one holds it.
-		if (Hovered->GetRequiresHold())
-		{
-			if (Hovered->HasAnyUserFocus() || Hovered->HasFocusedDescendants())
-			{
-				return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
-			}
-			if (!InKeyEvent.IsRepeat())
-			{
-				HighlightEntry(Hovered, /*bFocus*/ false);
-				Hovered->SetFocus();
-			}
-			return FReply::Handled();
-		}
-
-		if (!InKeyEvent.IsRepeat())
-		{
-			ClickAtCursor(GetOwningLocalPlayer());
-		}
 		return FReply::Handled();
 	}
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 }
 
 // Confirm: Common UI only runs action bindings for a key nothing focused took first, so with focus on an entry, Accept presses that entry
-// and never gets here. It gets here only when focus has left the entries, such as for something behind the menu: the entry under the mouse,
-// or else the one highlighted, takes focus, so the next Accept picks the entry the player sees rather than whatever had focus.
+// and never gets here. It gets here only when focus has left the entries, such as for something behind the menu: the highlighted entry, or
+// else the first, takes focus, so the next Accept picks the entry the player sees rather than whatever had focus.
 void UModularContextMenuWidget::HandleConfirmAction()
 {
 	if (!IsActivated() || IsClosing() || PromptDialog.IsValid() || HasAnyUserFocus() || HasFocusedDescendants())
 	{
 		return;
 	}
-
-	UWidget* Target = GetCursorPosition().IsSet() ? FindHoveredButton() : nullptr;
-	if (!Target)
-	{
-		Target = GetDesiredFocusTarget();
-	}
-	if (Target)
+	if (UWidget* Target = GetDesiredFocusTarget())
 	{
 		Target->SetFocus();
 	}
@@ -997,12 +1029,18 @@ void UModularContextMenuWidget::ShowPrompt(const FModularPromptRequest& Request,
 		CancelPrompt();
 	}
 
-	// A dialog of its own, on a layer above the menu.
+	// A dialog of its own, on a layer above the menu. A right-click this menu takes as Back answers its question no there too, as it would
+	// here.
 	UModularUISubsystem* UI = UModularUISubsystem::Get(GetOwningLocalPlayer());
 	const bool bWantsDialog = PromptPresentation == EModularPromptPresentation::Dialog && PromptClass && PromptLayer.IsValid();
-	UModularPromptWidget* Dialog = bWantsDialog && UI ? UI->PushWidgetToLayer<UModularPromptWidget>(PromptLayer, PromptClass.Get(), [&Request](UModularPromptWidget& Prompt)
+	const bool bRightClickIsBack = GetEffectiveRightClick() == EModularMenuRightClick::Back;
+	UModularPromptWidget* Dialog = bWantsDialog && UI ? UI->PushWidgetToLayer<UModularPromptWidget>(PromptLayer, PromptClass.Get(), [&Request, bRightClickIsBack](UModularPromptWidget& Prompt)
 	{
 		Prompt.SetRequest(Request);
+		if (bRightClickIsBack)
+		{
+			Prompt.SetRightClickForQuestion(EModularPromptRightClick::Cancel);
+		}
 	}) : nullptr;
 	if (Dialog)
 	{
@@ -1074,13 +1112,25 @@ void UModularContextMenuWidget::ShowPromptHere(const FModularPromptRequest& Requ
 	// just picked was under the cursor as its panel went, so it's told it no longer is.
 	HighlightEntry(Cast<UCommonButtonBase>(GetDesiredFocusTarget()), /*bFocus*/ false);
 	FocusDesiredTarget();
-	RefreshHover();
+	RefreshHoverUnderCursor(GetOwningLocalPlayer());
+
+	// The question appears under the cursor, where the entry that asked was: its answers take mouse presses only once the pointer moves, so
+	// the click that asked, or a quick second one, never answers it.
+	if (const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
+	{
+		const TOptional<FVector2D> CursorPosition = CursorSubsystem->GetCursorPosition();
+		if (CursorPosition.IsSet())
+		{
+			PromptPressWait.Start(CursorPosition.GetValue());
+		}
+	}
 }
 
 void UModularContextMenuWidget::HidePrompt()
 {
 	const bool bWasShown = bPromptShown;
 	bPromptShown = false;
+	PromptPressWait.Stop();
 	if (PromptPanel)
 	{
 		PromptPanel->SetVisibility(ESlateVisibility::Collapsed);
@@ -1103,7 +1153,7 @@ void UModularContextMenuWidget::HidePrompt()
 		// now. The prompt's buttons went from under the cursor, so they're told they no longer are under it.
 		RestoreHighlightAfterPrompt();
 		FocusDesiredTarget();
-		RefreshHover();
+		RefreshHoverUnderCursor(GetOwningLocalPlayer());
 	}
 	PromptEntry.Reset();
 }
@@ -1363,3 +1413,5 @@ FVector2D UModularContextMenuWidget::MeasureMenuPanel()
 	ForceLayoutPrepass();
 	return MenuPanel ? MenuPanel->GetDesiredSize() : FVector2D::ZeroVector;
 }
+
+#undef LOCTEXT_NAMESPACE

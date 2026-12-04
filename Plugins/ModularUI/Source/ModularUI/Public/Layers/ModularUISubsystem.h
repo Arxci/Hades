@@ -65,13 +65,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Layers", meta = (DisplayName = "Push Widget To Layer", DeterminesOutputType = "WidgetClass"))
 	UCommonActivatableWidget* K2_PushWidgetToLayer(UPARAM(meta = (Categories = "UI.Layer")) FGameplayTag LayerTag, UPARAM(meta = (AllowAbstract = false)) TSubclassOf<UCommonActivatableWidget> WidgetClass);
 
-	/** Pushes a widget onto the layer, after Init Func sets it up, before it shows. Null when there's no such layer. */
+	/**
+	 * Pushes a widget onto the layer, after Init Func sets it up, before it shows. Null when there's no such layer. A Modular Activatable
+	 * Widget learns the layer it was pushed onto, so a widget pushed over it later covers it rather than closing it.
+	 */
 	template <typename WidgetT = UCommonActivatableWidget>
 	WidgetT* PushWidgetToLayer(FGameplayTag LayerTag, UClass* WidgetClass, TFunctionRef<void(WidgetT&)> InitFunc)
 	{
 		static_assert(TIsDerivedFrom<WidgetT, UCommonActivatableWidget>::IsDerived, "Only Common Activatable Widgets can be pushed onto layers.");
 		UCommonActivatableWidgetContainerBase* Layer = FindLayerOrWarn(LayerTag, WidgetClass);
-		return Layer && WidgetClass ? Layer->AddWidget<WidgetT>(WidgetClass, InitFunc) : nullptr;
+		if (!Layer || !WidgetClass)
+		{
+			return nullptr;
+		}
+		return Layer->AddWidget<WidgetT>(WidgetClass, [this, Layer, &InitFunc](WidgetT& Widget)
+		{
+			RecordPushedLayer(Widget, *Layer);
+			InitFunc(Widget);
+		});
 	}
 
 	/**
@@ -101,6 +112,9 @@ public:
 
 private:
 	UCommonActivatableWidgetContainerBase* FindLayerOrWarn(FGameplayTag LayerTag, const UClass* WidgetClass) const;
+
+	/** Tells a Modular Activatable Widget being pushed the layer it's pushed onto, before it opens there. */
+	void RecordPushedLayer(UCommonActivatableWidget& Widget, UCommonActivatableWidgetContainerBase& Layer) const;
 
 	/**
 	 * Makes the root layout once the player has a player controller, adds it to their screen, and keeps it there, as travel clears the

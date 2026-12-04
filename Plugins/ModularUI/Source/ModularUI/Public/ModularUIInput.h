@@ -76,4 +76,17 @@ namespace ModularUI
 	 * UI Input Data gives it. Accept stays Common UI's, so its keys are set there, once.
 	 */
 	MODULARUI_API FBindUIActionArgs MakeAcceptBindArgs(bool bShouldDisplayInActionBar, const FSimpleDelegate& OnExecuteAction);
+
+	/**
+	 * How long after a widget opens a left double-click on it is taken for the second click of the click that opened it, in seconds: Windows'
+	 * default double-click time.
+	 */
+	inline constexpr double OpeningDoubleClickTime = 0.5;
+
+	/**
+	 * Whether a Modular Activatable Widget keeps a double-click on it from everything on it: while it closes, any button's; otherwise a left
+	 * double-click less than Opening Double Click Time after it opened, the second click of the click that opened it, which would otherwise
+	 * press whatever opened under the cursor. Seconds Since Opened is how long ago it opened.
+	 */
+	MODULARUI_API bool ShouldKeepDoubleClick(double SecondsSinceOpened, bool bLeftButton, bool bClosing);
 }

@@ -2,11 +2,13 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommonButtonBase.h"
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
 #include "Components/PanelWidget.h"
 #include "Components/Widget.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -24,11 +26,25 @@
 
 #include "ModularActivatableWidget.h"
 #include "ModularUI.h"
+#include "ModularUICursorSubsystem.h"
+#include "ModularUISettings.h"
+#include "Widgets/ModularButton.h"
 
 namespace ModularUI
 {
 	namespace
 	{
+		/** How many Scoped Navigation Probes are alive. */
+		int32 NavigationProbeCount = 0;
+
+		/** Slate's focus changes, while ModularUI.Focus.Watch logs them. */
+		FDelegateHandle FocusWatchHandle;
+
+		const TCHAR* YesNo(bool bValue)
+		{
+			return bValue ? TEXT("yes") : TEXT("no");
+		}
+
 		const TCHAR* DescribeFocusPlace(EFocusPlace Place)
 		{
 			switch (Place)
@@ -37,6 +53,7 @@ namespace ModularUI
 			case EFocusPlace::GameViewport: return TEXT("the game viewport has focus");
 			case EFocusPlace::WidgetItself: return TEXT("it has focus itself, not anything on it");
 			case EFocusPlace::InsideWidget: return TEXT("focus is on it");
+			case EFocusPlace::UnderModal:   return TEXT("focus is on a widget that takes no input now, such as one under a menu that has the input");
 			case EFocusPlace::Elsewhere:    return TEXT("focus is elsewhere");
 			}
 			return TEXT("");
@@ -89,33 +106,162 @@ namespace ModularUI
 					*GetNameSafe(LocalPlayer),
 					Focused ? *Focused->ToString() : TEXT("nothing"),
 					Focused ? *DescribeFocusPath(Focused.ToSharedRef()) : TEXT("-"),
-					Viewport && SlateUser->IsWidgetInFocusPath(Viewport) ? TEXT("yes") : TEXT("no"),
-					IsGameWindowActive(LocalPlayer) ? TEXT("yes") : TEXT("no"),
+					YesNo(Viewport && SlateUser->IsWidgetInFocusPath(Viewport)),
+					YesNo(IsGameWindowActive(LocalPlayer)),
 					Input ? *StaticEnum<ECommonInputType>()->GetNameStringByValue(static_cast<int64>(Input->GetCurrentInputType())) : TEXT("unknown"),
 					Router ? *StaticEnum<ECommonInputMode>()->GetNameStringByValue(static_cast<int64>(Router->GetActiveInputMode())) : TEXT("unknown"));
 
+				// How the player moves the highlight, and where the cursor is. A first press only waits within the frame it was pressed in.
+				if (const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(LocalPlayer))
+				{
+					const TOptional<FVector2D> CursorPosition = Cursor->GetCursorPosition();
+					UE_LOG(LogModularUI, Display, TEXT("    Navigation input %s; first press waiting: %s; cursor at %s, resting at %s; hidden on the highlight by Modular UI: %s."),
+						*StaticEnum<EModularNavigationInput>()->GetNameStringByValue(static_cast<int64>(Cursor->GetNavigationInput())),
+						YesNo(Cursor->IsFirstPressPending()),
+						CursorPosition.IsSet() ? *CursorPosition.GetValue().ToString() : TEXT("unknown"),
+						*Cursor->GetCursorRest().ToString(),
+						YesNo(Cursor->IsCursorHiddenOnHighlight()));
+				}
+
+				// Open widgets, and those a widget pushed over them on their layer covers for now.
 				for (TObjectIterator<UModularActivatableWidget> It; It; ++It)
 				{
 					UModularActivatableWidget* Widget = *It;
-					if (!Widget || Widget->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) || Widget->GetWorld() != World || !Widget->IsActivated()
-						|| Widget->GetOwningLocalPlayer() != LocalPlayer)
+					if (!Widget || Widget->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) || Widget->GetWorld() != World
+						|| (!Widget->IsActivated() && !Widget->IsCovered()) || Widget->GetOwningLocalPlayer() != LocalPlayer)
 					{
 						continue;
 					}
 					const UWidget* Target = Widget->GetDesiredFocusTarget();
-					UE_LOG(LogModularUI, Display, TEXT("    %s is open: %s; Desired Focus Target %s%s; Keep Focus %s."),
-						*Widget->GetName(), DescribeFocusPlace(GetFocusPlace(*Widget, LocalPlayer)),
+					UE_LOG(LogModularUI, Display, TEXT("    %s is %s: %s; Desired Focus Target %s%s; takes input: %s; Keep Focus %s, acting now: %s; Navigation Edge %s."),
+						*Widget->GetName(), Widget->IsCovered() ? TEXT("covered by a widget pushed over it on its layer") : TEXT("open"),
+						DescribeFocusPlace(GetFocusPlace(*Widget, LocalPlayer)),
 						Target ? *Target->GetName() : TEXT("none"), Target && !IsWidgetDrawn(*Target) ? TEXT(", not drawn") : TEXT(""),
-						Widget->KeepsFocus() ? TEXT("on") : TEXT("off"));
+						YesNo(Widget->IsTakingInput()),
+						Widget->KeepsFocus() ? TEXT("on") : TEXT("off"),
+						YesNo(Widget->ShouldKeepFocusNow()),
+						*StaticEnum<EModularNavigationEdge>()->GetNameStringByValue(static_cast<int64>(Widget->GetNavigationEdge())));
 				}
 			}
+
+			const UModularUISettings* Settings = GetDefault<UModularUISettings>();
+			UE_LOG(LogModularUI, Display, TEXT("[Modular UI] Settings: Always Show Highlight %s; First Press Shows Highlight %s; Tab Navigation %s; Arrow Key Navigation %s; Space Bar Accepts %s."),
+				Settings->bAlwaysShowHighlight ? TEXT("on") : TEXT("off"),
+				Settings->bAlwaysShowHighlight ? TEXT("not used, as Always Show Highlight is on") : Settings->bFirstPressShowsFocus ? TEXT("on") : TEXT("off"),
+				Settings->bTabNavigation ? TEXT("on") : TEXT("off"),
+				Settings->bArrowKeyNavigation ? TEXT("on") : TEXT("off"),
+				Settings->bSpaceBarAccepts ? TEXT("on") : TEXT("off"));
 		}
 
 		FAutoConsoleCommandWithWorld FocusStatusCommand(
 			TEXT("ModularUI.Focus.Status"),
-			TEXT("Logs where each local player's keyboard and gamepad focus is, whether the game viewport is in its path, the input method and mode, and each open Modular UI widget: where focus is from it, its Desired Focus Target, and whether it keeps focus."),
+			TEXT("Logs where each local player's keyboard and gamepad focus is, whether the game viewport is in its path, the input method and mode, how the player moves the highlight (pointer, keys or gamepad), whether a first press waits, where the cursor is and rests and whether Modular UI hides it, each open Modular UI widget, and each one covered by a widget pushed over it on its layer (where focus is from it, its Desired Focus Target, whether it takes input, whether it keeps focus and does now, and its Navigation Edge), and the highlight and navigation settings."),
 			FConsoleCommandWithWorldDelegate::CreateStatic(&LogFocusStatus));
+
+		const TCHAR* DescribeFocusCause(EFocusCause Cause)
+		{
+			switch (Cause)
+			{
+			case EFocusCause::Mouse:
+				return TEXT("the mouse");
+			case EFocusCause::Navigation:
+				return TEXT("navigation");
+			case EFocusCause::SetDirectly:
+				return TEXT("code setting it");
+			default:
+				break;
+			}
+			return TEXT("Slate itself, such as a widget clearing it or a window activating");
+		}
+
+		void LogFocusChange(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget,
+			const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget)
+		{
+			UE_LOG(LogModularUI, Display, TEXT("[Modular UI] Focus of Slate user %d, by %s: from %s (%s) to %s (%s)."),
+				static_cast<int32>(FocusEvent.GetUser()), DescribeFocusCause(FocusEvent.GetCause()),
+				OldFocusedWidget ? *OldFocusedWidget->ToString() : TEXT("nothing"),
+				OldFocusedWidget ? *DescribeFocusPath(OldFocusedWidget.ToSharedRef()) : TEXT("-"),
+				NewFocusedWidget ? *NewFocusedWidget->ToString() : TEXT("nothing"),
+				NewFocusedWidget ? *DescribeFocusPath(NewFocusedWidget.ToSharedRef()) : TEXT("-"));
+		}
+
+		void SetFocusWatch(bool bWatch)
+		{
+			if (!FSlateApplication::IsInitialized())
+			{
+				UE_LOG(LogModularUI, Display, TEXT("[Modular UI] Slate isn't running, so there's no focus to watch."));
+				return;
+			}
+			if (bWatch && !FocusWatchHandle.IsValid())
+			{
+				FocusWatchHandle = FSlateApplication::Get().OnFocusChanging().AddStatic(&LogFocusChange);
+			}
+			else if (!bWatch && FocusWatchHandle.IsValid())
+			{
+				FSlateApplication::Get().OnFocusChanging().Remove(FocusWatchHandle);
+				FocusWatchHandle.Reset();
+			}
+			UE_LOG(LogModularUI, Display, TEXT("[Modular UI] Focus watch %s."), FocusWatchHandle.IsValid() ? TEXT("on") : TEXT("off"));
+		}
+
+		void HandleFocusWatchCommand(const TArray<FString>& Args)
+		{
+			// 1 or 0, or nothing to turn it the other way.
+			SetFocusWatch(Args.Num() > 0 ? Args[0].ToBool() : !FocusWatchHandle.IsValid());
+		}
+
+		FAutoConsoleCommand FocusWatchCommand(
+			TEXT("ModularUI.Focus.Watch"),
+			TEXT("ModularUI.Focus.Watch 1 logs each change of keyboard and gamepad focus, with its cause (the mouse, navigation, code setting it, or Slate itself) and the widgets it went from and to, each change of how a player moves the highlight (pointer, keys or gamepad), and the game's window becoming the active one or not. 0 stops; nothing turns it the other way."),
+			FConsoleCommandWithArgsDelegate::CreateStatic(&HandleFocusWatchCommand));
 	}
+}
+
+bool ModularUI::ShouldShowHighlight(bool bFocused, bool bStepping, bool bPointerOn, bool bAlwaysShowHighlight)
+{
+	return bFocused && (bStepping || bPointerOn || bAlwaysShowHighlight);
+}
+
+bool ModularUI::IsHighlightShown(const UWidget& Widget)
+{
+	// The player the widget is shown to, through the user widget it's on, or that it is.
+	const UUserWidget* UserWidget = Cast<UUserWidget>(&Widget);
+	if (!UserWidget)
+	{
+		UserWidget = Widget.GetTypedOuter<UUserWidget>();
+	}
+	ULocalPlayer* LocalPlayer = UserWidget ? UserWidget->GetOwningLocalPlayer() : nullptr;
+	const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(LocalPlayer);
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	const TSharedPtr<SWidget> SlateWidget = Widget.GetCachedWidget();
+	if (!Cursor || !SlateUser || !SlateWidget)
+	{
+		return false;
+	}
+
+	// Focus counts only while the game's window is the active one: with the keyboard in another window, no menu shows the highlight.
+	const bool bFocused = SlateUser->IsWidgetInFocusPath(SlateWidget) && IsGameWindowActive(LocalPlayer);
+	return ShouldShowHighlight(bFocused, Cursor->IsStepping(), Widget.IsHovered(), GetDefault<UModularUISettings>()->bAlwaysShowHighlight);
+}
+
+ModularUI::FScopedNavigationProbe::FScopedNavigationProbe()
+{
+	++NavigationProbeCount;
+}
+
+ModularUI::FScopedNavigationProbe::~FScopedNavigationProbe()
+{
+	--NavigationProbeCount;
+}
+
+bool ModularUI::IsProbingNavigation()
+{
+	return NavigationProbeCount > 0;
+}
+
+bool ModularUI::IsWatchingFocus()
+{
+	return FocusWatchHandle.IsValid();
 }
 
 bool ModularUI::IsWidgetDrawn(const UWidget& Widget)
@@ -187,9 +333,19 @@ UWidget* ModularUI::FindFocusedWidgetIn(const UWidget& Root, const ULocalPlayer*
 	{
 		return nullptr;
 	}
+	return FindUserWidgetOnPath(Path, Root);
+}
 
-	// The deepest user widget on the way to the focused Slate widget, below Root: Common UI's buttons are user widgets, so this is the
-	// button, or the cell, rather than the Slate button inside it.
+UWidget* ModularUI::FindUserWidgetOnPath(const FWidgetPath& Path, const UWidget& Root)
+{
+	const TSharedPtr<SWidget> RootSlate = Root.GetCachedWidget();
+	if (!RootSlate.IsValid())
+	{
+		return nullptr;
+	}
+
+	// The deepest user widget on the path below Root: Common UI's buttons are user widgets, so this is the button, or the cell, rather than
+	// the Slate button inside it.
 	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
 	bool bInsideRoot = false;
 	UWidget* Found = nullptr;
@@ -206,6 +362,91 @@ UWidget* ModularUI::FindFocusedWidgetIn(const UWidget& Root, const ULocalPlayer*
 		}
 	}
 	return Found;
+}
+
+int32 ModularUI::FindFocusStartIndex(TConstArrayView<FFocusStartCandidate> Candidates)
+{
+	// Inside a hidden or disabled widget, everything deeper than it is passed over, until the walk comes back up to its depth.
+	int32 SkipDeeperThan = MAX_int32;
+	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+	{
+		const FFocusStartCandidate& Candidate = Candidates[Index];
+		if (Candidate.Depth > SkipDeeperThan)
+		{
+			continue;
+		}
+		SkipDeeperThan = MAX_int32;
+		if (!Candidate.bVisible || !Candidate.bEnabled)
+		{
+			SkipDeeperThan = Candidate.Depth;
+			continue;
+		}
+		if (Candidate.bFocusable)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
+UWidget* ModularUI::FindFirstFocusableWidget(const UWidget& Root)
+{
+	// The widgets inside Root in designer order, depth first. A button counts as one widget, whatever it's made of; a user widget's own
+	// designer is looked into; a widget switcher shows one page, so only that page is.
+	TArray<UWidget*> Widgets;
+	TArray<FFocusStartCandidate> Candidates;
+	TFunction<void(UWidget*, int32)> Visit;
+	Visit = [&Widgets, &Candidates, &Visit](UWidget* Widget, int32 Depth)
+	{
+		if (!Widget)
+		{
+			return;
+		}
+
+		UCommonButtonBase* Button = Cast<UCommonButtonBase>(Widget);
+		const UModularButton* ModularButton = Cast<UModularButton>(Button);
+		FFocusStartCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+		Candidate.Depth = Depth;
+		Candidate.bVisible = Widget->IsVisible();
+		Candidate.bEnabled = Widget->GetIsEnabled();
+		Candidate.bFocusable = Button && (!ModularButton || ModularButton->CanBeHighlighted());
+		Widgets.Add(Widget);
+		if (Button)
+		{
+			return;
+		}
+
+		if (UUserWidget* UserWidget = Cast<UUserWidget>(Widget))
+		{
+			Visit(UserWidget->WidgetTree ? UserWidget->WidgetTree->RootWidget.Get() : nullptr, Depth + 1);
+		}
+		else if (UWidgetSwitcher* Switcher = Cast<UWidgetSwitcher>(Widget))
+		{
+			Visit(Switcher->GetActiveWidget(), Depth + 1);
+		}
+		else if (UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			for (int32 ChildIndex = 0; ChildIndex < Panel->GetChildrenCount(); ++ChildIndex)
+			{
+				Visit(Panel->GetChildAt(ChildIndex), Depth + 1);
+			}
+		}
+	};
+
+	if (const UUserWidget* RootUserWidget = Cast<UUserWidget>(&Root))
+	{
+		Visit(RootUserWidget->WidgetTree ? RootUserWidget->WidgetTree->RootWidget.Get() : nullptr, 0);
+	}
+	else if (const UPanelWidget* RootPanel = Cast<UPanelWidget>(&Root))
+	{
+		for (int32 ChildIndex = 0; ChildIndex < RootPanel->GetChildrenCount(); ++ChildIndex)
+		{
+			Visit(RootPanel->GetChildAt(ChildIndex), 0);
+		}
+	}
+
+	const int32 Found = FindFocusStartIndex(Candidates);
+	return Widgets.IsValidIndex(Found) ? Widgets[Found] : nullptr;
 }
 
 UWidget* ModularUI::FindWidgetByName(UWidget& Root, FName Name)
@@ -271,7 +512,30 @@ ModularUI::EFocusPlace ModularUI::GetFocusPlace(const UWidget& Widget, const ULo
 	{
 		return EFocusPlace::WidgetItself;
 	}
-	return SlateUser->IsWidgetInFocusPath(WidgetSlate) ? EFocusPlace::InsideWidget : EFocusPlace::Elsewhere;
+	if (SlateUser->IsWidgetInFocusPath(WidgetSlate))
+	{
+		return EFocusPlace::InsideWidget;
+	}
+
+	// Focus elsewhere, on a widget whose nearest Modular Activatable Widget takes no input now, is under a menu or dialog that has the input,
+	// such as a cell of a screen Tab reached past a menu's last entry.
+	FWidgetPath Path;
+	if (!FSlateApplication::Get().FindPathToWidget(Focused.ToSharedRef(), Path))
+	{
+		return EFocusPlace::Elsewhere;
+	}
+	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+	for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+	{
+		const TSharedRef<SWidget>& SlateWidget = Path.Widgets[Index].Widget;
+		const UModularActivatableWidget* Owner = SlateWidget->GetType() == ObjectWidgetType
+			? Cast<UModularActivatableWidget>(StaticCastSharedRef<SObjectWidget>(SlateWidget)->GetWidgetObject()) : nullptr;
+		if (Owner)
+		{
+			return !Owner->IsActivated() || !Owner->IsTakingInput() ? EFocusPlace::UnderModal : EFocusPlace::Elsewhere;
+		}
+	}
+	return EFocusPlace::Elsewhere;
 }
 
 bool ModularUI::IsGameWindowActive(const ULocalPlayer* LocalPlayer)
@@ -293,6 +557,7 @@ bool ModularUI::ShouldFocusReturn(EFocusPlace Place, bool bGameWindowActive)
 		return bGameWindowActive;
 	case EFocusPlace::GameViewport:
 	case EFocusPlace::WidgetItself:
+	case EFocusPlace::UnderModal:
 		return true;
 	case EFocusPlace::InsideWidget:
 	case EFocusPlace::Elsewhere:
@@ -303,14 +568,16 @@ bool ModularUI::ShouldFocusReturn(EFocusPlace Place, bool bGameWindowActive)
 
 FNavigationReply ModularUI::MakeEdgeReply(EModularNavigationEdge Edge, EUINavigation Direction, const FNavigationReply& DefaultReply)
 {
-	// What the designer set on the widget, and Tab order, stand.
+	// What the designer set on the widget stands. Tab and Shift+Tab are bounded as the directions are, so they can't reach what's under a
+	// menu either.
 	const bool bDirectional = Direction == EUINavigation::Left || Direction == EUINavigation::Right || Direction == EUINavigation::Up || Direction == EUINavigation::Down;
-	if (!bDirectional || DefaultReply.GetBoundaryRule() != EUINavigationRule::Escape)
+	const bool bTabOrder = Direction == EUINavigation::Next || Direction == EUINavigation::Previous;
+	if ((!bDirectional && !bTabOrder) || DefaultReply.GetBoundaryRule() != EUINavigationRule::Escape)
 	{
 		return DefaultReply;
 	}
 
-	// Slate looks for the next widget only inside the widget answering Stop or Wrap, so focus can't leave it.
+	// Slate looks for the next widget only inside the widget answering Stop or Wrap, in Tab order too, so focus can't leave it.
 	switch (Edge)
 	{
 	case EModularNavigationEdge::Stop:

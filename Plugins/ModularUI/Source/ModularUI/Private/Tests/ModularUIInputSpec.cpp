@@ -325,6 +325,69 @@ void FModularUIInputSpec::Define()
 		});
 	});
 
+	Describe("A double-click on a widget that just opened", [this]()
+	{
+		It("is kept from what's on it while it's the second click of the click that opened it", [this]()
+		{
+			TestTrue(TEXT("At once"), ModularUI::ShouldKeepDoubleClick(0.0, /*bLeftButton*/ true, /*bClosing*/ false));
+			TestTrue(TEXT("Just before half a second"), ModularUI::ShouldKeepDoubleClick(0.49, true, false));
+		});
+
+		It("reaches what's on it from half a second after it opened", [this]()
+		{
+			TestFalse(TEXT("Half a second"), ModularUI::ShouldKeepDoubleClick(ModularUI::OpeningDoubleClickTime, true, false));
+			TestFalse(TEXT("A second"), ModularUI::ShouldKeepDoubleClick(1.0, true, false));
+		});
+
+		It("lets a quick second press of another mouse button through, such as an Extra Back Key going Back again", [this]()
+		{
+			TestFalse(TEXT("Not the left button"), ModularUI::ShouldKeepDoubleClick(0.1, /*bLeftButton*/ false, false));
+		});
+
+		It("is kept, whatever the button and the time, while the widget closes", [this]()
+		{
+			TestTrue(TEXT("Left, long after it opened"), ModularUI::ShouldKeepDoubleClick(10.0, true, /*bClosing*/ true));
+			TestTrue(TEXT("Another button"), ModularUI::ShouldKeepDoubleClick(10.0, false, true));
+		});
+	});
+
+	Describe("A prompt's answers waiting for the pointer", [this]()
+	{
+		It("wait until the pointer has moved 2 pixels from where it was as the prompt opened", [this]()
+		{
+			FModularPromptPressWait Wait;
+			TestFalse(TEXT("Not waiting before the prompt opens"), Wait.IsWaiting());
+			Wait.Start(FVector2D(100.0, 100.0));
+			TestTrue(TEXT("Waiting as it opens"), Wait.IsWaiting());
+			Wait.OnPointerAt(FVector2D(100.0, 100.0));
+			TestTrue(TEXT("Still, such as content changing under it"), Wait.IsWaiting());
+			Wait.OnPointerAt(FVector2D(101.0, 101.0));
+			TestTrue(TEXT("One pixel each way"), Wait.IsWaiting());
+			Wait.OnPointerAt(FVector2D(102.0, 100.0));
+			TestFalse(TEXT("Two pixels"), Wait.IsWaiting());
+		});
+
+		It("stay ready once the pointer has moved, even back to where it was", [this]()
+		{
+			FModularPromptPressWait Wait;
+			Wait.Start(FVector2D(100.0, 100.0));
+			Wait.OnPointerAt(FVector2D(100.0, 103.0));
+			Wait.OnPointerAt(FVector2D(100.0, 100.0));
+			TestFalse(TEXT("Back where it was"), Wait.IsWaiting());
+		});
+
+		It("wait again from where the pointer is as the next prompt opens, and not once the prompt closes", [this]()
+		{
+			FModularPromptPressWait Wait;
+			Wait.Start(FVector2D(100.0, 100.0));
+			Wait.OnPointerAt(FVector2D(110.0, 100.0));
+			Wait.Start(FVector2D(110.0, 100.0));
+			TestTrue(TEXT("The next prompt"), Wait.IsWaiting());
+			Wait.Stop();
+			TestFalse(TEXT("Closed"), Wait.IsWaiting());
+		});
+	});
+
 	Describe("Confirm style", [this]()
 	{
 		It("is the entry's own, or the menu's for Menu Default", [this]()

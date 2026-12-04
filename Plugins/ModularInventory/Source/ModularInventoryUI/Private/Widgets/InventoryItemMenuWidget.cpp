@@ -2,9 +2,13 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
+#include "CommonInputSubsystem.h"
+#include "CommonInputTypeEnum.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
@@ -21,6 +25,7 @@
 #include "Widgets/InventoryItemActionButton.h"
 #include "Widgets/InventoryItemWidget.h"
 #include "Widgets/InventoryScreenWidget.h"
+#include "Widgets/ModularButton.h"
 
 void UInventoryItemMenuWidget::PostLoad()
 {
@@ -94,6 +99,43 @@ void UInventoryItemMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& Comp
 	if (bAnyInputAction && !ModularUI::IsEnhancedInputSupportEnabled())
 	{
 		CompileLog.Warning(LOCTEXT("ItemActionKeysIgnored", "The item actions' input actions do nothing while Common UI's Enable Enhanced Input Support is off, in Project Settings > Game > Common Input Settings."));
+	}
+
+	// Two button classes show in an item menu's defaults, for two jobs.
+	if (EntryButtonClass && !Gathered.IsEmpty())
+	{
+		CompileLog.Note(LOCTEXT("EntryButtonClassForActions", "Entry Button Class is set, but it's only for entries Add Entry makes. The actions are listed on the buttons placed under their Button Name, or else on buttons made from Action Button Class in Action Panel."));
+	}
+}
+
+void UInventoryItemMenuWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// Each action goes on the button its Button Name names, else on one made from Action Button Class in Action Panel. Without either, it's never
+	// listed, which would otherwise only be logged as the menu opens.
+	TArray<UInventoryItemAction*> Gathered;
+	GatherActions(Gathered);
+	const bool bCanMakeButtons = ActionButtonClass && BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryItemMenuWidget, ActionPanel)) != nullptr;
+	for (const UInventoryItemAction* Action : Gathered)
+	{
+		if (!Action)
+		{
+			continue;
+		}
+		const FText ActionName = Action->DisplayName.IsEmpty() ? FText::FromString(Action->GetName()) : Action->DisplayName;
+		const UWidget* Named = Action->ButtonName.IsNone() ? nullptr : BlueprintWidgetTree.FindWidget(Action->ButtonName);
+		const bool bPlaced = Named && Named->IsA<UCommonButtonBase>();
+		if (!bPlaced && !bCanMakeButtons)
+		{
+			CompileLog.Warning(FText::Format(LOCTEXT("ActionListedNowhere", "{0} has no button placed for it, and the menu has no Action Button Class, or no panel named ActionPanel, to make one in, so it's never listed. Place a button named as its Button Name, or set Action Button Class and name a panel ActionPanel."),
+				ActionName));
+		}
+		else if (!bPlaced && !Action->ButtonName.IsNone())
+		{
+			CompileLog.Warning(FText::Format(LOCTEXT("ActionButtonNotFound", "{0}'s Button Name is {1}, but no button in the designer has that name, so the action goes on a button made in Action Panel instead. Rename the button, or clear Button Name."),
+				ActionName, FText::FromName(Action->ButtonName)));
+		}
 	}
 }
 
@@ -169,6 +211,10 @@ void UInventoryItemMenuWidget::NativeOnActivated()
 
 	RegistryListener.Bind(this, FOnInventoryRegistryChanged::FDelegate::CreateUObject(this, &ThisClass::HandleRegistryChanged));
 	BindScreen(Screen.Get());
+	if (UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer()))
+	{
+		Input->OnInputMethodChangedNative.AddUObject(this, &ThisClass::HandleInputMethodChanged);
+	}
 }
 
 void UInventoryItemMenuWidget::NativeOnDeactivated()
@@ -176,6 +222,12 @@ void UInventoryItemMenuWidget::NativeOnDeactivated()
 	PressedItemWidget.Reset();
 	PressedItem = FInventoryItemHandle();
 	RegistryListener.Unbind();
+	if (UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer()))
+	{
+		Input->OnInputMethodChangedNative.RemoveAll(this);
+	}
+	FTSTicker::GetCoreTicker().RemoveTicker(HoldCheckHandle);
+	HoldCheckHandle = FTSTicker::FDelegateHandle();
 
 	// It stays the menu's screen, should the menu show again from under another, but no longer closes it.
 	if (UInventoryScreenWidget* ClosedOn = Screen.Get())
@@ -294,6 +346,18 @@ void UInventoryItemMenuWidget::RefreshActions()
 		{
 			ActionButton->SetAction(Action, Action->DisplayName, bAvailable, Reason);
 		}
+		else if (UModularButton* PlacedButton = Cast<UModularButton>(Button))
+		{
+			// A placed Modular Button shows the action's name and icon when the action sets them, and the designer's otherwise.
+			if (!Action->DisplayName.IsEmpty())
+			{
+				PlacedButton->SetLabelText(Action->DisplayName);
+			}
+			if (Action->Icon)
+			{
+				PlacedButton->SetIconTexture(Action->Icon);
+			}
+		}
 		if (Action->InputAction)
 		{
 			Button->SetTriggeringEnhancedInputAction(Action->InputAction);
@@ -314,6 +378,7 @@ void UInventoryItemMenuWidget::RefreshActions()
 		Shown.Button = Button;
 		Shown.bAvailable = bAvailable;
 		Shown.UnavailableReason = Reason;
+		Shown.bWantsHold = bWantsHold;
 		Shown.bConfirmsByHold = bConfirmsByHold;
 	}
 
@@ -488,10 +553,57 @@ void UInventoryItemMenuWidget::RunAction(UInventoryItemAction* Action, int32 Cou
 		return;
 	}
 
-	// The menu starts to close first, so it takes no more input and the screen's description is back, and a menu the action opens in the
-	// same stack replaces it at once.
-	CloseMenu();
+	// The menu starts to close first, so it takes no more input and the screen's description is back, and a menu the action opens, such as
+	// Assign Shortcut's, replaces it at once. Only that menu's Open Sound plays then, so this one's Close Sound waits until the action has run,
+	// and plays only if the menu is still closing by itself.
+	CloseWidgetThen(TFunction<void()>(), /*bPlayCloseSound*/ false);
 	Run();
+	if (IsActivated() && IsClosing() && CloseSound)
+	{
+		UGameplayStatics::PlaySound2D(this, CloseSound);
+	}
+}
+
+void UInventoryItemMenuWidget::HandleInputMethodChanged(ECommonInputType InputType)
+{
+	// Checked on the next frame, once the buttons have taken the new input method's hold time.
+	FTSTicker::GetCoreTicker().RemoveTicker(HoldCheckHandle);
+	HoldCheckHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		HoldCheckHandle = FTSTicker::FDelegateHandle();
+		RefreshHoldConfirms();
+		return false;
+	}));
+}
+
+void UInventoryItemMenuWidget::RefreshHoldConfirms()
+{
+	if (!IsActivated() || IsClosing() || IsPrompting())
+	{
+		return;
+	}
+
+	// Each action to be held to confirm is held where the input method in use has a hold time, and asks with its prompt where it hasn't.
+	UCommonButtonBase* Highlighted = GetHighlightedEntry();
+	bool bHighlightedChanged = false;
+	for (FShownAction& Shown : ShownActions)
+	{
+		UCommonButtonBase* Button = Shown.Button.Get();
+		if (!Button || !Shown.bWantsHold)
+		{
+			continue;
+		}
+		const bool bConfirmsByHold = SetEntryConfirmsByHold(*Button, true);
+		bHighlightedChanged |= bConfirmsByHold != Shown.bConfirmsByHold && Button == Highlighted;
+		Shown.bConfirmsByHold = bConfirmsByHold;
+	}
+
+	// The highlighted action says whether it's to be held where it says what it does, so it's described again.
+	if (bHighlightedChanged)
+	{
+		ClearHighlight();
+		HighlightEntry(Highlighted, /*bFocus*/ false);
+	}
 }
 
 // Mouse: Outside Click and Right Click decide what a press off the menu does, as for any context menu. A press passed through goes on to
@@ -560,6 +672,23 @@ FReply UInventoryItemMenuWidget::NativeOnMouseButtonUp(const FGeometry& InGeomet
 		ItemWidget->Click(InMouseEvent);
 	}
 	return FReply::Handled();
+}
+
+void UInventoryItemMenuWidget::NativeOnOpeningDoubleClick(const FPointerEvent& MouseEvent)
+{
+	Super::NativeOnOpeningDoubleClick(MouseEvent);
+
+	// The second click of the click that opened the menu, on the menu's own item: a double-click, one gesture to the player. With the style's
+	// Double Click set, it's what the player meant, so it goes to the item; with Double Click None, the menu stays open.
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	const bool bDoubleClicks = Interaction && Interaction->GetStyle().DoubleClick != EInventoryItemPress::None;
+	const FVector2D Position = MouseEvent.GetScreenSpacePosition();
+	UInventoryItemWidget* ItemWidget = bDoubleClicks && !IsClosing() && !IsPrompting() && !IsOnMenu(Position) ? FindItemWidgetUnder(Position) : nullptr;
+	if (ItemWidget && ItemWidget == GetAnchorWidget())
+	{
+		CloseMenuNow();
+		ItemWidget->DoubleClick(MouseEvent);
+	}
 }
 
 FReply UInventoryItemMenuWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)

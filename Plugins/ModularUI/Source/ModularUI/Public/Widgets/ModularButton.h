@@ -5,11 +5,15 @@
 #include "CommonButtonBase.h"
 
 #include "ModularButtonHold.h"
+#include "ModularUINavigationState.h"
 
 #include "ModularButton.generated.h"
 
 class UImage;
+class UInputAction;
 class UModularInputKeyWidget;
+class UModularUICursorSubsystem;
+class USoundBase;
 class UTextBlock;
 class UTexture2D;
 
@@ -28,14 +32,14 @@ enum class EModularButtonJustify : uint8
 
 /**
  * A Common UI button with an icon and a label, such as a row of a menu or a tab. The label takes the text style the button Style has for
- * the button's state: normal, hovered, selected or disabled. While hovered, focused on a gamepad, or selected, the icon takes Lit Icon
- * Color.
+ * the button's state: normal, hovered, selected or disabled. While it's its menu's highlight, or selected, the icon takes Lit Icon Color.
  * Put Icon, then Label, in a Horizontal Box, and that Horizontal Box in an Overlay; Justification moves the Horizontal Box within it.
  * Key Widget shows the button's own key, its Triggering Enhanced Input Action. Give it a column of its own, so it never covers the label:
  * an outer Horizontal Box holding that Overlay, filling, then Key Widget at the edge. Context menus and prompts set the label of entries
  * and buttons made from this class, and item menus their keys.
- * While the mouse is over it or focus is on it, its Description shows in the Description Text of the screen it's on, such as what an
- * option of an options menu does.
+ * The highlight, the one thing lit in a menu, is the focused button, as Modular UI's Is Highlight Shown says, while the game's window is the
+ * active one: it shows with Highlight Style, Highlight Sound plays as the player makes it the highlight, and while it's the highlight, its
+ * Description shows in the Description Text of the screen it's on, such as what an option of an options menu does.
  * With Requires Hold, it has to be held to be pressed, such as for hold to confirm: Hold Fill shows the hold, and the button's own key holds
  * too, through the Modular UI Hold Subsystem. Buttons without Requires Hold behave as they always did.
  */
@@ -66,8 +70,34 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Modular Button|Hold")
 	float GetHoldProgress() const { return Hold.GetProgress(); }
 
+	/** Whether the button is its menu's highlight now, so it shows Highlight Style, as Modular UI's Is Highlight Shown says. */
+	UFUNCTION(BlueprintPure, Category = "Modular Button")
+	bool IsHighlighted() const { return bHighlighted; }
+
+	/**
+	 * Sets the look the button has while it isn't the highlight, its Style, such as one for an action that can't run now. While it's the
+	 * highlight, Highlight Style shows instead, if it has one. Use it rather than Set Style, whose look the highlight would replace.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Modular Button")
+	void SetBaseStyle(TSubclassOf<UCommonButtonStyle> InStyle);
+
+	/** The look the button has while it isn't the highlight: its Style, or what Set Base Style set since. */
+	UFUNCTION(BlueprintPure, Category = "Modular Button")
+	TSubclassOf<UCommonButtonStyle> GetBaseStyle() const { return BaseStyle; }
+
+	/**
+	 * Whether the button can ever be the highlight. True by default; false for a button that never takes focus, such as a tab, which then
+	 * never shows Highlight Style, isn't asked for one, and never takes focus from the pointer.
+	 */
+	virtual bool CanBeHighlighted() const { return true; }
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+#endif
+
 protected:
 	//~ Begin UUserWidget Interface
+	virtual void NativeOnInitialized() override;
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -101,8 +131,27 @@ protected:
 	void OnHoldProgress(float Progress);
 
 	/**
+	 * The look shown while the button is the highlight: Highlight Style. Override it to show another for a state of the button's own, such as
+	 * an action that can't run now, and call Refresh Highlight Style as that state changes.
+	 */
+	virtual TSubclassOf<UCommonButtonStyle> GetHighlightStyleToShow() const { return HighlightStyle; }
+
+	/** Shows Get Highlight Style To Show while the button is the highlight, and its base style otherwise, such as after either changed. */
+	void RefreshHighlightStyle();
+
+	/**
+	 * The input action whose key Key Widget shows: by default the button's own, its Triggering Enhanced Input Action. Override it to show
+	 * another key, such as the key of a slot the button stands for, without that key pressing the button; call Refresh Key Widget as it
+	 * changes. Null collapses Key Widget.
+	 */
+	virtual const UInputAction* GetKeyWidgetInputAction() const;
+
+	/** Shows Get Key Widget Input Action's key in Key Widget while the button can be pressed, or nothing. */
+	void RefreshKeyWidget();
+
+	/**
 	 * Shows Icon Texture at the Image Size set on it in the designer, or the size of a Size Box around it, tinted Icon Color, or Lit Icon
-	 * Color while the button is hovered or selected. Without a texture it collapses, with whatever holds it beside the label.
+	 * Color while the button is the highlight or selected. Without a texture it collapses, with whatever holds it beside the label.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
 	TObjectPtr<UImage> Icon;
@@ -113,9 +162,10 @@ protected:
 
 	/**
 	 * Shows the button's own key, its Triggering Enhanced Input Action, such as an item action's key on its button in an item menu, in a
-	 * Modular Input Key Widget of your own, so buttons show keys as the rest of the game does. Collapsed while the button has no such action,
-	 * and while it's disabled, unless Display Input Action When Not Interactable is ticked. Its own Show On says which devices it shows the
-	 * key for, such as Gamepad on a menu the mouse clicks. Use it instead of Common UI's Input Action Widget, not as well.
+	 * Modular Input Key Widget of your own, so buttons show keys as the rest of the game does. Buttons made for something else may show
+	 * another key there, such as a slot's. Collapsed while the button has no such action, and while it's disabled, unless Display Input Action
+	 * When Not Interactable is ticked. Its own Show On says which devices it shows the key for, such as Gamepad on a menu the mouse clicks. Use
+	 * it instead of Common UI's Input Action Widget, not as well.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
 	TObjectPtr<UModularInputKeyWidget> KeyWidget;
@@ -129,9 +179,31 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	FLinearColor IconColor = FLinearColor::White;
 
-	/** The icon's tint while the button is hovered, focused on a gamepad, or selected, such as the open tab. */
+	/** The icon's tint while the button is its menu's highlight, as Highlight Style shows, or selected, such as the open tab. */
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	FLinearColor LitIconColor = FLinearColor::Black;
+
+	/**
+	 * The look used instead of Style while the button is its menu's highlight, the one thing lit in a menu: while it has focus and the player
+	 * steps to it with the keys or a gamepad, points at it, or, with Always Show Highlight on (Project Settings > Plugins > Modular UI >
+	 * Highlight), whatever put focus on it, such as the menu opening on it. Never while another window has the keyboard. Give it the lit look
+	 * in Normal Base and Normal Hovered alike, as the pointer is often on the highlight, and give Style a Normal Hovered equal to its Normal
+	 * Base, so a button under a still pointer doesn't look lit without being the highlight. Make the change easy to see, as WCAG 2.4.13 asks:
+	 * at least 3:1 contrast between the two looks, over at least a 2-pixel outline around the button or a fill of it. Empty, the button shows
+	 * the highlight only through Style's hovered look, while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on
+	 * it. Needs a Style, the look it goes back to.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Modular Button")
+	TSubclassOf<UCommonButtonStyle> HighlightStyle;
+
+	/**
+	 * Played once each time the player makes the button the highlight: the pointer moving onto it, or the keys or a gamepad stepping to it.
+	 * Never as the game puts the highlight there itself, such as as a menu opens on it, or focus comes back to it after a dialog, and never
+	 * as the pointer comes back onto it while it's still the highlight. Use it for the tick of a step, rather than a Hovered sound in Style or
+	 * Highlight Style, which Common UI plays each time the cursor enters the button, the cursor hidden on the highlight included.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Modular Button")
+	TObjectPtr<USoundBase> HighlightSound;
 
 	/**
 	 * Where the icon and label sit in the button, together. A label that wraps lines up its lines the same way. As Designed leaves both as
@@ -142,7 +214,8 @@ protected:
 
 	/**
 	 * What the button does, such as "Adjust mouse and keyboard control settings.", shown in the Description Text of the screen it's on
-	 * while the mouse is over it or focus is on it. Empty leaves Description Text to the rest.
+	 * while the button is the highlight. A button that can't be the highlight, such as a tab, shows it while the pointer is on it and nothing
+	 * on the screen is highlighted. Empty leaves Description Text to the rest.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Modular Button", meta = (MultiLine = true))
 	FText Description;
@@ -181,20 +254,60 @@ private:
 	void FitHoldFill();
 
 	/** Tells the screen it's on that it's highlighted, or isn't any more, for its Description Text. */
-	void SetHighlightedForDescription(bool bHighlighted);
+	void SetHighlightedForDescription(bool bInHighlighted);
 
-	void SetHoverLit(bool bInHoverLit);
+	/**
+	 * For a button that can't be the highlight, such as a tab: says what it does in the screen's Description Text while the pointer is on it
+	 * and nothing on the screen shows the highlight, so the line describes the highlight whenever there is one. With bDescriptionChanged, it
+	 * says the new Description at once while it's saying the last one.
+	 */
+	void RefreshHoverDescription(bool bDescriptionChanged = false);
+
+	/**
+	 * Works out again whether the button is the highlight, as Modular UI's highlight rule says, from its own focus and hover, as Slate tells a
+	 * button of a focus change before it records it, and shows it.
+	 */
+	void RefreshHighlight();
+
+	/**
+	 * Refresh Highlight Style's work. With bAdoptStyleSetElsewhere, a style shown now that's neither the base look nor the highlight look, such as
+	 * one set with Set Style, becomes the base look first; Set Base Style passes false, as the look shown then is the last base look.
+	 */
+	void ApplyHighlightStyle(bool bAdoptStyleSetElsewhere);
+
+	void HandleNavigationInputChanged(EModularNavigationInput NavigationInput);
+	void HandleGameWindowActiveChanged(bool bActive);
+
 	void RefreshIconColor();
 	void ApplyTextStyle();
 	void ApplyJustification();
 
-	/** Shows the button's own key in Key Widget while it can be pressed, or nothing. */
-	void RefreshKeyWidget();
 
 	/** The widget beside the label that holds the icon, such as a Size Box around it, or the icon itself. */
 	UWidget* FindIconInRow() const;
 
-	bool bHoverLit = false;
+	/** The look while it isn't the highlight: Style as the button was made, or what Set Base Style set since. */
+	UPROPERTY(Transient)
+	TSubclassOf<UCommonButtonStyle> BaseStyle;
+
+	/** The highlight look the button last took, so it's never mistaken for a style set some other way. None while it isn't the highlight. */
+	UPROPERTY(Transient)
+	TSubclassOf<UCommonButtonStyle> ShownHighlightStyle;
+
+	// What the highlight rule reads: focus on the button or inside it, and the pointer on it.
+	bool bInFocusPath = false;
+	bool bHovered = false;
+
+	/** The button is the highlight. */
+	bool bHighlighted = false;
+
+	/** A button that can't be the highlight says what it does in the screen's Description Text, as the pointer is on it. */
+	bool bDescribingOnHover = false;
+
+	/** The player's navigation input, and whether their game window is the active one, watched while the button is constructed. */
+	FDelegateHandle NavigationInputHandle;
+	FDelegateHandle GameWindowHandle;
+	TWeakObjectPtr<UModularUICursorSubsystem> WatchedCursor;
 
 	FModularButtonHold Hold;
 };

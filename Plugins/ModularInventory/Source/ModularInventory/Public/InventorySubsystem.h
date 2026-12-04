@@ -295,6 +295,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Operations")
 	bool MoveItemTo(FInventoryItemHandle Item, FInventoryContainerHandle Container, const FInventoryPlacement& Placement, int32 Count, EInventoryError& OutError);
 
+	/**
+	 * Moves to the placement in a grid like Move Item To, but the items in the way move aside instead of the move failing: into the space the
+	 * item leaves, keeping their places beside one another, or with Anywhere In Grid, to the nearest free spot in the grid. Out Moves says
+	 * where each went. All or nothing: Occupied when nothing can move aside, such as for part of a stack or an item from another container
+	 * without Anywhere In Grid, and No Space when an item in the way has nowhere to go. Count 0 moves the whole stack.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Inventory|Operations")
+	bool MoveItemMakingRoom(FInventoryItemHandle Item, FInventoryContainerHandle Container, const FInventoryPlacement& Placement, int32 Count,
+		bool bAnywhereInGrid, TArray<FInventoryItemMove>& OutMoves, EInventoryError& OutError);
+
 	/** Tops up stacks in all the containers, then takes the first free spot. Count 0 moves the whole stack. With Allow Partial, the rest stays behind. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Operations")
 	bool MoveItemToContainers(FInventoryItemHandle Item, const TArray<FInventoryContainerHandle>& Containers, int32 Count, bool bAllowPartial, EInventoryError& OutError);
