@@ -79,7 +79,7 @@ enum class EInventoryActionAvailability : uint8
  * bars to show. Back stops choosing an item, or puts back the held item, before it closes the screen; while an item is held, action bars show
  * Back's key named Put Back Display Name. Closing the screen, or leaving the page with the items, puts the held item back as it starts, with
  * Put Back, and closing drops whatever was chosen. A right-click or the mouse wheel anywhere on it can put back or turn the held item, as the
- * style says.
+ * style says, a right-click during a mouse drag too.
  * An item asking for its menu opens Item Menu Class on Item Menu Layer, or in Item Menu Stack.
  * Description Text, the line along the bottom of the screen, says what the player can do now: what the highlighted option of an item menu
  * open over it does, or what to do with the held item or the item being chosen for, such as where the held item can't go and why, or what
@@ -119,6 +119,13 @@ public:
 
 	/** Open Item Menu, with Init Menu setting the menu up before it's given its item and shows, such as the recipes a recipe menu lists. */
 	UInventoryItemMenuWidget* OpenItemMenuWith(FInventoryItemHandle Item, TSubclassOf<UInventoryItemMenuWidget> MenuClass, TFunctionRef<void(UInventoryItemMenuWidget&)> InitMenu);
+
+	/**
+	 * While a mouse drag holds an item, puts it down where the pointer aims, as letting go of the mouse button there would, such as for Accept
+	 * pressed while the button is still down. The cell aimed at takes the highlight first, so what's put down there has it as the hold ends.
+	 * False while no mouse drag holds an item, or where the item can't go, which is refused.
+	 */
+	bool PlaceDraggedItem();
 
 	/**
 	 * Whether the items are on screen, such as on a tabbed screen while their tab is open. While they aren't, item menus and the screen's
@@ -255,6 +262,14 @@ protected:
 	virtual bool IsHighlightShownOn(const UWidget& Widget) const override;
 
 	virtual void NativeOnNavigationInputChanged(EModularNavigationInput NavigationInput) override;
+
+	/**
+	 * A right-click during a mouse drag, which Slate passes to no widget, does what it does without the drag: Interaction Style's Held Right
+	 * Click first, so Put Back puts the held item back, which ends the drag, and Rotate turns it as the drag goes on; otherwise the quick slot
+	 * or item under the pointer does what a right-click on it does; otherwise the base answers, going Back for one of the project's Extra Back
+	 * Keys. Other buttons go to the base.
+	 */
+	virtual bool NativeOnPressDuringDrag(const FPointerEvent& Press) override;
 	//~ End UModularActivatableWidget Interface
 
 	/**
@@ -266,7 +281,8 @@ protected:
 	/**
 	 * Binds the input action while bBound, with Register Input Action, so one with a Hold trigger holds, and unbinds it otherwise. A null
 	 * action is never bound. Action bars show it while bShouldDisplayInActionBar, named Display Name, or its input action's Description while
-	 * that's empty; Common UI sets both as it binds an action, so a binding whose either changes is bound again.
+	 * that's empty. A binding whose name, or whether it shows, changes is bound again, as an action bar that keeps the button of an action it
+	 * shows, such as a Modular Bound Action Bar, shows a new name only for a new binding.
 	 */
 	void SetActionBound(FUIActionBindingHandle& Handle, const UInputAction* InputAction, bool bBound, const FSimpleDelegate& Handler,
 		bool bShouldDisplayInActionBar = true, const FText& DisplayName = FText::GetEmpty());
@@ -403,7 +419,8 @@ protected:
 	// Sound
 	/**
 	 * Played while this screen is active: as the player moves the highlight onto an item or an empty spot, and for what happens to the held
-	 * item. Each is optional. Open Sound and Close Sound, under Modular UI, play as the screen opens and closes.
+	 * item. Each is optional, and Move Held Interval paces Move Held with the mouse and a gamepad. Open Sound and Close Sound, under Modular UI,
+	 * play as the screen opens and closes.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Sound")
 	FInventoryUISounds Sounds;
@@ -545,16 +562,32 @@ private:
 	/** The highlight moved, for Hover Item and Hover Empty Spot. */
 	void HandleHighlightMoved(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bByPlayer);
 
+	/**
+	 * The spot with focus started or stopped showing the highlight, as the Inventory UI Subsystem's Is Hovered Item Highlighted says: once it's
+	 * out, the next spot the player moves it to sounds, the same one included.
+	 */
+	void HandleHighlightShownChanged();
+
 	void PlayInventorySound(USoundBase* Sound) const;
 
-	/** Puts back or turns the held item for a right-click, as Held Right Click says. False when it's for nothing here. */
+	/**
+	 * Puts back or turns the held item for a right-click, as Held Right Click says, with or without a mouse drag. False when it's for nothing
+	 * here.
+	 */
 	bool HandleHeldRightClick(const FPointerEvent& InMouseEvent);
+
+	/**
+	 * For a right-click during a mouse drag, which Slate passes to no widget: the quick slot or item under the pointer does what a right-click
+	 * on it does, the innermost first, as Slate would pass the press on without the drag. False when none of them uses it.
+	 */
+	bool RightClickUnderPointer(const FPointerEvent& Press);
 
 	void HandleInputMethodChanged(ECommonInputType InputType);
 
 	/**
 	 * An item menu the screen opened closed: focus comes back to its item's cell, or to the cell aimed at last if the item went, for every
-	 * input, once the screen takes input again (Get Focus Return Target). Not for one another replaced.
+	 * input, once the screen takes input again (Get Focus Return Target). Its item stays selected until the highlight shows again, with Always
+	 * Show Highlight on or while the player steps, and is otherwise let go at once. Not for one another replaced.
 	 */
 	void HandleItemMenuDeactivated(TWeakObjectPtr<UInventoryItemMenuWidget> Menu);
 
@@ -566,14 +599,16 @@ private:
 
 	/**
 	 * Binds Confirm to act on the hovered item, for the mouse and keyboard, while bBound, whether or not Confirm Display Name names it: the
-	 * name only says whether action bars show it.
+	 * name only says whether action bars show it. Confirm is Accept, which Common UI binds once per widget: the hidden Accept Modular UI binds
+	 * for Is Taking Input is let go of while Confirm is bound, and Set Confirm Shown's Confirm has to be unbound before Confirm is bound.
 	 */
 	void SetConfirmBound(bool bBound);
 
 	/**
-	 * Names Back Put Back Display Name in action bars while bHolding, and as before otherwise. Common UI names a binding, and says whether it
-	 * shows, as it binds it, and binds an action once per widget, so the screen binds Back again in place of the binding Common UI made for it
-	 * as a back handler, the first time it's named, and keeps its own until it's destructed.
+	 * Names Back Put Back Display Name in action bars while bHolding, and otherwise shows and names it as Common UI does, as Is Back Action
+	 * Displayed In Action Bar and Override Back Action Display Name say. Common UI binds an action once per widget, so the first time Back is
+	 * named, the screen unbinds the binding Common UI made for it as a back handler, found by its Enhanced Input action or its data table row,
+	 * and binds its own, which it keeps until it's destructed, bound again for each change of name.
 	 */
 	void RefreshBackBinding(bool bHolding);
 
@@ -617,6 +652,12 @@ private:
 	 */
 	FInventoryItemHandle ReturnItem;
 
+	/**
+	 * The item whose item menu closed, kept selected until the highlight shows on a spot again as focus comes back, then let go. Unset while
+	 * there's none to let go.
+	 */
+	FInventoryItemHandle SelectionToClear;
+
 	/** The page the items are shown on now, or none while they aren't. -1 without Pages. */
 	TOptional<int32> ShownItemsPage;
 
@@ -626,11 +667,30 @@ private:
 	 */
 	TMap<int32, FHighlightSpot> PageHighlights;
 
-	/** The spot the highlight was last on, as it moved, so an item sounds once whichever of its cells the highlight crosses. */
+	/**
+	 * The spot the highlight was last on, as it moved, so an item sounds once whichever of its cells the highlight crosses, until the highlight
+	 * goes out.
+	 */
 	FHighlightSpot HighlightSpot;
 
-	/** The held item and where it would land, as the screen last saw them, so Move Held plays once for each step. */
+	/**
+	 * Whether the highlight still shows on Highlight Spot. False once no spot shows it, such as while the pointer is over nothing with Always
+	 * Show Highlight off, while an item is held, or while a menu or another button has the highlight, so the next spot the player moves it to
+	 * sounds, the same one included.
+	 */
+	bool bHighlightSpotShown = false;
+
+	/** The held item and where it would land, as the screen last saw them, so Move Held plays at most once for each step. */
 	InventoryWidgets::FInventoryHeldStep LastHeldStep;
+
+	/**
+	 * When Move Held last played, in FPlatformTime::Seconds, for Move Held Interval: unset until it plays for the item held now, so the first
+	 * step of each item held plays it at once.
+	 */
+	TOptional<double> LastMoveHeldTime;
+
+	/** The frame Move Held last played in, by GFrameCounter, so it plays once a frame at most, whatever item is held. Unset until it first plays. */
+	TOptional<uint64> LastMoveHeldFrame;
 
 	/** Where the mouse wheel last tried to turn the held item and couldn't, with that item, so the refusal answers once for each spot. */
 	TOptional<FHighlightSpot> WheelRefusal;
@@ -659,7 +719,10 @@ private:
 	/** The screen's own Back binding is named Put Back Display Name now. */
 	bool bBackNamedPutBack = false;
 
-	/** Common UI refused the screen's own Back binding, so Back stays Common UI's, unnamed, until the screen is constructed again. */
+	/**
+	 * Common UI refused the screen's own Back binding, as it can't bind Back for the screen at all, such as without a Back in the project's
+	 * Common UI Input Data, so the screen leaves Back as it is until it's constructed again.
+	 */
 	bool bBackBindingRefused = false;
 
 #if WITH_EDITORONLY_DATA

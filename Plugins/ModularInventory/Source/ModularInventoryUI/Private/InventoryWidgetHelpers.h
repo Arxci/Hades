@@ -5,6 +5,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/Image.h"
 #include "Engine/AssetManager.h"
+#include "Engine/DataTable.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
@@ -161,9 +162,10 @@ namespace InventoryWidgets
 
 	/**
 	 * The sound the highlight moving to a spot plays: Hover Item onto an item, Hover Empty Spot onto an empty grid cell, slot or list entry,
-	 * read at the spot it moved to. Only when the player moved it, the pointer moving onto the spot, a click or a step, and only to a new spot:
-	 * an item counts once, whichever of its cells the highlight crosses. Nothing when the game puts it there, such as as a screen opens, and
-	 * nothing while an item is held, as the held item drawn where it would land is the highlight then.
+	 * read at the spot it moved to. Only when the player moved it, the pointer moving onto the spot, a click or a step, and only to a new spot,
+	 * bSameSpot false, as Is Same Highlight Spot says: an item counts once, whichever of its cells the highlight crosses, until the highlight
+	 * goes out. Nothing when the game puts it there, such as as a screen opens, and nothing while an item is held, as the held item drawn where
+	 * it would land is the highlight then.
 	 */
 	inline EInventoryHighlightSound GetHighlightSound(bool bByPlayer, bool bHolding, bool bSameSpot, bool bHasItem)
 	{
@@ -172,6 +174,35 @@ namespace InventoryWidgets
 			return EInventoryHighlightSound::None;
 		}
 		return bHasItem ? EInventoryHighlightSound::HoverItem : EInventoryHighlightSound::HoverEmptySpot;
+	}
+
+	/**
+	 * Whether the highlight moving to a spot stays on the spot it was last on, for its sound: the same item, whichever of its cells, or the
+	 * same empty spot, the same container and placement with no item there, read at the spot itself. Never once the highlight went out since,
+	 * bLastShown false, such as as the pointer left the item for nothing with Always Show Highlight off, or as a menu or another button took
+	 * the highlight: the player bringing it back to the same spot hears it again.
+	 */
+	inline bool IsSameHighlightSpot(bool bLastShown, const FInventoryItemHandle& LastItem, const FInventoryContainerHandle& LastContainer,
+		const FInventoryPlacement& LastPlacement, const FInventoryItemHandle& Item, const FInventoryContainerHandle& Container,
+		const FInventoryPlacement& Placement)
+	{
+		if (!bLastShown)
+		{
+			return false;
+		}
+		return Item.IsSet() ? Item == LastItem : !LastItem.IsSet() && Container == LastContainer && Placement == LastPlacement;
+	}
+
+	/**
+	 * Whether the pointer is on a grid's cell at Cell, as the grid last saw it: Pointed is the cell under the pointer, half of each gap
+	 * around it included, unset while the pointer is on none of the grid's cells. On the cell under it, and on every other cell under the same
+	 * item, as an item's cells are one place for the pointer, so the highlight stays on an item as the pointer crosses its cells. Pointed Item
+	 * and Cell Item are the items over the two cells, unset over an empty one: an empty cell is only ever pointed at itself.
+	 */
+	inline bool IsPointerOnGridCell(const TOptional<FIntPoint>& Pointed, const FIntPoint& Cell, const FInventoryItemHandle& PointedItem,
+		const FInventoryItemHandle& CellItem)
+	{
+		return Pointed.IsSet() && (Pointed.GetValue() == Cell || (PointedItem.IsSet() && PointedItem == CellItem));
 	}
 
 	/** Where the highlight starts as an inventory screen opens. See Get Highlight Start. */
@@ -235,6 +266,106 @@ namespace InventoryWidgets
 			return FIntPoint(From.X, Last.Y);
 		default:
 			return From;
+		}
+	}
+
+	/**
+	 * The top-left cell a held item Held Size cells big, held by its Grab Cell, lands on in a grid when aimed at Aimed, before any snap onto an
+	 * item of its size: its grab cell on Aimed, moved in from the edges so the whole item is inside Usable Size, the grid's columns and its rows
+	 * down to the last with an unlocked cell. Along a side the item is longer than Usable Size, it starts at the grid's first cell that way.
+	 */
+	inline FIntPoint GetHeldItemLandingCell(const FIntPoint& Aimed, const FIntPoint& GrabCell, const FIntPoint& HeldSize, const FIntPoint& UsableSize)
+	{
+		const FIntPoint LastCell = (UsableSize - HeldSize).ComponentMax(FIntPoint::ZeroValue);
+		return (Aimed - GrabCell).ComponentMax(FIntPoint::ZeroValue).ComponentMin(LastCell);
+	}
+
+	/**
+	 * Whether a held item Held Size cells big, with its top-left on Landing, covers only cells that Is Cell Usable says it may cover, such as a
+	 * grid's unlocked cells.
+	 */
+	inline bool CoversOnlyUsableCells(const FIntPoint& Landing, const FIntPoint& HeldSize, TFunctionRef<bool(const FIntPoint&)> IsCellUsable)
+	{
+		for (int32 Y = 0; Y < HeldSize.Y; ++Y)
+		{
+			for (int32 X = 0; X < HeldSize.X; ++X)
+			{
+				if (!IsCellUsable(Landing + FIntPoint(X, Y)))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/** What Slate's own navigation finds that way from a grid cell, for a step of the held item. See Find Held Item Step. */
+	enum class EInventoryStepFind : uint8
+	{
+		/** Nothing takes focus that way, such as past an edge that stops. */
+		Nothing,
+		/** One of the grid's cells. */
+		Cell,
+		/** A widget that isn't one of the grid's cells, such as a slot beside the grid, past an edge that lets focus leave. */
+		OtherWidget
+	};
+
+	/** What a step of the held item in a grid comes to. See Find Held Item Step. */
+	enum class EInventoryHeldItemStep : uint8
+	{
+		/** Nothing moves: no spot is left for the held item that way, and the edge keeps focus where it is. */
+		Stop,
+		/** Focus goes to the cell found, which aims the held item at itself. */
+		FocusCell,
+		/** The cell found has focus already, so the held item is aimed there directly, and focus stays. */
+		AimFocusedCell,
+		/** Focus goes to the widget found, which isn't one of the grid's cells, such as a slot beside the grid. */
+		Leave
+	};
+
+	/**
+	 * A step of the held item in a grid with the arrow keys or a gamepad, as the grid's cells work it out: Slate's own navigation, repeated from
+	 * Start, the cell the held item is aimed at, past each cell aimed at which the held item would still land on Landing, where it lands now, or
+	 * would cover a cell it can't, such as a locked one, and never twice past the same cell. So every press moves the held item, or does what
+	 * the edge says where no spot is left in the grid that way: Slate's search bounds itself as the grid's and the screen's edges say.
+	 * Find Next is Slate's search that way from the cell it's given, which puts the cell it found, if it found one, in its second argument; Get
+	 * Landing, where the held item lands aimed at a cell; Is Landing Usable, whether it may cover every cell of a landing. Focused is the cell
+	 * with focus. Out Cell is the cell the step goes to, for Focus Cell and Aim Focused Cell.
+	 */
+	inline EInventoryHeldItemStep FindHeldItemStep(const FIntPoint& Start, const FIntPoint& Focused, const FInventoryPlacement& Landing,
+		TFunctionRef<EInventoryStepFind(const FIntPoint&, FIntPoint&)> FindNext, TFunctionRef<FInventoryPlacement(const FIntPoint&)> GetLanding,
+		TFunctionRef<bool(const FInventoryPlacement&)> IsLandingUsable, FIntPoint& OutCell)
+	{
+		TArray<FIntPoint, TInlineAllocator<16>> Passed;
+		Passed.Add(Start);
+		FIntPoint From = Start;
+		for (;;)
+		{
+			FIntPoint Found = FIntPoint::ZeroValue;
+			const EInventoryStepFind Search = FindNext(From, Found);
+			if (Search == EInventoryStepFind::Nothing)
+			{
+				return EInventoryHeldItemStep::Stop;
+			}
+			if (Search == EInventoryStepFind::OtherWidget)
+			{
+				return EInventoryHeldItemStep::Leave;
+			}
+
+			// A cell passed already: the search came round, as an edge that wraps sends it, with no other spot for the held item that way.
+			if (Passed.Contains(Found))
+			{
+				return EInventoryHeldItemStep::Stop;
+			}
+			Passed.Add(Found);
+
+			const FInventoryPlacement FoundLanding = GetLanding(Found);
+			if (FoundLanding != Landing && IsLandingUsable(FoundLanding))
+			{
+				OutCell = Found;
+				return Found == Focused ? EInventoryHeldItemStep::AimFocusedCell : EInventoryHeldItemStep::FocusCell;
+			}
+			From = Found;
 		}
 	}
 
@@ -313,6 +444,27 @@ namespace InventoryWidgets
 			&& Before.bRotated == After.bRotated && (Before.Container != After.Container || Before.Landing != After.Landing);
 	}
 
+	/**
+	 * Whether a step of the held item plays Move Held, as Move Held Interval says, at Now, in seconds, Move Held having last played at Last
+	 * Played, unset while it hasn't played for the item held now. Never while it played this frame already, bPlayedThisFrame, so steps in one
+	 * frame play it once. Otherwise at once for a press of the keys, bKeyPress, as the system's key repeat paces a held key, and for the item's
+	 * first step; and for a step with the mouse or a gamepad, once Interval has passed since it last played. A Now before Last Played, as a
+	 * clock set back gives, plays it, rather than keeping the sound silent until the clock catches up.
+	 */
+	inline bool IsMoveHeldSoundDue(double Now, const TOptional<double>& LastPlayed, float Interval, bool bKeyPress, bool bPlayedThisFrame)
+	{
+		if (bPlayedThisFrame)
+		{
+			return false;
+		}
+		if (bKeyPress || !LastPlayed.IsSet())
+		{
+			return true;
+		}
+		const double Since = Now - LastPlayed.GetValue();
+		return Since < 0.0 || Since >= double(Interval);
+	}
+
 	/** What a mouse drag of the held item that no inventory widget took ends in. See Get Drag Cancel. */
 	enum class EInventoryDragCancel : uint8
 	{
@@ -359,5 +511,47 @@ namespace InventoryWidgets
 			return FVector2D::ZeroVector;
 		}
 		return -(Grabbed / Size).ClampAxes(0.0, 1.0);
+	}
+
+	/**
+	 * Whether Row and Other point at the same row of the same data table, such as an action binding's row and Common UI's Default Back Action,
+	 * compared by the table and the row name. A handle without a table or a row name points at no row, so it matches nothing, not even another
+	 * such handle.
+	 */
+	inline bool IsSameDataTableRow(const FDataTableRowHandle& Row, const FDataTableRowHandle& Other)
+	{
+		return Row.DataTable != nullptr && !Row.RowName.IsNone() && Row.DataTable == Other.DataTable && Row.RowName == Other.RowName;
+	}
+
+	/**
+	 * Whether a right-click on a quick slot empties it: only with Right Click Clears on and an item in the slot, bHasItem, so a right-click on
+	 * an empty slot goes on, such as to Back. While an item is held, bHolding, only with Held Right Click's As Usual: Put Back and Rotate answer
+	 * a right-click anywhere on an inventory screen, a quick slot included, during a mouse drag too, so the slot leaves it to the screen.
+	 */
+	inline bool DoesShortcutRightClickClear(bool bRightClickClears, bool bHasItem, bool bHolding, EInventoryHeldRightClick HeldRightClick)
+	{
+		return bRightClickClears && bHasItem && (!bHolding || HeldRightClick == EInventoryHeldRightClick::AsUsual);
+	}
+
+	/**
+	 * Whether the item whose item menu closed stays selected until the highlight shows again, rather than being let go of at once: while focus
+	 * comes back to it, bFocusReturnsToItem, coming back shows the highlight there, as it does with Always Show Highlight on and while the
+	 * player steps with the keys or a gamepad, and the highlight doesn't show already, bHighlightShownNow. The item then stays lit, by its
+	 * selection and then by the highlight, rather than going dark for the frame or two before focus is back.
+	 */
+	inline bool KeepsSelectionUntilHighlightShows(bool bFocusReturnsToItem, bool bAlwaysShowHighlight, bool bStepping, bool bHighlightShownNow)
+	{
+		return bFocusReturnsToItem && !bHighlightShownNow && (bAlwaysShowHighlight || bStepping);
+	}
+
+	/**
+	 * Whether a press on a spot while an item is held puts the item down at the hold's target rather than on the spot pressed: while the held
+	 * item is drawn at the target, bSnapped, and there's a target, bHasTarget; and always during a mouse drag, bHeldByDrag. A press during a
+	 * drag can only be Accept on the spot with focus, as Slate passes no click then, so the item goes where the drag aims, as letting go there
+	 * would, with or without Snap Held Item; with nothing aimed at, the press is refused.
+	 */
+	inline bool PressPlacesAtTarget(bool bSnapped, bool bHasTarget, bool bHeldByDrag)
+	{
+		return bHeldByDrag || (bSnapped && bHasTarget);
 	}
 }

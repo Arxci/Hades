@@ -4,16 +4,39 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Input/DragAndDrop.h"
+#include "Slate/UMGDragDropOp.h"
 
 #include "Data/InventoryContainerLayout.h"
 #include "Data/InventoryItemDefinition.h"
 #include "InventoryComponent.h"
 #include "InventoryRegistry.h"
 #include "InventorySubsystem.h"
+#include "InventoryWidgetHelpers.h"
 #include "ModularUICursorSubsystem.h"
+#include "Widgets/InventoryDragDropOperation.h"
 
 namespace
 {
+	/**
+	 * Whether the drag and drop Slate runs now is a mouse drag of an inventory item, one whose operation answers to Interaction. Slate wraps a
+	 * UMG drag's operation in its own, so the inventory's operation is found inside it.
+	 */
+	bool IsDragOfInteraction(const UInventoryUISubsystem& Interaction)
+	{
+		if (!FSlateApplication::IsInitialized())
+		{
+			return false;
+		}
+		const TSharedPtr<FDragDropOperation> Content = FSlateApplication::Get().GetDragDroppingContent();
+		if (!Content.IsValid() || !Content->IsOfType<FUMGDragDropOp>())
+		{
+			return false;
+		}
+		const UInventoryDragDropOperation* Operation = Cast<UInventoryDragDropOperation>(StaticCastSharedPtr<FUMGDragDropOp>(Content)->GetOperation());
+		return Operation && Operation->Interaction.Get() == &Interaction;
+	}
+
 	/** Whether the player may take items out of the container, or move them around inside it, as its layout's Player Access says. */
 	bool CanPlayerTakeOut(const FInventoryRegistry& Registry, FInventoryContainerHandle Container)
 	{
@@ -199,6 +222,9 @@ void UInventoryUISubsystem::WatchDragHold()
 
 	// A drag ends with a drop or with Drag Cancelled, which both end the hold. Slate can end one without telling UMG, such as for Escape, as
 	// far as can be known here: the held item then goes back, as it would for Escape, rather than staying held with nothing drawing it.
+	// The hold can also end while its drag goes on, such as for a right-click's Put Back, for Back, or as another item is picked up in its
+	// place: the drag is ended then, at the end of that frame, so it no longer shows and letting go of the mouse button drops nothing. Its Drag
+	// Cancelled finds nothing held by the drag, so it puts nothing back and plays nothing, and the release goes to what's under the pointer.
 	DragHoldWatch = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
 	{
 		const bool bDragging = FSlateApplication::IsInitialized() && FSlateApplication::Get().IsDragDropping();
@@ -210,6 +236,10 @@ void UInventoryUISubsystem::WatchDragHold()
 		if (IsHeldByDrag())
 		{
 			CancelHold();
+		}
+		else if (bDragging && IsDragOfInteraction(*this))
+		{
+			FSlateApplication::Get().CancelDragDrop();
 		}
 		return false;
 	}));
@@ -513,8 +543,9 @@ bool UInventoryUISubsystem::PressPlacement(FInventoryContainerHandle Container, 
 {
 	if (IsHolding())
 	{
-		// Where it's drawn: at the target, for every hold but a mouse drag without Snap Held Item, which is drawn under the cursor.
-		const bool bAtTarget = IsHeldItemSnapped() && TargetContainer.IsSet();
+		// Where it's drawn: at the target, for every hold but a mouse drag without Snap Held Item, which is drawn under the cursor. A press during
+		// a mouse drag puts it where the drag aims, as letting go there would, with or without Snap Held Item.
+		const bool bAtTarget = InventoryWidgets::PressPlacesAtTarget(IsHeldItemSnapped(), TargetContainer.IsSet(), IsHeldByDrag());
 		return PressPlaceHeld(bAtTarget ? TargetContainer : Container, bAtTarget ? TargetPlacement : Placement);
 	}
 
@@ -670,9 +701,8 @@ FInventoryPlacement UInventoryUISubsystem::FitInGrid(FInventoryContainerHandle C
 
 	// The cell it's held by goes on the cell aimed at, moved in from the edges so it fits, rows wholly locked counting as past the edge.
 	const FIntPoint HeldSize = GetHeldSize();
-	const FIntPoint LastCell = (GetUsableGridSize(*Registry, Container, *Record->Layout, HeldSize.Y) - HeldSize).ComponentMax(FIntPoint::ZeroValue);
 	FInventoryPlacement Fitted = Placement;
-	Fitted.Cell = (Placement.Cell - HeldGrabCell).ComponentMax(FIntPoint::ZeroValue).ComponentMin(LastCell);
+	Fitted.Cell = InventoryWidgets::GetHeldItemLandingCell(Placement.Cell, HeldGrabCell, HeldSize, GetUsableGridSize(*Registry, Container, *Record->Layout, HeldSize.Y));
 
 	// With Make Room it lands on the cells aimed at, whatever is there, and the items in its way move instead, so it moves a whole cell at a
 	// time and every cell can be reached.

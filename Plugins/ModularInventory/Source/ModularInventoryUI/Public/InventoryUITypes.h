@@ -61,8 +61,9 @@ enum class EInventoryHoldEvent : uint8
 
 
 /**
- * Sounds an inventory screen plays for what happens to items, and as the player moves the highlight. Each is optional. The screen plays every
- * highlight sound itself, so leave the Hovered sound of grid cells' and slots' button styles empty, or both play.
+ * Sounds an inventory screen plays for what happens to items, and as the player moves the highlight. Each is optional, and Move Held Interval
+ * paces Move Held. The screen plays every highlight sound itself, so leave the Hovered sound of grid cells' and slots' button styles empty, or
+ * both play.
  */
 USTRUCT(BlueprintType)
 struct MODULARINVENTORYUI_API FInventoryUISounds
@@ -70,9 +71,10 @@ struct MODULARINVENTORYUI_API FInventoryUISounds
 	GENERATED_BODY()
 
 	/**
-	 * The player moved the highlight onto an item, with the mouse, the keys or a gamepad, while nothing is held: once per item, not again as
-	 * the highlight crosses another of its cells, and never as the game puts the highlight there itself, such as as the screen opens or a page
-	 * comes back.
+	 * The player moved the highlight onto an item, with the mouse, the keys or a gamepad, while nothing is held: once each time it comes onto
+	 * the item, not again as it crosses another of the item's cells, and again as the player brings it back after it went out, such as after
+	 * the pointer left the item for nothing with Always Show Highlight off, or after another button had the highlight. Never as the game puts
+	 * the highlight there itself, such as as the screen opens, a page comes back or a menu over the screen closes.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> HoverItem;
@@ -90,12 +92,28 @@ struct MODULARINVENTORYUI_API FInventoryUISounds
 
 	/**
 	 * The held item moved on to other cells, or to another slot or entry, as it's aimed: once for each step, such as a tick for each cell it
-	 * moves, with the mouse, the keys or a gamepad. Not as it's picked up, turned or split, which play their own sounds. While an item is held,
-	 * this is the only sound a step plays: Hover Item and Hover Empty Spot play again once it's put down. None, the default, plays nothing, as
-	 * grids played with the mouse are often silent.
+	 * moves, with the mouse, the keys or a gamepad, once a frame at most, and with the mouse and a gamepad at most once each Move Held Interval.
+	 * Not as it's picked up, turned or split, which play their own sounds, nor as it goes with the highlight to the still pointer once a menu
+	 * over the screen closes. While an item is held, this is the only sound a step plays: Hover Item and Hover Empty Spot play again once it's
+	 * put down. None, the default, plays nothing, as grids played with the mouse are often silent.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> MoveHeld;
+
+	/**
+	 * The least time, in seconds, from one Move Held to the next while the mouse or a gamepad's D-pad or stick moves the held item: a quick
+	 * sweep with the mouse can cross a cell each frame, and a diagonal, with the mouse across a cell's corner or with the stick, steps through
+	 * the cell beside it first, so without it their ticks run together. A step sooner than this after the last Move Held moves the held item
+	 * without the sound. Each press of the keys that moves the held item plays Move Held, however soon, so a held key plays it at the pace of the
+	 * system's key repeat, about 30 a second by default on Windows. With any input, steps in the same frame play it once. 0 plays it for each
+	 * step, once a frame at most. Above 0.1, how often the engine repeats a held D-pad direction by default, a held D-pad plays it on fewer
+	 * steps, and above 0.125, how often the engine repeats a stick pushed all the way, so does such a stick. Each Move Held plays to its end,
+	 * so a sound longer than the time from one to the next plays over itself, such as a double tick in a sweep, or most sounds at a held key's
+	 * pace: give the sound a Sound Concurrency with Max Count 1, Resolution Rule Stop Oldest and Retrigger Time 0, so each Move Held cuts off
+	 * the one before and the concurrency adds no pace of its own.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0", UIMax = "0.2", Units = "s", EditCondition = "MoveHeld != nullptr", EditConditionHides))
+	float MoveHeldInterval = 0.06f;
 
 	/** Put down on a free spot. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
@@ -159,18 +177,20 @@ enum class EInventoryItemPress : uint8
 };
 
 
-/** What a right-click does while an item is held. */
+/** What a right-click does while an item is held, during a mouse drag too. */
 UENUM(BlueprintType)
 enum class EInventoryHeldRightClick : uint8
 {
 	/**
-	 * Right Click decides, as with nothing held: with Open Item Menu, a right-click on an item asks for its menu, which puts the held item
-	 * back; with Pick Up, it puts the held item down there, as a click does.
+	 * Right Click decides, as with nothing held, and so does a quick slot's Right Click Clears: with Open Item Menu, a right-click on an item
+	 * asks for its menu, which puts the held item back; with Pick Up, it puts the held item down there, as a click does. A right-click that
+	 * nothing uses goes on, such as to Back with Right Mouse Button in Modular UI's Extra Back Keys, which puts the held item back. The same
+	 * during a mouse drag, which ends once nothing it carries is held.
 	 */
 	AsUsual,
-	/** Puts the held item back where it was. */
+	/** Puts the held item back where it was as the button goes down, and ends a mouse drag that carried it. */
 	PutBack,
-	/** Turns the held item. */
+	/** Turns the held item. A mouse drag goes on. */
 	Rotate
 };
 
@@ -306,7 +326,15 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	bool bSwapPicksUpOther_DEPRECATED = false;
 #endif
 
-	/** What a right-click does while an item is held. Put Back and Rotate work anywhere on an inventory screen. */
+	/**
+	 * What a right-click does while an item is held, during a mouse drag too. Put Back and Rotate work anywhere on an inventory screen, a quick
+	 * slot included. Put Back puts the held item back as the button goes down, and ends a mouse drag that carried it, so letting go of the left
+	 * button then drops nothing. Rotate turns the held item, and a mouse drag goes on. With Rotate, the right button turns the held item rather
+	 * than putting it back, while Modular UI's Back Icon Keys, with Right Mouse Button in it, still shows that button as Back's key in action
+	 * bars, named by the screen's Put Back Display Name while an item is held. Letting go of the right button never puts the held item down
+	 * while the screen takes input: during a mouse drag, Modular UI then keeps the right button's press and release from Slate, which would end
+	 * the drag as a drop at the release.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	EInventoryHeldRightClick HeldRightClick = EInventoryHeldRightClick::AsUsual;
 

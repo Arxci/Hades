@@ -91,12 +91,114 @@ namespace
 		return nullptr;
 	}
 
+	/**
+	 * For a search that repeats Slate's own navigation from Start, a cell's widget: the path to it, in Out Path, and what bounds navigation from
+	 * it, as Find Navigation Boundary In finds it, with its rule in Out Reply. The boundary is arranged in Out Path, so it lasts as long as Out
+	 * Path does. Null when Slate should navigate by itself instead: Start isn't drawn in a window, or a widget around it sends the press
+	 * somewhere of its own, set in the designer. Ask it inside a Scoped Navigation Probe.
+	 */
+	const FArrangedWidget* FindSearchBoundary(const TSharedRef<SWidget>& Start, const FNavigationEvent& Event, FWidgetPath& OutPath, FNavigationReply& OutReply)
+	{
+		OutReply = FNavigationReply::Escape();
+		const FArrangedWidget* Boundary = FSlateApplication::Get().FindPathToWidget(Start, OutPath) && OutPath.Widgets.Num() > 0
+			? FindNavigationBoundaryIn(OutPath, Event, OutReply) : nullptr;
+		const EUINavigationRule Rule = OutReply.GetBoundaryRule();
+		const bool bSearchable = Rule == EUINavigationRule::Escape || Rule == EUINavigationRule::Stop || Rule == EUINavigationRule::Wrap;
+		return bSearchable ? Boundary : nullptr;
+	}
+
+	/** The direction opposite Direction: Down for Up, Right for Left, and the other way round. Invalid for any other, such as Next. */
+	EUINavigation GetOppositeDirection(EUINavigation Direction)
+	{
+		switch (Direction)
+		{
+		case EUINavigation::Up: return EUINavigation::Down;
+		case EUINavigation::Down: return EUINavigation::Up;
+		case EUINavigation::Left: return EUINavigation::Right;
+		case EUINavigation::Right: return EUINavigation::Left;
+		default: return EUINavigation::Invalid;
+		}
+	}
+
+	/** The most steps a wrap takes back across a boundary, in case a layout never ends one. */
+	constexpr int32 MaxWrapSteps = 256;
+
+	/**
+	 * Slate's own search for the next widget that takes focus in Direction from the widget Path ends in, bounded by Boundary with Boundary
+	 * Reply's rule, as Find Search Boundary found them. A search bounded by Stop or Wrap only lands on the bounding widget's own widgets, as
+	 * Slate's does, never on one of another layer drawn over the same space. Wrap is searched as Stop, then, with nothing inside that way, as
+	 * the farthest widget inside the other way, found a step at a time. Slate's own wrap starts again from the boundary's far side, where a
+	 * widget the boundary is drawn in that takes focus, such as the game viewport, can come first and end it: only Slate's own navigation
+	 * can have the search pass over those. Null when nothing that way takes focus, or Wrap only comes back to where it started.
+	 */
+	TSharedPtr<SWidget> FindNextFocusableFrom(const FWidgetPath& Path, EUINavigation Direction, const FNavigationReply& BoundaryReply, const FArrangedWidget& Boundary,
+		uint32 UserIndex)
+	{
+		FHittestGrid& HittestGrid = Path.GetDeepestWindow()->GetHittestGrid();
+		const TSharedRef<SWidget> Start = Path.Widgets.Last().Widget;
+		const EUINavigationRule Rule = BoundaryReply.GetBoundaryRule();
+		if (Rule != EUINavigationRule::Stop && Rule != EUINavigationRule::Wrap)
+		{
+			return HittestGrid.FindNextFocusableWidget(Path.Widgets.Last(), Direction, BoundaryReply, Boundary, static_cast<int32>(UserIndex));
+		}
+
+		const auto FindNextInside = [&HittestGrid, &Boundary, UserIndex](const FArrangedWidget& From, EUINavigation Toward)
+		{
+			TSharedPtr<SWidget> Next = HittestGrid.FindNextFocusableWidget(From, Toward, FNavigationReply::Stop(), Boundary, static_cast<int32>(UserIndex));
+			if (Next.IsValid() && !IsInside(Next.ToSharedRef(), Boundary.Widget.Get()))
+			{
+				Next.Reset();
+			}
+			return Next;
+		};
+		const TSharedPtr<SWidget> Destination = FindNextInside(Path.Widgets.Last(), Direction);
+		const EUINavigation Back = GetOppositeDirection(Direction);
+		if (Destination.IsValid() || Rule != EUINavigationRule::Wrap || Back == EUINavigation::Invalid)
+		{
+			return Destination;
+		}
+
+		TSharedRef<SWidget> Farthest = Start;
+		for (int32 Step = 0; Step < MaxWrapSteps; ++Step)
+		{
+			FWidgetPath StepPath;
+			if (!FSlateApplication::Get().FindPathToWidget(Farthest, StepPath) || StepPath.Widgets.Num() == 0)
+			{
+				break;
+			}
+			const TSharedPtr<SWidget> Next = FindNextInside(StepPath.Widgets.Last(), Back);
+			if (!Next.IsValid())
+			{
+				break;
+			}
+			Farthest = Next.ToSharedRef();
+		}
+		return &Farthest.Get() == &Start.Get() ? TSharedPtr<SWidget>() : TSharedPtr<SWidget>(Farthest);
+	}
+
+	/** The cell of Grid that Widget is drawn in, such as the button inside a cell that takes focus. Null for any other widget. */
+	const UInventoryCellWidget* FindGridCellOf(const UInventoryGridWidget& Grid, const TSharedRef<SWidget>& Widget)
+	{
+		FWidgetPath Path;
+		const UInventoryCellWidget* Cell = FSlateApplication::Get().FindPathToWidget(Widget, Path)
+			? Cast<UInventoryCellWidget>(ModularUI::FindUserWidgetOnPath(Path, Grid)) : nullptr;
+		return Cell && Grid.GetCellWidget(Cell->GetPlacement().Cell) == Cell ? Cell : nullptr;
+	}
+
 #if WITH_EDITOR
 	// Helpers for the compile checks, which only the editor runs.
 
-	/** Whether a button style's Normal Hovered looks different from its Normal Base, so a cell under a still pointer looks lit. */
+	/**
+	 * Whether a button style's Normal Hovered looks different from its Normal Base, so a cell looks different with the pointer on it and off
+	 * it. Never for a style with Single Material ticked: Common UI draws every state of it with its one material brush, so its Normal Base and
+	 * Normal Hovered aren't used, and whatever changes its look under the pointer is the material's, or the cell's graph's, to say.
+	 */
 	bool HasHoverLook(UCommonButtonStyle& Look)
 	{
+		if (Look.bSingleMaterial)
+		{
+			return false;
+		}
 		FSlateBrush BaseBrush;
 		FSlateBrush HoveredBrush;
 		Look.GetNormalBaseBrush(BaseBrush);
@@ -190,6 +292,19 @@ void UInventoryCellWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileL
 		CompileLog.Note(LOCTEXT("HoldingStyleHoverLights", "Holding Style's Normal Hovered differs from its Normal Base, so while an item is held, the cell under the pointer looks lit beside the held item, which is the highlight then. Set Holding Style's Normal Hovered to its Normal Base."));
 	}
 
+	// Common UI draws a style's Normal Hovered only while the pointer, or the cursor hidden on the highlight, is on the cell's own button, and its
+	// Normal Base otherwise: in a grid cell's half of a gap, which the cell still counts as the pointer on it, and, with Always Show Highlight,
+	// once the pointer leaves the cell with the highlight, which keeps it. So Highlight Style's Normal Base is what lights the highlight then.
+	UCommonButtonStyle* HighlightLook = HighlightStyle ? Cast<UCommonButtonStyle>(HighlightStyle->GetDefaultObject()) : nullptr;
+	if (!HighlightLook && GetDefault<UModularUISettings>()->bAlwaysShowHighlight)
+	{
+		CompileLog.Note(LOCTEXT("NoHighlightStyle", "Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight), but Highlight Style is empty, so an empty grid cell, slot or list entry with the highlight looks lit only through Style's hovered look, while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on it: once the pointer leaves it, such as off the grid, it keeps the highlight but looks like a cell without it. Give it a Highlight Style."));
+	}
+	if (HighlightLook && HasHoverLook(*HighlightLook))
+	{
+		CompileLog.Note(LOCTEXT("HighlightStyleHoverDiffers", "Highlight Style's Normal Hovered differs from its Normal Base, so a cell with the highlight looks one way while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on it, and another while the pointer is in a grid cell's half of a gap, or, with Always Show Highlight on, anywhere else, such as off the grid. Give Normal Base and Normal Hovered the same lit look."));
+	}
+
 	// Common UI button settings that break a cell. Some have no getter, so they're read by name; one not found says nothing.
 	if (ReadButtonSetting(*this, TEXT("bSelectable"), false))
 	{
@@ -216,7 +331,6 @@ void UInventoryCellWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileL
 
 	// Common UI plays a style's Hovered sound each time the cursor enters the cell, the cursor hidden on the highlight included, while the
 	// screen plays its own as the highlight moves.
-	UCommonButtonStyle* HighlightLook = HighlightStyle ? Cast<UCommonButtonStyle>(HighlightStyle->GetDefaultObject()) : nullptr;
 	for (const UCommonButtonStyle* Look : { static_cast<const UCommonButtonStyle*>(BaseLook), static_cast<const UCommonButtonStyle*>(HighlightLook), static_cast<const UCommonButtonStyle*>(HoldingLook) })
 	{
 		if (Look && Look->HoveredSlateSound.GetResourceObject() != nullptr)
@@ -518,10 +632,11 @@ void UInventoryCellWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFoc
 	RefreshHighlight();
 }
 
-// Slate records the new focus only after this, so the new path says where focus goes. To another cell of this cell's item in its grid, such
-// as as the pointer crosses a big item's cells, this cell says nothing as it loses focus, and that cell says whether it shows the highlight as
-// it takes it, so with Always Show Highlight on, the item stays lit. With it off, the grid refreshed this cell already as the pointer left it,
-// so the hovered item clears and comes back within that one mouse move.
+// Slate records the new focus only after this, and the base tells the cell it left the focus path from inside it, so the new path says where
+// focus goes as the cell leaves. To another cell of this cell's item in its grid, such as as the pointer crosses a big item's cells, this cell
+// says nothing as it loses focus, and that cell says whether it shows the highlight as it takes it, so the item stays lit and its sound doesn't
+// play again, with Always Show Highlight on or off: the pointer on one of an item's cells is on all of them, so this cell still showed the
+// highlight as the grid saw the pointer reach that cell.
 void UInventoryCellWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
 {
 	const UInventoryGridWidget* Grid = GetGrid();
@@ -533,7 +648,9 @@ void UInventoryCellWidget::NativeOnFocusChanging(const FWeakWidgetPath& Previous
 
 // Navigation: in a grid, an item bigger than one cell is one stop while nothing is held. From any of its cells, a press goes where Slate's own
 // navigation would go from the item's far edge, in the row or column focus is in, so one press leaves the item. Arriving, Slate lands on the
-// item's cell nearest where focus came from. Navigation set on the cell in the designer stands.
+// item's cell nearest where focus came from. While an item is held and aimed at the grid, an arrow key, the D-pad or the stick moves the held
+// item instead, to the next spot that way where it's drawn somewhere new and covers no locked cell. Navigation set on the cell in the designer
+// stands.
 FNavigationReply UInventoryCellWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
 {
 	// The first press after the mouse may only show the highlight, as Modular UI's First Press Shows Highlight says, where the inventory screen
@@ -552,10 +669,10 @@ FNavigationReply UInventoryCellWidget::NativeOnNavigation(const FGeometry& MyGeo
 		}
 	}
 
-	FNavigationReply OffItem = InDefaultReply;
-	if (InDefaultReply.GetBoundaryRule() == EUINavigationRule::Escape && NavigateOffItem(InNavigationEvent, OffItem))
+	FNavigationReply ItemReply = InDefaultReply;
+	if (InDefaultReply.GetBoundaryRule() == EUINavigationRule::Escape && (StepHeldItem(InNavigationEvent, ItemReply) || NavigateOffItem(InNavigationEvent, ItemReply)))
 	{
-		return OffItem;
+		return ItemReply;
 	}
 	return Super::NativeOnNavigation(MyGeometry, InNavigationEvent, InDefaultReply);
 }
@@ -573,7 +690,8 @@ bool UInventoryCellWidget::NavigateOffItem(const FNavigationEvent& Event, FNavig
 		return false;
 	}
 
-	// Only a grid's cells, where an item covers several. While an item is held, each press moves it one cell, so this never applies.
+	// Only a grid's cells, where an item covers several. While an item is held, every cell is a stop to aim it at, and in a grid Step Held Item
+	// moves the held item itself, so this never applies.
 	const UInventoryGridWidget* Grid = GetGrid();
 	const FInventoryItemHandle CellItem = Grid ? GetItem() : FInventoryItemHandle();
 	if (!CellItem.IsSet())
@@ -601,23 +719,12 @@ bool UInventoryCellWidget::NavigateOffItem(const FNavigationEvent& Event, FNavig
 		// cells. A widget the cell is in that sends the press somewhere of its own, set in the designer, is left to send it.
 		FWidgetPath ExitPath;
 		FNavigationReply BoundaryReply = FNavigationReply::Escape();
-		const FArrangedWidget* Boundary = FSlateApplication::Get().FindPathToWidget(ExitSlate.ToSharedRef(), ExitPath) && ExitPath.Widgets.Num() > 0
-			? FindNavigationBoundaryIn(ExitPath, Event, BoundaryReply) : nullptr;
-		const EUINavigationRule Rule = BoundaryReply.GetBoundaryRule();
-		if (!Boundary || (Rule != EUINavigationRule::Escape && Rule != EUINavigationRule::Stop && Rule != EUINavigationRule::Wrap))
+		const FArrangedWidget* Boundary = FindSearchBoundary(ExitSlate.ToSharedRef(), Event, ExitPath, BoundaryReply);
+		if (!Boundary)
 		{
 			return false;
 		}
-		TSharedPtr<SWidget> Destination = ExitPath.GetDeepestWindow()->GetHittestGrid().FindNextFocusableWidget(ExitPath.Widgets.Last(), Direction,
-			BoundaryReply, *Boundary, static_cast<int32>(UserIndex));
-
-		// A search bounded by Stop or Wrap only lands on the bounding widget's own widgets, as Slate's does, never on one of another layer drawn
-		// over the same space.
-		const bool bBounded = Rule == EUINavigationRule::Stop || Rule == EUINavigationRule::Wrap;
-		if (Destination.IsValid() && bBounded && !IsInside(Destination.ToSharedRef(), Boundary->Widget.Get()))
-		{
-			Destination.Reset();
-		}
+		const TSharedPtr<SWidget> Destination = FindNextFocusableFrom(ExitPath, Direction, BoundaryReply, *Boundary, UserIndex);
 		OutReply = Destination.IsValid() ? FNavigationReply::Explicit(Destination) : FNavigationReply::Stop();
 		return true;
 	}
@@ -639,13 +746,107 @@ bool UInventoryCellWidget::NavigateOffItem(const FNavigationEvent& Event, FNavig
 	return true;
 }
 
+bool UInventoryCellWidget::StepHeldItem(const FNavigationEvent& Event, FNavigationReply& OutReply)
+{
+	const EUINavigation Direction = Event.GetNavigationType();
+	const uint32 UserIndex = Event.GetUserIndex();
+	const bool bDirectional = Direction == EUINavigation::Left || Direction == EUINavigation::Right || Direction == EUINavigation::Up || Direction == EUINavigation::Down;
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	const UInventoryGridWidget* Grid = GetGrid();
+	if (!bDirectional || !Interaction || !Interaction->IsHeldItemSnapped() || !Inventory || !Grid || !Container.IsSet() || Interaction->GetTargetContainer() != Container)
+	{
+		return false;
+	}
+
+	// The search starts from the cell the held item is aimed at, which the pointer may have moved it to, away from the cell with focus; or from
+	// the cell with focus while it's aimed at no cell of the grid, such as by the pointer beyond its outer cells and the gaps around them.
+	const UInventoryCellWidget* Aimed = Grid->GetCellWidget(Interaction->GetTargetPlacement().Cell);
+	const UInventoryCellWidget* Start = Aimed ? Aimed : this;
+	const TSharedPtr<SWidget> StartSlate = Start->GetCachedWidget();
+	if (!StartSlate.IsValid())
+	{
+		return false;
+	}
+
+	const FIntPoint HeldSize = Interaction->GetHeldSize();
+	TSharedPtr<SWidget> Found;
+	FIntPoint StepCell = FIntPoint::ZeroValue;
+	InventoryWidgets::EInventoryHeldItemStep Step = InventoryWidgets::EInventoryHeldItemStep::Stop;
+	{
+		// Only asks the widgets around the grid how they bound navigation, so the grid answers with its Navigation Edge, and leaves a first
+		// press waiting to be answered as it is.
+		const ModularUI::FScopedNavigationProbe Probe;
+
+		// Bounded as Slate would bound it from the cell the search starts from: by a grid that wraps or stops, a menu that keeps focus on it,
+		// or else the window. Every cell of the grid is inside the same widgets, so the same bounds hold from each. A widget around the grid
+		// that sends the press somewhere of its own, set in the designer, is left to send it.
+		FWidgetPath StartPath;
+		FNavigationReply BoundaryReply = FNavigationReply::Escape();
+		const FArrangedWidget* Boundary = FindSearchBoundary(StartSlate.ToSharedRef(), Event, StartPath, BoundaryReply);
+		if (!Boundary)
+		{
+			return false;
+		}
+
+		// Slate's own search from a cell. The widget it found last, kept in Found, is the one the step goes to.
+		const auto FindNext = [&](const FIntPoint& From, FIntPoint& OutFound) -> InventoryWidgets::EInventoryStepFind
+		{
+			const UInventoryCellWidget* FromCell = Grid->GetCellWidget(From);
+			const TSharedPtr<SWidget> FromSlate = FromCell ? FromCell->GetCachedWidget() : TSharedPtr<SWidget>();
+			FWidgetPath FromPath;
+			const bool bDrawn = FromSlate.IsValid() && FSlateApplication::Get().FindPathToWidget(FromSlate.ToSharedRef(), FromPath) && FromPath.Widgets.Num() > 0;
+			Found = bDrawn ? FindNextFocusableFrom(FromPath, Direction, BoundaryReply, *Boundary, UserIndex) : TSharedPtr<SWidget>();
+			if (!Found.IsValid())
+			{
+				return InventoryWidgets::EInventoryStepFind::Nothing;
+			}
+			const UInventoryCellWidget* FoundCell = FindGridCellOf(*Grid, Found.ToSharedRef());
+			if (!FoundCell)
+			{
+				return InventoryWidgets::EInventoryStepFind::OtherWidget;
+			}
+			OutFound = FoundCell->GetPlacement().Cell;
+			return InventoryWidgets::EInventoryStepFind::Cell;
+		};
+		const auto GetLanding = [&](const FIntPoint& AimedCell)
+		{
+			return Interaction->GetLandingPlacementAt(Container, FInventoryPlacement::AtCell(AimedCell));
+		};
+
+		// Locked cells are the ones past the container's capacity, as the inventory says.
+		const auto IsLandingUsable = [&](const FInventoryPlacement& Spot)
+		{
+			return InventoryWidgets::CoversOnlyUsableCells(Spot.Cell, HeldSize, [&](const FIntPoint& Covered)
+			{
+				return Inventory->IsPlacementUsable(Container, FInventoryPlacement::AtCell(Covered));
+			});
+		};
+		Step = InventoryWidgets::FindHeldItemStep(Start->GetPlacement().Cell, Placement.Cell, Interaction->GetLandingPlacement(), FindNext, GetLanding,
+			IsLandingUsable, StepCell);
+	}
+
+	// Back on the cell with focus, after the pointer aimed the held item elsewhere: Slate gives no focus to the cell that has it, so it aims
+	// here itself, as focus arriving would.
+	if (Step == InventoryWidgets::EInventoryHeldItemStep::AimFocusedCell)
+	{
+		Aim();
+	}
+	const bool bMovesFocus = Step == InventoryWidgets::EInventoryHeldItemStep::FocusCell || Step == InventoryWidgets::EInventoryHeldItemStep::Leave;
+	OutReply = bMovesFocus && Found.IsValid() ? FNavigationReply::Explicit(Found) : FNavigationReply::Stop();
+	return true;
+}
+
 // The pointer: a grid moves the highlight across its cells itself, through Modular UI, as its items cover its cells. A slot or list entry is
-// under the pointer while it's hovered, as a button is.
+// under the pointer while it's hovered, as a button is. The hover is the player's as the player moves the mouse onto it, so a slot that kept
+// focus as the pointer left it sounds again as the pointer comes back, with Always Show Highlight off. The moves Slate and Modular UI make
+// where the cursor already is, such as as a menu over the screen closes, and the cursor a gamepad or the keys move, never are.
 void UInventoryCellWidget::HandleHovered()
 {
 	if (!GetGrid())
 	{
-		RefreshHighlight();
+		const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+		RefreshHighlight(CursorSubsystem && CursorSubsystem->IsPlayerMovingPointer());
 	}
 }
 
@@ -689,11 +890,20 @@ void UInventoryCellWidget::StopAiming()
 
 void UInventoryCellWidget::HandleClicked()
 {
-	// A click, or Accept: a click gives the cell focus first, so it's the highlight either way.
-	if (UInventoryUISubsystem* Interaction = GetInteraction())
+	// A click, or Accept: a click gives the cell focus first, so it's the highlight either way. Accept while a mouse drag holds an item, the
+	// button still down, puts the item down where the pointer aims, as letting go there would, and the screen moves the highlight there.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (!Interaction)
 	{
-		Interaction->ActivatePlacement(Container, Placement);
+		return;
 	}
+	UInventoryScreenWidget* Screen = Interaction->IsHeldByDrag() ? ModularUI::FindEnclosing<UInventoryScreenWidget>(*this) : nullptr;
+	if (Screen)
+	{
+		Screen->PlaceDraggedItem();
+		return;
+	}
+	Interaction->ActivatePlacement(Container, Placement);
 }
 
 #undef LOCTEXT_NAMESPACE

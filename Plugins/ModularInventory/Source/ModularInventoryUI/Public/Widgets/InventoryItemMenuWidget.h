@@ -41,7 +41,8 @@ enum class EInventoryMenuActionTiming : uint8
 
 /**
  * A context menu for one item, such as Use, Equip and Drop, opened beside it: set it as an inventory screen's Item Menu Class, or open it
- * with the screen's Open Item Menu. While it's open the item is selected, and nothing is held.
+ * with the screen's Open Item Menu. While it's open the item is selected, and nothing is held. As it closes, the item is let go: by the
+ * screen that opened it once the highlight shows again, with Always Show Highlight on or while the player steps, and otherwise at once.
  * It lists the item actions of its Action Set and Actions: each on the button placed in the designer under its Button Name, or else on a
  * button made for it in Action Panel. An action can ask first, to confirm or how many, as Prompt Presentation says: inline in place of the
  * actions, over the menu, or in a dialog of its own. Or it can confirm by its button being held instead, as its Confirm By, or else the

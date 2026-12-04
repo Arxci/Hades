@@ -235,9 +235,12 @@ void UInventoryItemMenuWidget::NativeOnDeactivated()
 		ClosedOn->OnDeactivated().RemoveAll(this);
 	}
 
-	// Choosing keeps the item selected while another one is picked for it.
+	// Choosing keeps the item selected while another one is picked for it. While the screen hears of this menu closing, it lets the item go
+	// itself, once the highlight is back, so the item doesn't go dark for a moment before focus comes back to it.
 	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && !Interaction->IsChoosingItem() && Interaction->GetSelectedItem() == Item)
+	const UInventoryScreenWidget* ClosingScreen = Screen.Get();
+	const bool bScreenLetsGo = ClosingScreen && OnDeactivated().IsBoundToObject(ClosingScreen);
+	if (!bScreenLetsGo && Interaction && !Interaction->IsChoosingItem() && Interaction->GetSelectedItem() == Item)
 	{
 		Interaction->SetSelectedItem(FInventoryItemHandle());
 	}

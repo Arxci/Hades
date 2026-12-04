@@ -7,6 +7,7 @@
 
 #include "InventoryRegistry.h"
 #include "InventoryUISubsystem.h"
+#include "InventoryWidgetHelpers.h"
 #include "Shortcuts/InventoryShortcutComponent.h"
 #include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventoryItemWidget.h"
@@ -223,14 +224,33 @@ bool UInventoryShortcutWidget::NativeOnDrop(const FGeometry& InGeometry, const F
 	return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 }
 
+bool UInventoryShortcutWidget::RightClick()
+{
+	// Only a slot with an item takes the right-click, so on an empty one it goes on, such as to Back. While an item is held, Held Right Click's
+	// Put Back and Rotate answer it on the screen instead, so it goes on then too. A Common UI button whose interaction is off keeps every press
+	// to itself, so the slot never sees one then, and answers the screen's asking during a mouse drag the same way.
+	UInventoryShortcutComponent* Component = Shortcuts.Get();
+	if (!Component || !IsInteractionEnabled())
+	{
+		return false;
+	}
+	const int32 ShortcutIndex = GetSlotIndex();
+	const UInventoryUISubsystem* Interaction = UInventoryUISubsystem::Get(GetOwningLocalPlayer());
+	const bool bHolding = Interaction && Interaction->IsHolding();
+	const EInventoryHeldRightClick HeldRightClick = Interaction ? Interaction->GetStyle().HeldRightClick : EInventoryHeldRightClick::AsUsual;
+	if (!InventoryWidgets::DoesShortcutRightClickClear(bRightClickClears, Component->GetSlotItem(ShortcutIndex).IsSet(), bHolding, HeldRightClick))
+	{
+		return false;
+	}
+	Component->ClearSlot(ShortcutIndex);
+	return true;
+}
+
 FReply UInventoryShortcutWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// Only a slot with an item takes the right-click, so on an empty one it goes on, such as to Back.
-	UInventoryShortcutComponent* Component = Shortcuts.Get();
-	const int32 ShortcutIndex = GetSlotIndex();
-	if (bRightClickClears && Component && InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && Component->GetSlotItem(ShortcutIndex).IsSet())
+	// A right-click the slot doesn't take goes on to the screen, such as to Held Right Click or to Back.
+	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && RightClick())
 	{
-		Component->ClearSlot(ShortcutIndex);
 		return FReply::Handled();
 	}
 	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);

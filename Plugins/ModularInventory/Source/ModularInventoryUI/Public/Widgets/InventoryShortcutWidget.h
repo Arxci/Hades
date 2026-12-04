@@ -22,7 +22,7 @@ struct FInventoryChangeSet;
  * One slot of the owning player's Inventory Shortcut Component, such as on a HUD's shortcut bar or an inventory screen: the slot's item,
  * its name, number and key, whether it's the selected slot, and a way to fill it. While an item is held, clicking the slot or pressing
  * Accept on it puts the item on the slot and puts the held item back where it was, as the slot only points at it; dropping a dragged item
- * on the slot does the same. A right-click empties the slot. It's a Common UI button: style it like the cells.
+ * on the slot does the same. A right-click empties the slot, as Right Click Clears says. It's a Common UI button: style it like the cells.
  * Subclass it in C++ to show more of the slot's item, such as a gun's rounds, with Native On Refresh.
  */
 UCLASS(Abstract)
@@ -46,6 +46,13 @@ public:
 	/** The owning player's shortcut component, found on its pawn. */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Shortcut")
 	UInventoryShortcutComponent* GetShortcuts() const { return Shortcuts.Get(); }
+
+	/**
+	 * Does what a right-click on the slot does: empties it, with Right Click Clears, while it has an item. False, doing nothing, while it's
+	 * empty or its interaction is off, and while an item is held and Interaction Style's Held Right Click isn't As Usual, as the inventory
+	 * screen answers the right-click then. The screen also asks it for a right-click during a mouse drag, which no widget gets from Slate.
+	 */
+	bool RightClick();
 
 protected:
 	//~ Begin UUserWidget Interface
@@ -91,7 +98,8 @@ protected:
 
 	/**
 	 * A right-click on it empties the slot. The item stays where it is. On an empty slot the right-click goes on, such as to Back with Right
-	 * Mouse Button in Modular UI's Extra Back Keys.
+	 * Mouse Button in Modular UI's Extra Back Keys. While an item is held, the inventory screen's Held Right Click answers a right-click on the
+	 * slot first, during a mouse drag too, unless it's As Usual: Put Back and Rotate leave the slot as it is.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut")
 	bool bRightClickClears = true;

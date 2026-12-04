@@ -72,7 +72,8 @@ public:
 	 * Holds the item for a mouse drag that starts on it, as Begin Hold does, marked as the drag's before anything hears of the hold, so no grid
 	 * draws it on its cells beside the drag visual. While an item is held already, the drag carries that one instead: it's marked as the drag's,
 	 * and nothing else is picked up. False when nothing is held after. The mark goes as the hold ends; a drag that ends without ending the hold,
-	 * such as one Slate ends by itself, puts the held item back.
+	 * such as one Slate ends by itself, puts the held item back, and a hold that ends while its drag goes on, such as for a right-click's Put
+	 * Back, ends the drag at the end of that frame.
 	 */
 	bool BeginDragHold(FInventoryItemHandle Item, int32 Count);
 
@@ -254,6 +255,14 @@ public:
 	FInventoryPlacement GetLandingPlacement() const { return FitInGrid(TargetContainer, TargetPlacement); }
 
 	/**
+	 * Where the held item would land aimed at Placement in Container, worked out as Get Landing Placement works it out for the target, without
+	 * aiming it there, such as for a step of the keys or a gamepad looking for the next spot that moves the held item. Placement as it is
+	 * outside a grid, and while nothing is held.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory UI")
+	FInventoryPlacement GetLandingPlacementAt(FInventoryContainerHandle Container, const FInventoryPlacement& Placement) const { return FitInGrid(Container, Placement); }
+
+	/**
 	 * Where the items in the held item's way would go if it were put down at the target, with Interaction Style's Make Room: each item, its
 	 * container and its spot, listed by where each is now, top row first. Empty when nothing would move aside, such as for a free spot, a stack
 	 * it joins, a trade with a slot or another grid, or a spot it can't go. Worked out with the real rules each time the target changes, and
@@ -304,7 +313,10 @@ public:
 	void ReportHighlightShown(const UObject& Spot, bool bShown);
 	void ReportHighlightLeft(const UObject& Spot);
 
-	/** Is Hovered Item Highlighted changed, for the item widgets, which show the hover only while it's true. */
+	/**
+	 * Is Hovered Item Highlighted changed, for the item widgets, which show the hover only while it's true, and for inventory screens, which
+	 * play Hover Item or Hover Empty Spot again for a spot the player brings the highlight back to once it went out.
+	 */
 	FInventoryUIHoveredItemHighlightChangedNativeSignature OnHoveredItemHighlightChanged;
 
 	/** Whether the player steps the highlight with the keys or a gamepad now, rather than pointing with the mouse. */
@@ -478,7 +490,10 @@ private:
 	 */
 	bool PressPlaceHeld(FInventoryContainerHandle Container, const FInventoryPlacement& Placement);
 
-	/** Watches a hold marked as a mouse drag's, each frame, until it isn't one: a drag Slate ends without telling UMG puts the held item back. */
+	/**
+	 * Watches a hold marked as a mouse drag's, each frame, until it isn't one: a drag Slate ends without telling UMG puts the held item back,
+	 * and a hold that ends while its drag goes on ends the drag, when it's an inventory item's drag for this subsystem.
+	 */
 	void WatchDragHold();
 	void StopWatchingDragHold();
 

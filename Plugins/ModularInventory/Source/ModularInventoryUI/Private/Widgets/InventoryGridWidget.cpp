@@ -268,7 +268,14 @@ UInventoryCellWidget* UInventoryGridWidget::GetCellAt(const FVector2D& ScreenPos
 
 bool UInventoryGridWidget::IsPointerOn(const UInventoryCellWidget& Cell) const
 {
-	return PointedCell.IsSet() && GetCellWidget(PointedCell.GetValue()) == &Cell;
+	// An item's cells are one place for the pointer: on one of them, it's on all of them, so the highlight stays on the item as the pointer
+	// crosses its cells, whichever of them has focus. An empty cell is only ever pointed at itself.
+	const UInventoryCellWidget* Pointed = PointedCell.IsSet() ? GetCellWidget(PointedCell.GetValue()) : nullptr;
+	if (!Pointed || GetCellWidget(Cell.GetPlacement().Cell) != &Cell)
+	{
+		return false;
+	}
+	return InventoryWidgets::IsPointerOnGridCell(PointedCell, Cell.GetPlacement().Cell, Pointed->GetItem(), Cell.GetItem());
 }
 
 UInventoryUISubsystem* UInventoryGridWidget::GetInteraction() const
@@ -754,14 +761,18 @@ FReply UInventoryGridWidget::NativeOnMouseMove(const FGeometry& InGeometry, cons
 {
 	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
 	const bool bPlayerPoints = CursorSubsystem && CursorSubsystem->IsPointing() && CursorSubsystem->IsOwnInput(InMouseEvent);
+	const bool bMoved = !FVector2D(InMouseEvent.GetCursorDelta()).IsNearlyZero();
 	const UInventoryCellWidget* Cell = GetCellAt(InMouseEvent.GetScreenSpacePosition());
-	SetPointedCell(Cell ? TOptional<FIntPoint>(Cell->GetPlacement().Cell) : TOptional<FIntPoint>(),
-		bPlayerPoints && !FVector2D(InMouseEvent.GetCursorDelta()).IsNearlyZero());
+	SetPointedCell(Cell ? TOptional<FIntPoint>(Cell->GetPlacement().Cell) : TOptional<FIntPoint>(), bPlayerPoints && bMoved);
 
-	// While an item is held, the pointer aims it at the cell under it, empty, locked or not, as it moves, a mouse button held or not. The keys
-	// and a gamepad aim with focus, and the cursor Modular UI hides on the highlight moving with it is never the player pointing.
+	// While an item is held, the pointer aims it at the cell under it, empty, locked or not, as the player moves it, a mouse button held or not,
+	// and as Modular UI moves the highlight to the still pointer once a menu over the screen closes: the held item is the highlight then.
+	// Content appearing or moving under a still pointer, and the moves Slate makes where the cursor already is, never aim it, as they never
+	// move the highlight. The keys and a gamepad aim with focus, and the cursor Modular UI hides on the highlight moving with it is never the
+	// player pointing.
 	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && Interaction->IsHolding() && Container.IsSet() && bPlayerPoints)
+	const bool bStillPointer = CursorSubsystem && CursorSubsystem->IsMovingHighlightToStillPointer();
+	if (Interaction && Interaction->IsHolding() && Container.IsSet() && bPlayerPoints && (bMoved || bStillPointer))
 	{
 		Interaction->SetTarget(Container, GetDropPlacement(InMouseEvent.GetScreenSpacePosition()));
 	}
@@ -792,10 +803,13 @@ void UInventoryGridWidget::SetPointedCell(const TOptional<FIntPoint>& Cell, bool
 		return;
 	}
 
-	// Only the cell focus is on shows the highlight, so this costs nothing for the rest.
+	// Only the cell focus is on shows the highlight, so this costs nothing for the rest. The pointer is on every cell of an item at once, so
+	// the cell with focus can be another cell of the item the pointer left or reached, such as after the pointer crossed a cell that takes no
+	// focus, or content moved under a still pointer: it's asked again too.
 	UInventoryCellWidget* Left = PointedCell.IsSet() ? GetCellWidget(PointedCell.GetValue()) : nullptr;
 	PointedCell = Cell;
 	UInventoryCellWidget* Reached = Cell.IsSet() ? GetCellWidget(Cell.GetValue()) : nullptr;
+	UInventoryCellWidget* Focused = Cast<UInventoryCellWidget>(ModularUI::FindFocusedWidgetIn(*this, GetOwningLocalPlayer()));
 	if (Left)
 	{
 		Left->RefreshHighlight(bByPlayer);
@@ -803,6 +817,10 @@ void UInventoryGridWidget::SetPointedCell(const TOptional<FIntPoint>& Cell, bool
 	if (Reached)
 	{
 		Reached->RefreshHighlight(bByPlayer);
+	}
+	if (Focused && Focused != Left && Focused != Reached && GetCellWidget(Focused->GetPlacement().Cell) == Focused)
+	{
+		Focused->RefreshHighlight(bByPlayer);
 	}
 }
 
@@ -852,7 +870,8 @@ FReply UInventoryGridWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, 
 // Navigation: Slate asks each widget from the focused one outward, so this is reached for every press from one of the grid's cells that the cell
 // doesn't answer itself, whether or not it would leave the grid. Horizontal Navigation Edge, for Left and Right, and Vertical Navigation Edge,
 // for Up, Down, Tab and Shift+Tab, make the grid the edge of Slate's search with Stop or Wrap, so only a press that would leave the grid changes;
-// a press that finds another of its cells moves there either way.
+// a press that finds another of its cells moves there either way. While an item is held, a cell asks it too, as it searches on past the spots
+// where the held item would be drawn where it is or cover a locked cell, so the edge acts once no other spot is left that way.
 FNavigationReply UInventoryGridWidget::NativeOnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent, const FNavigationReply& InDefaultReply)
 {
 	const FNavigationReply Reply = Super::NativeOnNavigation(MyGeometry, InNavigationEvent, InDefaultReply);

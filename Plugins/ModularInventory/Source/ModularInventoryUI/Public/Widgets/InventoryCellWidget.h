@@ -26,8 +26,10 @@ class UModularUICursorSubsystem;
  * back to Style while empty. A grid cell under an item never shows Highlight Style: the item's own Highlight shows the highlight in the item's
  * shape. Change those three rather than calling Set Style, which the cell replaces at its next change.
  * In a grid, the arrow keys, a gamepad's D-pad and stick, Tab and Shift+Tab treat an item bigger than one cell as one stop while nothing is
- * held: one press leaves it. On an inventory screen, the first of them after the mouse may only show the highlight, as Modular UI's First Press
- * Shows Highlight says.
+ * held: one press leaves it. While an item is held and aimed at the grid, the arrow keys, the D-pad and the stick move the held item instead:
+ * each press takes it to the next spot that way where it's drawn somewhere new and covers no locked cell, focus going to the cell it's aimed
+ * at there, and the grid's Horizontal Navigation Edge and Vertical Navigation Edge act once no such spot is left in the grid that way. On an
+ * inventory screen, the first of them after the mouse may only show the highlight, as Modular UI's First Press Shows Highlight says.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryCellWidget : public UCommonButtonBase
@@ -54,8 +56,9 @@ public:
 
 	/**
 	 * Locks or unlocks the cell. A locked cell, past its container's capacity, is disabled: it draws with its style's Disabled brush, can't be
-	 * clicked and never takes the highlight, from the pointer or a step. Locked Marker shows, if the cell has one, and On Cell Locked Changed
-	 * fires. Grids and slot widgets lock their cells as their container's capacity says.
+	 * clicked and never takes the highlight, from the pointer or a step. In a grid, the keys and a gamepad never step a held item onto it,
+	 * while the pointer can aim one over it, where putting it down is refused. Locked Marker shows, if the cell has one, and On Cell Locked
+	 * Changed fires. Grids and slot widgets lock their cells as their container's capacity says.
 	 */
 	void SetLocked(bool bInLocked);
 
@@ -75,8 +78,9 @@ public:
 	bool IsAimedByFocus() const;
 
 	/**
-	 * Whether the pointer is on the cell: for a grid cell, the grid says the pointer is over it, the gap around it, or an item over it; for a
-	 * slot or list entry, it's hovered. For Modular UI's highlight rule while the player points.
+	 * Whether the pointer is on the cell: for a grid cell, the grid says the pointer is over it, the half of a gap that's its, or any cell of
+	 * the item over it, as an item's cells are one place for the pointer; for a slot or list entry, it's hovered. For Modular UI's highlight
+	 * rule while the player points.
 	 */
 	bool IsPointerOn() const;
 
@@ -158,7 +162,10 @@ private:
 	void HandleNavigationInputChanged(EModularNavigationInput NavigationInput);
 	void HandleGameWindowActiveChanged(bool bActive);
 
-	/** A slot or list entry is under the pointer as it's hovered. A grid says which of its cells the pointer is on itself. */
+	/**
+	 * A slot or list entry is under the pointer as it's hovered, by the player as the Modular UI Cursor Subsystem's Is Player Moving Pointer
+	 * says, for the highlight's sounds. A grid says which of its cells the pointer is on itself.
+	 */
 	void HandleHovered();
 	void HandleUnhovered();
 
@@ -170,6 +177,15 @@ private:
 	 * as usual: no item here, an item held, the item's edge already, or a cell outside a grid.
 	 */
 	bool NavigateOffItem(const FNavigationEvent& Event, FNavigationReply& OutReply) const;
+
+	/**
+	 * A step of the held item with the arrow keys, or a gamepad's D-pad or stick, while it's aimed at the cell's grid, in Out Reply, and true:
+	 * Slate's own navigation, repeated from the cell the held item is aimed at, past each cell where the held item would still be drawn where it
+	 * is or would cover a locked cell, each cell at most once, so every press moves it or does what the edge says. False to navigate as usual:
+	 * another press, nothing held or a held item drawn under the cursor, aimed at another container, a cell outside a grid, or a widget around
+	 * the grid that sends the press somewhere of its own, set in the designer.
+	 */
+	bool StepHeldItem(const FNavigationEvent& Event, FNavigationReply& OutReply);
 
 	void RefreshLockedMarker();
 
@@ -203,8 +219,8 @@ private:
 
 	/**
 	 * While focus moves from this cell to another cell of its item, such as as the pointer crosses a big item's cells: this cell doesn't say
-	 * the highlight left, so with Always Show Highlight on, the item stays lit. With it off, this cell stopped showing the highlight already,
-	 * as the pointer left it.
+	 * the highlight left, so the item stays lit, with Always Show Highlight on or off, as the pointer on one of the item's cells is on all of
+	 * them.
 	 */
 	bool bFocusStaysOnItem = false;
 

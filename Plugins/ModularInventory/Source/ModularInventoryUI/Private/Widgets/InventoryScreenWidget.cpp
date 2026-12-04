@@ -6,15 +6,19 @@
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "Components/TextBlock.h"
+#include "CoreGlobals.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
 #include "ICommonInputModule.h"
 #include "Input/CommonUIInputTypes.h"
 #include "Input/UIActionBinding.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Layout/WidgetPath.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "Slate/SObjectWidget.h"
 #include "Sound/SoundBase.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
@@ -40,6 +44,7 @@
 #include "Widgets/InventoryItemMenuWidget.h"
 #include "Widgets/InventoryItemWidget.h"
 #include "Widgets/InventoryListWidget.h"
+#include "Widgets/InventoryShortcutWidget.h"
 #include "Widgets/InventorySlotWidget.h"
 #include "Widgets/ModularPageSwitcher.h"
 #include "Widgets/ModularTabListWidget.h"
@@ -194,7 +199,11 @@ namespace
 		return FBindUIActionArgs(ICommonInputModule::GetSettings().GetDefaultBackAction(), bShouldDisplayInActionBar, OnExecuteAction);
 	}
 
-	/** Whether the binding is of Common UI's Back, as its Enhanced Input Back Action or its Default Back Action row. */
+	/**
+	 * Whether the binding is of Common UI's Back: its Enhanced Input Back Action, by the input action, or its Default Back Action, by the data
+	 * table row, the table and the row name. Not by the binding's action name: Common UI names a row's binding after its table and its row,
+	 * Legacy_<table>_<row>, never the row's name alone.
+	 */
 	bool IsBackBinding(const FUIActionBindingHandle& Handle)
 	{
 		const TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle);
@@ -203,8 +212,8 @@ namespace
 			return false;
 		}
 		const UInputAction* BackAction = ICommonInputModule::GetSettings().GetEnhancedInputBackAction();
-		const FName BackRow = ICommonInputModule::GetSettings().GetDefaultBackAction().RowName;
-		return (BackAction && Binding->InputAction.Get() == BackAction) || (!BackRow.IsNone() && Binding->ActionName == BackRow);
+		return (BackAction && Binding->InputAction.Get() == BackAction)
+			|| InventoryWidgets::IsSameDataTableRow(Binding->LegacyActionTableRow, ICommonInputModule::GetSettings().GetDefaultBackAction());
 	}
 
 	/** The grid cell, list entry or slot for a spot in a container, among Parent's widgets, that Is Shown passes. */
@@ -459,6 +468,9 @@ UInventoryItemMenuWidget* UInventoryScreenWidget::OpenItemMenuWith(FInventoryIte
 	{
 		Opened->OnDeactivated().RemoveAll(this);
 		Opened->OnDeactivated().AddUObject(this, &ThisClass::HandleItemMenuDeactivated, TWeakObjectPtr<UInventoryItemMenuWidget>(Opened));
+
+		// The new menu has selected its item: a selection the last menu left waiting to be let go mustn't take it away once the highlight shows.
+		SelectionToClear = FInventoryItemHandle();
 	}
 	OpenedMenu = Opened;
 	return Opened;
@@ -471,17 +483,45 @@ void UInventoryScreenWidget::HandleItemMenuDeactivated(TWeakObjectPtr<UInventory
 	{
 		Closed->OnDeactivated().RemoveAll(this);
 	}
+
+	// The menu leaves letting its item go to the screen, which hears of it closing, unless the player is choosing another item for it.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	const FInventoryItemHandle ClosedItem = Closed ? Closed->GetItem() : FInventoryItemHandle();
+	const bool bLetsItemGo = Interaction && ClosedItem.IsSet() && !Interaction->IsChoosingItem() && Interaction->GetSelectedItem() == ClosedItem;
 	if (!Closed || Closed != OpenedMenu.Get() || !IsActivated())
 	{
+		if (bLetsItemGo)
+		{
+			Interaction->SetSelectedItem(FInventoryItemHandle());
+		}
 		return;
 	}
 
 	// Focus comes back to the menu's item, for every input, as the screen takes input again: to its cell, or to the cell aimed at last if the
-	// item went (Get Focus Return Target). With the pointer, Always Show Highlight decides whether the highlight shows there.
-	const UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && !Interaction->IsHolding() && IsInventoryShown())
+	// item went (Get Focus Return Target). With the pointer, Always Show Highlight decides whether the highlight shows there. With either
+	// setting, the cell or item under the still pointer then takes the highlight, without a sound, as Modular UI moves it to the still pointer.
+	const bool bFocusReturnsToItem = Interaction && !Interaction->IsHolding() && IsInventoryShown();
+	if (bFocusReturnsToItem)
 	{
-		ReturnItem = Closed->GetItem();
+		ReturnItem = ClosedItem;
+	}
+
+	// Common UI gives focus back a frame later. Where the highlight shows as focus comes back, with Always Show Highlight on or while the player
+	// steps, the item stays selected until then, so Highlight When Selected keeps it lit rather than it going dark for a frame in between.
+	// Otherwise it's let go now.
+	if (bLetsItemGo)
+	{
+		const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+		const bool bStepping = CursorSubsystem && CursorSubsystem->IsStepping();
+		if (InventoryWidgets::KeepsSelectionUntilHighlightShows(bFocusReturnsToItem, GetDefault<UModularUISettings>()->bAlwaysShowHighlight, bStepping,
+			Interaction->IsHoveredItemHighlighted()))
+		{
+			SelectionToClear = ClosedItem;
+		}
+		else
+		{
+			Interaction->SetSelectedItem(FInventoryItemHandle());
+		}
 	}
 }
 
@@ -798,16 +838,18 @@ UInventoryItemWidget* UInventoryScreenWidget::FindItemWidgetAt(const FVector2D& 
 	return Found;
 }
 
-// Mouse: clicks and the wheel that nothing on the screen used come here.
+// Mouse: clicks and the wheel that nothing on the screen used come here. A press the screen answers keeps focus on the highlight, rather than
+// Slate giving it to the game viewport.
 FReply UInventoryScreenWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	return HandleHeldRightClick(InMouseEvent) ? FReply::Handled() : Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+	return HandleHeldRightClick(InMouseEvent) ? KeepFocusThroughPress(FReply::Handled(), InMouseEvent) : Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 FReply UInventoryScreenWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	// The second of two quick right-clicks comes as a double-click, and does what the first did.
-	return HandleHeldRightClick(InMouseEvent) ? FReply::Handled() : Super::NativeOnMouseButtonDoubleClick(InGeometry, InMouseEvent);
+	return HandleHeldRightClick(InMouseEvent) ? KeepFocusThroughPress(FReply::Handled(), InMouseEvent)
+		: Super::NativeOnMouseButtonDoubleClick(InGeometry, InMouseEvent);
 }
 
 bool UInventoryScreenWidget::HandleHeldRightClick(const FPointerEvent& InMouseEvent)
@@ -828,6 +870,64 @@ bool UInventoryScreenWidget::HandleHeldRightClick(const FPointerEvent& InMouseEv
 		return true;
 	case EInventoryHeldRightClick::AsUsual:
 		break;
+	}
+	return false;
+}
+
+// During a mouse drag, Slate passes no press to any widget, so Modular UI offers the press of another button here instead, and keeps its release
+// from ending the drag. A right-click does what it would without the drag. The UI subsystem ends the drag at the end of the frame once nothing
+// it carries is held: after Put Back, and with As Usual, after an item menu opens, as the menu puts the held item back, or after Pick Up puts
+// the held item down. Rotate, a put-down that's refused and a quick slot emptied leave the drag going.
+bool UInventoryScreenWidget::NativeOnPressDuringDrag(const FPointerEvent& Press)
+{
+	if (HandleHeldRightClick(Press) || RightClickUnderPointer(Press))
+	{
+		return true;
+	}
+	return Super::NativeOnPressDuringDrag(Press);
+}
+
+bool UInventoryScreenWidget::RightClickUnderPointer(const FPointerEvent& Press)
+{
+	const TSharedPtr<SWidget> Self = GetCachedWidget();
+	if (Press.GetEffectingButton() != EKeys::RightMouseButton || !Self || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	const FWidgetPath Path = SlateApp.LocateWindowUnderMouse(FVector2D(Press.GetScreenSpacePosition()), SlateApp.GetInteractiveTopLevelWindows(),
+		/*bIgnoreEnabledStatus*/ false, static_cast<int32>(Press.GetUserIndex()));
+	if (!Path.ContainsWidget(Self.Get()))
+	{
+		return false;
+	}
+
+	// From the widget under the pointer out to the screen. A quick slot's own item widget takes no clicks, so it's never on the path.
+	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+	for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+	{
+		const TSharedRef<SWidget>& SlateWidget = Path.Widgets[Index].Widget;
+		if (&SlateWidget.Get() == Self.Get())
+		{
+			break;
+		}
+		UUserWidget* Widget = SlateWidget->GetType() == ObjectWidgetType ? StaticCastSharedRef<SObjectWidget>(SlateWidget)->GetWidgetObject() : nullptr;
+		if (UInventoryShortcutWidget* Shortcut = Cast<UInventoryShortcutWidget>(Widget))
+		{
+			if (Shortcut->RightClick())
+			{
+				return true;
+			}
+		}
+		else if (UInventoryItemWidget* ItemWidget = Cast<UInventoryItemWidget>(Widget))
+		{
+			// The screen may open a menu as the item asks for one, so nothing on the path is touched after.
+			if (ItemWidget->RightClick(Press))
+			{
+				return true;
+			}
+		}
 	}
 	return false;
 }
@@ -874,6 +974,7 @@ void UInventoryScreenWidget::NativeOnActivated()
 		Interaction->OnSelectedItemChanged.AddUniqueDynamic(this, &ThisClass::HandleSelectedItemChanged);
 		Interaction->OnHoldEvent.AddUniqueDynamic(this, &ThisClass::HandleHoldEvent);
 		Interaction->OnHighlightMoved.AddUObject(this, &ThisClass::HandleHighlightMoved);
+		Interaction->OnHoveredItemHighlightChanged.AddUObject(this, &ThisClass::HandleHighlightShownChanged);
 	}
 	if (UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer()))
 	{
@@ -901,6 +1002,7 @@ void UInventoryScreenWidget::NativeOnActivated()
 	// Target, and Return To Items does once it's drawn, should either have been sooner: the game puts it there, so it plays no sound, and it
 	// shows at once while the player steps, and with Always Show Highlight for the mouse too.
 	HighlightSpot = FHighlightSpot();
+	bHighlightSpotShown = false;
 	LastHeldStep = InventoryWidgets::FInventoryHeldStep();
 	WheelRefusal.Reset();
 	if (IsInventoryShown())
@@ -908,10 +1010,14 @@ void UInventoryScreenWidget::NativeOnActivated()
 		ShownItemsPage = GetOpenPage();
 		ApplyHighlightStart();
 
-		// Where the highlight starts is where it is, for its sounds, so the player's first move plays one only as it reaches another spot.
+		// Where the highlight starts is where it is, for its sounds, so the player's first move plays one only as it reaches another spot, while
+		// the start shows the highlight. While it doesn't yet, such as for the mouse with Always Show Highlight off, the pointer moving onto it
+		// plays one.
 		if (const UInventoryCellWidget* Start = Cast<UInventoryCellWidget>(GetFocusReturnTarget()))
 		{
+			const UInventoryUISubsystem* Interaction = GetInteraction();
 			HighlightSpot = { Start->GetItem(), Start->GetContainer(), Start->GetPlacement() };
+			bHighlightSpotShown = Interaction && Interaction->IsHoveredItemHighlighted();
 		}
 		ReturnToItems();
 	}
@@ -931,6 +1037,7 @@ void UInventoryScreenWidget::NativeOnDeactivated()
 		Interaction->OnSelectedItemChanged.RemoveDynamic(this, &ThisClass::HandleSelectedItemChanged);
 		Interaction->OnHoldEvent.RemoveDynamic(this, &ThisClass::HandleHoldEvent);
 		Interaction->OnHighlightMoved.RemoveAll(this);
+		Interaction->OnHoveredItemHighlightChanged.RemoveAll(this);
 
 		// Where the highlight is, for Start On Last Highlight. Closed on another page, the items were left already, keeping the spot then.
 		if (IsInventoryShown())
@@ -953,6 +1060,7 @@ void UInventoryScreenWidget::NativeOnDeactivated()
 	LastAimedContainer = FInventoryContainerHandle();
 	LastAimedPlacement = FInventoryPlacement();
 	ReturnItem = FInventoryItemHandle();
+	SelectionToClear = FInventoryItemHandle();
 	ShownItemsPage.Reset();
 	if (!bStartOnLastHighlight)
 	{
@@ -1103,12 +1211,21 @@ void UInventoryScreenWidget::RefreshActions()
 
 	// Accept goes to the highlighted cell, the one with focus, with every input, so with a gamepad Confirm is only shown. With the mouse and
 	// keyboard, Confirm also acts on the hovered item, the highlight's, should Accept reach the screen rather than a cell. Which of the two is
-	// bound changes only with the input method. Neither while the items aren't shown, such as on a page without them.
+	// bound changes only with the input method. Neither while the items aren't shown, such as on a page without them. Both are Accept, which
+	// Common UI binds once per widget, so the one that goes is unbound before the other is bound, as the input method changes.
 	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
 	const bool bMouse = Input && Input->GetCurrentInputType() == ECommonInputType::MouseAndKeyboard;
 	const bool bCanActivate = bUsable && (!bFollowsAim || Interaction->CanActivateAimed());
-	SetConfirmShown(!bMouse && bCanActivate);
-	SetConfirmBound(bMouse && bCanActivate);
+	if (bMouse)
+	{
+		SetConfirmShown(false);
+		SetConfirmBound(bCanActivate);
+	}
+	else
+	{
+		SetConfirmBound(false);
+		SetConfirmShown(bCanActivate);
+	}
 
 	// Whether Confirm shows in action bars: bound only to show it, or bound to act and shown, as it is with a Confirm Display Name.
 	const TSharedPtr<FUIActionBinding> ConfirmBinding = ConfirmHandle.IsValid() ? FUIActionBinding::FindBinding(ConfirmHandle) : TSharedPtr<FUIActionBinding>();
@@ -1157,8 +1274,9 @@ void UInventoryScreenWidget::RefreshActions()
 void UInventoryScreenWidget::SetActionBound(FUIActionBindingHandle& Handle, const UInputAction* InputAction, bool bBound, const FSimpleDelegate& Handler,
 	bool bShouldDisplayInActionBar, const FText& DisplayName)
 {
-	// Common UI sets whether a binding shows, and its name, as it binds it, so a binding that should change either is bound again. A widget that
-	// shows every action it binds (Display In Action Bar) shows it either way.
+	// A binding whose name, or whether it shows, should change is bound again rather than changed in place: an action bar that keeps the button
+	// of an action it shows, as a Modular Bound Action Bar does, gives the button its binding again only for a new binding, so a name changed in
+	// place wouldn't show there. A widget that shows every action it binds (Display In Action Bar) shows it either way.
 	if (bBound && Handle.IsValid())
 	{
 		const TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle);
@@ -1202,7 +1320,8 @@ void UInventoryScreenWidget::RefreshBackBinding(bool bHolding)
 		return;
 	}
 
-	// The first time, the binding Common UI made for Back goes, found by its action among the screen's bindings; after, the screen's own.
+	// The first time, the binding Common UI made for Back goes, found among the screen's bindings by its Enhanced Input action or its data
+	// table row; after, the screen's own.
 	if (!bCommonUIBinding)
 	{
 		BackHandle.Unregister();
@@ -1219,22 +1338,30 @@ void UInventoryScreenWidget::RefreshBackBinding(bool bHolding)
 		}
 	}
 
-	// Shown while it's named for the held item, and otherwise as Common UI shows it (Is Back Action Displayed In Action Bar), named as Common UI
-	// names it.
+	// Shown and named Put Back Display Name while an item is held. Otherwise as Common UI binds it: shown as Is Back Action Displayed In Action
+	// Bar says, and named Override Back Action Display Name, or Back's own name while that's empty. Engines before 5.6 have no Override Back
+	// Action Display Name, so Back keeps its own name there, as Common UI's binding does.
 	FBindUIActionArgs BackArgs = MakeBackBindArgs(bNamePutBack || bIsBackActionDisplayedInActionBar, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleBackBinding));
 	if (bNamePutBack)
 	{
 		BackArgs.OverrideDisplayName = PutBackDisplayName;
 	}
+#if ENGINE_MAJOR_VERSION > 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 6)
+	else
+	{
+		BackArgs.OverrideDisplayName = OverrideBackActionDisplayName;
+	}
+#endif
 	BackHandle = RegisterUIActionBinding(BackArgs);
 	bBackNamedPutBack = bNamePutBack && BackHandle.IsValid();
 
-	// Common UI binds an action once per widget, so a Back binding of its own that wasn't found refuses this one: Back is left as it is then,
-	// and not tried again until the screen is constructed again.
+	// Common UI refuses it only where it can't bind Back for the screen at all, so it made no Back binding of its own either: such as for a
+	// screen without a player, or in a project whose Common UI Input Data has no Back it can bind. Back is left as it is then, and not tried
+	// again until the screen is constructed again.
 	bBackBindingRefused = !BackHandle.IsValid();
 	if (bBackBindingRefused)
 	{
-		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s: Common UI didn't bind Back for the screen, so action bars don't show Put Back Display Name while an item is held."),
+		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s: Common UI didn't bind Back for the screen, so action bars don't show Put Back Display Name while an item is held. Common UI binds Back only for a screen with an owning player, and only with a Default Back Action that names a row of its table, or an Enhanced Input Back Action while Enhanced Input support is on, in Project Settings > Game > Common Input Settings > Input Data."),
 			*GetPathNameSafe(this));
 	}
 }
@@ -1259,8 +1386,10 @@ void UInventoryScreenWidget::HandleInteractionChanged()
 		ReturnItem = FInventoryItemHandle();
 	}
 
-	// Move Held plays once for each step of the held item to another landing or container, with any input. Picking it up, turning it and
-	// splitting it change the item, its count or its turn, so they're no step and play their own sounds.
+	// Move Held plays for each step of the held item to another landing or container, with any input, once a frame at most. Picking it up,
+	// turning it and splitting it change the item, its count or its turn, so they're no step and play their own sounds. The held item going
+	// with the highlight to the still pointer, as Modular UI moves the highlight there once a menu over the screen closes, is no step of the
+	// player's, so it's silent.
 	InventoryWidgets::FInventoryHeldStep Step;
 	if (Interaction && Interaction->IsHolding())
 	{
@@ -1274,9 +1403,28 @@ void UInventoryScreenWidget::HandleInteractionChanged()
 	{
 		WheelRefusal.Reset();
 	}
-	if (InventoryWidgets::IsHeldItemStep(LastHeldStep, Step) && IsActivated() && !IsClosing() && IsInventoryShown())
+
+	// Another item held, or none, starts the pace over, so the next item's first step plays at once.
+	if (Step.Item != LastHeldStep.Item)
 	{
-		PlayInventorySound(Sounds.MoveHeld);
+		LastMoveHeldTime.Reset();
+	}
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	const bool bStillPointer = CursorSubsystem && CursorSubsystem->IsMovingHighlightToStillPointer();
+	if (InventoryWidgets::IsHeldItemStep(LastHeldStep, Step) && !bStillPointer && IsActivated() && !IsClosing() && IsInventoryShown())
+	{
+		// Each press of the keys plays it, as the system's key repeat paces a held key; Move Held Interval paces the mouse's and a gamepad's
+		// steps, as a quick sweep or a diagonal steps faster than any press. The navigation input says which made the step, as Modular UI sets it
+		// from each input event before any widget sees the event. Real time, as the game may be paused behind the screen.
+		const double Now = FPlatformTime::Seconds();
+		const bool bKeyPress = CursorSubsystem && CursorSubsystem->GetNavigationInput() == EModularNavigationInput::Keys;
+		const bool bPlayedThisFrame = LastMoveHeldFrame.IsSet() && LastMoveHeldFrame.GetValue() == GFrameCounter;
+		if (InventoryWidgets::IsMoveHeldSoundDue(Now, LastMoveHeldTime, Sounds.MoveHeldInterval, bKeyPress, bPlayedThisFrame))
+		{
+			PlayInventorySound(Sounds.MoveHeld);
+			LastMoveHeldTime = Now;
+			LastMoveHeldFrame = GFrameCounter;
+		}
 	}
 	LastHeldStep = Step;
 
@@ -1389,12 +1537,13 @@ void UInventoryScreenWidget::HandleHoveredItemChanged(FInventoryItemHandle Item)
 void UInventoryScreenWidget::HandleHighlightMoved(FInventoryContainerHandle Container, const FInventoryPlacement& Placement, bool bByPlayer)
 {
 	// One sound per spot the player moves the highlight to: an item once, whichever of its cells, and an empty spot once, with "no item" read at
-	// the spot itself. The game putting the highlight somewhere plays nothing, but that's where it is now.
+	// the spot itself, until the highlight goes out, such as as the pointer leaves for nothing with Always Show Highlight off, so coming back
+	// sounds again. The game putting the highlight somewhere plays nothing, but that's where it is now.
 	const UInventoryUISubsystem* Interaction = GetInteraction();
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
 	const FInventoryItemHandle Item = Inventory ? Inventory->GetItemAt(Container, Placement) : FInventoryItemHandle();
-	const bool bSameSpot = Item.IsSet() ? Item == HighlightSpot.Item
-		: !HighlightSpot.Item.IsSet() && Container == HighlightSpot.Container && Placement == HighlightSpot.Placement;
+	const bool bSameSpot = InventoryWidgets::IsSameHighlightSpot(bHighlightSpotShown, HighlightSpot.Item, HighlightSpot.Container, HighlightSpot.Placement,
+		Item, Container, Placement);
 	const bool bHolding = Interaction && Interaction->IsHolding();
 	const bool bPlayerMove = bByPlayer && IsActivated() && !IsClosing() && IsInventoryShown();
 	switch (InventoryWidgets::GetHighlightSound(bPlayerMove, bHolding, bSameSpot, Item.IsSet()))
@@ -1409,6 +1558,33 @@ void UInventoryScreenWidget::HandleHighlightMoved(FInventoryContainerHandle Cont
 		break;
 	}
 	HighlightSpot = { Item, Container, Placement };
+	bHighlightSpotShown = true;
+}
+
+void UInventoryScreenWidget::HandleHighlightShownChanged()
+{
+	// No spot shows the highlight now, such as as the pointer left the item for nothing with Always Show Highlight off, or as a menu or another
+	// button took it: the spot it was on is forgotten for its sounds, so the player bringing it back there hears it again. The spot showing it
+	// again says where it is as it moves there.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (!Interaction)
+	{
+		return;
+	}
+	if (!Interaction->IsHoveredItemHighlighted())
+	{
+		bHighlightSpotShown = false;
+		return;
+	}
+
+	// The highlight shows again after an item menu closed, so the menu's item, kept selected until now, is let go, unless the player has
+	// chosen it for something since.
+	const FInventoryItemHandle Kept = SelectionToClear;
+	SelectionToClear = FInventoryItemHandle();
+	if (Kept.IsSet() && !Interaction->IsChoosingItem() && Interaction->GetSelectedItem() == Kept)
+	{
+		Interaction->SetSelectedItem(FInventoryItemHandle());
+	}
 }
 
 // Sounds
@@ -1537,7 +1713,8 @@ void UInventoryScreenWidget::SetConfirmShown(bool bShown)
 {
 	if (bShown && !ConfirmShownHandle.IsValid() && HasConfirmAction())
 	{
-		// Not consuming it lets Accept reach the focused cell.
+		// Not consuming it lets Accept reach the focused cell. Modular UI binds no hidden Accept for Is Taking Input on a widget with a Confirm
+		// Display Name, so this one never meets it.
 		FBindUIActionArgs ConfirmArgs = MakeConfirmBindArgs(true, FSimpleDelegate::CreateWeakLambda(this, [] {}));
 		ConfirmArgs.bConsumeInput = false;
 		ConfirmShownHandle = RegisterUIActionBinding(ConfirmArgs);
@@ -1551,15 +1728,23 @@ void UInventoryScreenWidget::SetConfirmShown(bool bShown)
 
 void UInventoryScreenWidget::SetConfirmBound(bool bBound)
 {
-	// A label never decides what works: Confirm Display Name only says whether action bars show it.
+	// A label never decides what works: Confirm Display Name only says whether action bars show it. Confirm is Accept, which Common UI binds
+	// once per widget, so the hidden Accept Modular UI binds for Is Taking Input is let go of just before Confirm is bound, and bound again just
+	// after Confirm goes, or when Common UI refuses Confirm.
 	if (bBound && !ConfirmHandle.IsValid() && ModularUI::HasAcceptAction())
 	{
+		SetPresenceBindingBound(false);
 		ConfirmHandle = RegisterUIActionBinding(MakeConfirmBindArgs(!ConfirmDisplayName.IsEmpty(), FSimpleDelegate::CreateUObject(this, &ThisClass::HandleConfirmAction)));
+		if (!ConfirmHandle.IsValid())
+		{
+			SetPresenceBindingBound(true);
+		}
 	}
 	else if (!bBound && ConfirmHandle.IsValid())
 	{
 		ConfirmHandle.Unregister();
 		ConfirmHandle = FUIActionBindingHandle();
+		SetPresenceBindingBound(true);
 	}
 }
 
@@ -1568,11 +1753,37 @@ void UInventoryScreenWidget::RefuseAction() const
 	PlayInventorySound(Sounds.CantPlace);
 }
 
+bool UInventoryScreenWidget::PlaceDraggedItem()
+{
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (!Interaction || !Interaction->IsHeldByDrag())
+	{
+		return false;
+	}
+
+	// A drag sends no mouse moves, so the pointer couldn't move the highlight on the way. It moves now, as for letting go of the mouse button,
+	// to the cell aimed at, before the hold ends there. A locked cell takes no focus: focus stays where it is, and the press there is refused.
+	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	const UInventoryCellWidget* Aimed = FindShownCell(Interaction->GetTargetContainer(), Interaction->GetTargetPlacement());
+	const TSharedPtr<SWidget> AimedWidget = Aimed ? Aimed->GetCachedWidget() : TSharedPtr<SWidget>();
+	if (SlateUser && AimedWidget)
+	{
+		FSlateApplication::Get().SetUserFocus(static_cast<uint32>(SlateUser->GetUserIndex()), AimedWidget, EFocusCause::Mouse);
+	}
+	return Interaction->ActivateAimed();
+}
+
 void UInventoryScreenWidget::HandleConfirmAction()
 {
 	// It does what Accept on the highlighted cell does. By Mode binds it whatever is aimed at, and over an empty spot while nothing is held it
-	// does nothing, as Accept on that cell does nothing.
+	// does nothing, as Accept on that cell does nothing. While a mouse drag holds an item, it puts the item down where the pointer aims.
 	UInventoryUISubsystem* Interaction = GetInteraction();
+	if (Interaction && Interaction->IsHeldByDrag())
+	{
+		PlaceDraggedItem();
+		return;
+	}
 	if (Interaction && Interaction->CanActivateAimed())
 	{
 		Interaction->ActivateAimed();

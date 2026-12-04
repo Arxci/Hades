@@ -28,10 +28,13 @@ struct FInventoryChangeSet;
  * Shows a grid container: a focusable cell widget per cell, the items over them, and where the held item would land.
  * The pointer moves the highlight across the cells, as Modular UI's highlight rule says, and the grid says which cell it's on: each cell takes
  * half the gap around it, and the items over it, so the highlight moves on as the pointer crosses the middle of a gap, and an item covering
- * several cells is highlighted by the cell under the pointer. Gaps reach the grid through a layer it lays under the cells.
+ * several cells is highlighted by the cell under the pointer, and stays lit as the pointer crosses its cells, which are one place for the
+ * pointer. Gaps reach the grid through a layer it lays under the cells.
  * The held item goes with the cell it was picked up by on the cell under the cursor, or the focused cell, so it moves on as the cursor crosses
  * the middle of a gap too, and a click on a gap while an item is held is a click on the cell the gap belongs to. The pointer aims it at a
- * locked cell too, where it's refused, with its hint, and a press there keeps the highlight where it was.
+ * locked cell too, where it's refused, with its hint, and a press there keeps the highlight where it was. The arrow keys, a gamepad's D-pad
+ * and its stick never step it onto a locked cell: each press moves it to the next spot that way where it's drawn somewhere new and covers no
+ * locked cell, and Horizontal Navigation Edge and Vertical Navigation Edge act once no such spot is left in the grid that way.
  * It draws the held item on those cells, using Item Class, for every hold but a mouse drag without the inventory screen's Snap Held Item,
  * which a drag visual carries under the cursor instead (the Inventory UI Subsystem's Is Held Item Snapped). It stays drawn there while the
  * game's window isn't the active one.
@@ -75,8 +78,9 @@ public:
 	UInventoryCellWidget* GetCellAt(const FVector2D& ScreenPosition) const;
 
 	/**
-	 * Whether the pointer is on Cell: over the grid, on the cell, the half of a gap that's the cell's, or an item over it, as the grid last saw
-	 * the pointer move. For Modular UI's highlight rule while the player points.
+	 * Whether the pointer is on Cell, as the grid last saw the pointer move: on the cell, or the half of a gap that's the cell's, or on any cell
+	 * of the item over the cell, as an item's cells are one place for the pointer, so the highlight stays on an item as the pointer crosses its
+	 * cells. An empty cell only while the pointer is on it. For Modular UI's highlight rule while the player points.
 	 */
 	bool IsPointerOn(const UInventoryCellWidget& Cell) const;
 
@@ -158,7 +162,10 @@ protected:
 	/**
 	 * What Left and Right, on the arrow keys or a gamepad, do at the grid's left and right edges: Leave, the default, goes on to whatever is
 	 * beside the grid, such as equipment slots; Wrap goes round to the other end of the row; Stop stays on the edge. As a screen's Navigation
-	 * Edge does for the whole screen, under Modular UI > Navigation.
+	 * Edge does for the whole screen, under Modular UI > Navigation. While an item is held, Left and Right move it to the next spot that way
+	 * where it's drawn somewhere new and covers no locked cell, and this acts once no such spot is left in the row: Leave goes on to what's
+	 * beside the grid; Wrap goes round to the first such spot from the row's other end, or keeps the held item where it is if there's none;
+	 * Stop keeps it where it is.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Grid|Navigation")
 	EModularNavigationEdge HorizontalNavigationEdge = EModularNavigationEdge::Leave;
@@ -166,7 +173,10 @@ protected:
 	/**
 	 * What Up and Down, on the arrow keys or a gamepad, do at the grid's top and bottom: Leave, the default, goes on to whatever is above or
 	 * below the grid; Wrap goes round to the other end of the column; Stop stays on the edge. Tab and Shift+Tab follow it too, at the grid's
-	 * last and first cells: Wrap goes round to its other end, and Stop keeps them in the grid.
+	 * last and first cells: Wrap goes round to its other end, and Stop keeps them in the grid. While an item is held, Up and Down move it to
+	 * the next spot that way where it's drawn somewhere new and covers no locked cell, and this acts once no such spot is left in the column:
+	 * Leave goes on to what's above or below the grid; Wrap goes round to the first such spot from the column's other end, or keeps the held
+	 * item where it is if there's none; Stop keeps it where it is.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Grid|Navigation")
 	EModularNavigationEdge VerticalNavigationEdge = EModularNavigationEdge::Leave;
@@ -271,8 +281,9 @@ private:
 	FInventoryPlacement GetDropPlacement(const FVector2D& ScreenPosition) const;
 
 	/**
-	 * The pointer is over the grid on Cell, or over none of it while unset. The cell it left and the cell it reached show the highlight as the
-	 * rule says again; bByPlayer when the player moved the pointer there.
+	 * The pointer is over the grid on Cell, or over none of it while unset. The cell it left, the cell it reached and the grid's cell with
+	 * focus, which can be another cell of either one's item, show the highlight as the rule says again; bByPlayer when the player moved the
+	 * pointer there.
 	 */
 	void SetPointedCell(const TOptional<FIntPoint>& Cell, bool bByPlayer);
 
