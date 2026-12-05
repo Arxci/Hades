@@ -30,7 +30,8 @@ enum class EModularInputKeyShowOn : uint8
  * The icon of the key the player has bound to an Enhanced Input action, for the device in use, from the platform's Common Input controller
  * data. It follows the player's rebinding, and switches between keyboard and gamepad keys as the device changes. Use it for any prompt that
  * should show the player's own key, such as on a world marker, a quick slot, a message or a tab list's Next Tab and Previous Tab. A Modular
- * Button shows its own key in one named Key Widget.
+ * Button shows its own key in one named Key Widget. For Common UI's Back, its Enhanced Input Back Action, it shows the key Back Icon Keys,
+ * in Project Settings > Plugins > Modular UI, has for the device in use instead, where the controller data has an icon for that key.
  * Collapsed, as Common Action Widget is, whenever there's no icon to show: without an action, on a touch screen, on a device Show On leaves
  * out, while no key is bound for the device, or for a key the controller data has no icon for. In the designer it stays as laid out, so it
  * can be seen and placed.
@@ -88,6 +89,10 @@ private:
 
 	void HandleInputMethodChanged(ECommonInputType InputType);
 	UEnhancedInputLocalPlayerSubsystem* GetEnhancedInput() const;
+
+	/** Whether Input Action is Common UI's Back: its Enhanced Input Back Action, while Enhanced Input support is on. */
+	bool IsBackAction() const;
+
 	void Refresh();
 
 	FKey ShownKey;

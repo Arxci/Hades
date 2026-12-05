@@ -161,7 +161,8 @@ protected:
 	/**
 	 * What a right-click does, on the dialog or off it: Cancel answers no, as Back does, for games whose right mouse button means Back, and
 	 * Ignore does nothing. Project Default cancels while the project's Extra Back Keys have Right Mouse Button, and ignores it otherwise. A
-	 * context menu whose Right Click is Back has its questions cancel on a right-click either way.
+	 * context menu whose Right Click is Back has its questions cancel on a right-click either way. During a drag and drop with the mouse, a
+	 * right-click does what the project's Extra Back Keys say, not what this setting or a context menu's Right Click says.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Prompt")
 	EModularPromptRightClick RightClick = EModularPromptRightClick::ProjectDefault;

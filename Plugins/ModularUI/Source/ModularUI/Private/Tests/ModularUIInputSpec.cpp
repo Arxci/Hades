@@ -1,4 +1,5 @@
-﻿#include "ModularUIHoldTimer.h"
+﻿#include "ModularUIDragPresses.h"
+#include "ModularUIHoldTimer.h"
 #include "ModularUIInput.h"
 #include "Widgets/ModularKeyCapture.h"
 #include "Widgets/ModularPromptTypes.h"
@@ -63,6 +64,17 @@ BEGIN_DEFINE_SPEC(FModularUIInputSpec, "ModularUI.Input", EAutomationTestFlags::
 	FString AdvanceTo(double Time, float& OutProgress)
 	{
 		return StepName(Timer.Advance(Time, OutProgress));
+	}
+
+	/** The mouse buttons down, as Slate holds them. */
+	static TSet<FKey> Held(std::initializer_list<FKey> Buttons)
+	{
+		TSet<FKey> Down;
+		for (const FKey& Button : Buttons)
+		{
+			Down.Add(Button);
+		}
+		return Down;
 	}
 END_DEFINE_SPEC(FModularUIInputSpec)
 
@@ -147,6 +159,18 @@ void FModularUIInputSpec::Define()
 			TestFalse(TEXT("A key on Touch"), ModularUI::IsKeyForInputType(EKeys::R, ECommonInputType::Touch));
 			TestFalse(TEXT("A touch on Mouse And Keyboard"), ModularUI::IsKeyForInputType(EKeys::TouchKeys[ETouchIndex::Touch1], ECommonInputType::MouseAndKeyboard));
 			TestFalse(TEXT("No key"), ModularUI::IsKeyForInputType(FKey(), ECommonInputType::MouseAndKeyboard));
+		});
+
+		It("find the first of the keys that belongs to the input method, and none for Touch or when none does", [this]()
+		{
+			const TArray<FKey> Keys = { EKeys::TouchKeys[ETouchIndex::Touch1], EKeys::Gamepad_FaceButton_Right, EKeys::RightMouseButton, EKeys::Escape, EKeys::Gamepad_Special_Left };
+			const TArray<FKey> GamepadKeys = { EKeys::Gamepad_FaceButton_Right };
+			const TArray<FKey> NoKeys;
+			TestEqual(TEXT("The first keyboard or mouse key, for Mouse And Keyboard"), ModularUI::FindKeyForInputType(Keys, ECommonInputType::MouseAndKeyboard).ToString(), EKeys::RightMouseButton.ToString());
+			TestEqual(TEXT("The first gamepad key, for Gamepad"), ModularUI::FindKeyForInputType(Keys, ECommonInputType::Gamepad).ToString(), EKeys::Gamepad_FaceButton_Right.ToString());
+			TestFalse(TEXT("None for Touch"), ModularUI::FindKeyForInputType(Keys, ECommonInputType::Touch).IsValid());
+			TestFalse(TEXT("None for Mouse And Keyboard among gamepad keys"), ModularUI::FindKeyForInputType(GamepadKeys, ECommonInputType::MouseAndKeyboard).IsValid());
+			TestFalse(TEXT("None from no keys"), ModularUI::FindKeyForInputType(NoKeys, ECommonInputType::Gamepad).IsValid());
 		});
 	});
 
@@ -404,6 +428,102 @@ void FModularUIInputSpec::Define()
 			TestTrue(TEXT("A yes or no, in a Hold menu"), ModularUI::ConfirmsByHold(EModularPromptKind::Confirm, EModularEntryConfirmStyle::MenuDefault, EModularConfirmStyle::Hold));
 			TestFalse(TEXT("A yes or no, prompted"), ModularUI::ConfirmsByHold(EModularPromptKind::Confirm, EModularEntryConfirmStyle::Prompt, EModularConfirmStyle::Hold));
 			TestFalse(TEXT("A count, held"), ModularUI::ConfirmsByHold(EModularPromptKind::Quantity, EModularEntryConfirmStyle::Hold, EModularConfirmStyle::Hold));
+		});
+	});
+
+	Describe("Mouse presses during a drag and drop", [this]()
+	{
+		const FKey Left = EKeys::LeftMouseButton;
+		const FKey Right = EKeys::RightMouseButton;
+		const FKey Thumb = EKeys::ThumbMouseButton;
+
+		It("take a press of another button, and its release, while the drag held with a button goes on", [this, Left, Right]()
+		{
+			FModularUIDragPresses Presses;
+			TestFalse(TEXT("The left press that starts the drag"), Presses.OnPress(Left, /*bDragging*/ false, Held({ Left }), /*bMayTake*/ true));
+			Presses.OnTick(/*bDragging*/ true, Held({ Left }));
+			TestTrue(TEXT("A right press during the drag"), Presses.OnPress(Right, true, Held({ Left, Right }), true));
+			TestTrue(TEXT("Its release"), Presses.OnRelease(Right, true, Held({ Left }), true));
+			TestFalse(TEXT("The left release, which drops"), Presses.OnRelease(Left, true, Held({}), true));
+		});
+
+		It("take a quick second press, which comes as a double-click, as the first", [this, Left, Right]()
+		{
+			FModularUIDragPresses Presses;
+			Presses.OnTick(true, Held({ Left }));
+			TestTrue(TEXT("The first press"), Presses.OnPress(Right, true, Held({ Left, Right }), true));
+			TestTrue(TEXT("The first release"), Presses.OnRelease(Right, true, Held({ Left }), true));
+			TestTrue(TEXT("The second press"), Presses.OnPress(Right, true, Held({ Left, Right }), true));
+			TestTrue(TEXT("The second release"), Presses.OnRelease(Right, true, Held({ Left }), true));
+		});
+
+		It("leave the drag's own buttons to Slate, even pressed again after Slate forgot them", [this, Left, Right]()
+		{
+			FModularUIDragPresses Presses;
+			Presses.OnTick(true, Held({ Left }));
+			Presses.OnTick(true, Held({}));
+			TestFalse(TEXT("The left button pressed again"), Presses.OnPress(Left, true, Held({ Left }), true));
+			TestFalse(TEXT("Its release, which drops"), Presses.OnRelease(Left, true, Held({}), true));
+
+			FModularUIDragPresses FirstSeenAtPress;
+			TestTrue(TEXT("A right press as the drag is first seen"), FirstSeenAtPress.OnPress(Right, true, Held({ Left, Right }), true));
+			TestFalse(TEXT("The left release, the drag's own, which drops"), FirstSeenAtPress.OnRelease(Left, true, Held({ Right }), true));
+		});
+
+		It("take nothing without a drag, where a press may not be taken, or during a drag with no button held", [this, Left, Right]()
+		{
+			FModularUIDragPresses NoDrag;
+			TestFalse(TEXT("A press with no drag"), NoDrag.OnPress(Right, false, Held({ Right }), true));
+			TestFalse(TEXT("Its release"), NoDrag.OnRelease(Right, false, Held({}), true));
+
+			FModularUIDragPresses NotTaken;
+			NotTaken.OnTick(true, Held({ Left }));
+			TestFalse(TEXT("A press that may not be taken, such as outside menus"), NotTaken.OnPress(Right, true, Held({ Left, Right }), false));
+			TestFalse(TEXT("Its release"), NotTaken.OnRelease(Right, true, Held({ Left }), true));
+
+			FModularUIDragPresses NothingHeld;
+			NothingHeld.OnTick(true, Held({}));
+			TestFalse(TEXT("A press during a drag dropped with a click"), NothingHeld.OnPress(Right, true, Held({ Right }), true));
+			TestFalse(TEXT("Its release"), NothingHeld.OnRelease(Right, true, Held({}), true));
+		});
+
+		It("let a release through once the drag is over, and leave a button still held to the next drag", [this, Left, Right]()
+		{
+			FModularUIDragPresses Presses;
+			Presses.OnTick(true, Held({ Left }));
+			TestTrue(TEXT("A right press during the drag"), Presses.OnPress(Right, true, Held({ Left, Right }), true));
+			TestFalse(TEXT("The left release, which drops"), Presses.OnRelease(Left, true, Held({ Right }), true));
+			Presses.OnTick(false, Held({ Right }));
+			TestFalse(TEXT("The next left press, before its drag starts"), Presses.OnPress(Left, false, Held({ Left, Right }), true));
+			Presses.OnTick(true, Held({ Left, Right }));
+			TestFalse(TEXT("The right release, one of the next drag's own buttons, which drops"), Presses.OnRelease(Right, true, Held({ Left }), true));
+		});
+
+		It("take the release of a thumb button whose press Common UI took as a key, unless it's one of the drag's own", [this, Left, Right, Thumb]()
+		{
+			FModularUIDragPresses Presses;
+			Presses.OnTick(true, Held({ Left }));
+			TestTrue(TEXT("A thumb release whose press wasn't seen"), Presses.OnRelease(Thumb, true, Held({ Left }), true));
+			TestFalse(TEXT("One that may not be taken, such as outside menus"), Presses.OnRelease(EKeys::ThumbMouseButton2, true, Held({ Left }), false));
+			TestFalse(TEXT("A right release whose press wasn't seen"), Presses.OnRelease(Right, true, Held({ Left }), true));
+
+			FModularUIDragPresses HeldAsDragStarted;
+			HeldAsDragStarted.OnTick(true, Held({ Left, Thumb }));
+			TestFalse(TEXT("A thumb button held as the drag started"), HeldAsDragStarted.OnRelease(Thumb, true, Held({ Left }), true));
+
+			FModularUIDragPresses FirstSeenAtRelease;
+			TestFalse(TEXT("A thumb button held as the drag is first seen, at its release"), FirstSeenAtRelease.OnRelease(Thumb, true, Held({ Left }), true));
+		});
+
+		It("count the mouse's buttons other than the left, right and middle ones as thumb buttons", [this, Left, Right, Thumb]()
+		{
+			TestTrue(TEXT("Thumb Mouse Button"), FModularUIDragPresses::IsThumbButton(Thumb));
+			TestTrue(TEXT("Thumb Mouse Button 2"), FModularUIDragPresses::IsThumbButton(EKeys::ThumbMouseButton2));
+			TestFalse(TEXT("Left"), FModularUIDragPresses::IsThumbButton(Left));
+			TestFalse(TEXT("Right"), FModularUIDragPresses::IsThumbButton(Right));
+			TestFalse(TEXT("Middle"), FModularUIDragPresses::IsThumbButton(EKeys::MiddleMouseButton));
+			TestFalse(TEXT("A keyboard key"), FModularUIDragPresses::IsThumbButton(EKeys::E));
+			TestFalse(TEXT("No key"), FModularUIDragPresses::IsThumbButton(FKey()));
 		});
 	});
 }

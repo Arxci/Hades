@@ -1,4 +1,4 @@
-﻿﻿#include "ModularUIDragPresses.h"
+﻿#include "ModularUIDragPresses.h"
 
 namespace
 {

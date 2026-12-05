@@ -84,7 +84,7 @@ namespace
 		return false;
 	}
 
-	/** Has Slate work out again what's under the still cursor on the next frame, such as after the entries gave way to a prompt. */
+	/** Has Slate work out again what's under the still cursor at the end of the frame, such as after the entries gave way to a prompt. */
 	void RefreshHoverUnderCursor(const ULocalPlayer* LocalPlayer)
 	{
 		if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer))
@@ -897,6 +897,8 @@ FReply UModularContextMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeo
 		return FReply::Handled();
 	}
 
+	// A press that leaves the menu open, such as one it blocks or ignores, keeps focus on the highlighted entry; one that closes the menu keeps
+	// nothing.
 	const FKey Button = InMouseEvent.GetEffectingButton();
 	const bool bOnMenu = IsOnMenu(InMouseEvent.GetScreenSpacePosition());
 	const bool bOverlayAsks = bPromptShown && ShownPresentation == EModularPromptPresentation::Overlay;
@@ -906,14 +908,14 @@ FReply UModularContextMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeo
 		{
 		case EModularMenuRightClick::Back:
 			GoBack();
-			return FReply::Handled();
+			return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 		case EModularMenuRightClick::PassThrough:
-			return bOnMenu || bOverlayAsks ? FReply::Handled() : PressOutside(InGeometry, InMouseEvent, /*bPassThrough*/ true);
+			return bOnMenu || bOverlayAsks ? KeepFocusThroughPress(FReply::Handled(), InMouseEvent) : PressOutside(InGeometry, InMouseEvent, /*bPassThrough*/ true);
 		case EModularMenuRightClick::Ignore:
 		case EModularMenuRightClick::ProjectDefault:
 			break;
 		}
-		return FReply::Handled();
+		return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 	}
 
 	if (bOnMenu)
@@ -922,7 +924,7 @@ FReply UModularContextMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeo
 	}
 	if (bOverlayAsks)
 	{
-		return FReply::Handled();
+		return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 	}
 
 	switch (OutsideClick)
@@ -934,7 +936,7 @@ FReply UModularContextMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeo
 	case EModularMenuOutsideClick::Block:
 		break;
 	}
-	return FReply::Handled();
+	return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 }
 
 FReply UModularContextMenuWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -955,10 +957,11 @@ EModularMenuRightClick UModularContextMenuWidget::GetEffectiveRightClick() const
 
 FReply UModularContextMenuWidget::PressOutside(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, bool bPassThrough)
 {
+	// A press passed through that asks for no focus, such as one that may start a drag, keeps it on the highlighted entry while the menu is open.
 	FReply Reply = FReply::Handled();
 	if (bPassThrough && PassPressThrough(InGeometry, InMouseEvent, Reply))
 	{
-		return Reply;
+		return KeepFocusThroughPress(Reply, InMouseEvent);
 	}
 	CloseMenu();
 	return FReply::Handled();

@@ -253,6 +253,8 @@ FReply UModularPromptWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 		return FReply::Handled();
 	}
 
+	// A press that leaves the dialog open, such as on its empty space, keeps focus on the answer it's on; one that answers it closes it, and
+	// keeps nothing.
 	const FKey Button = InMouseEvent.GetEffectingButton();
 	if (Button == EKeys::RightMouseButton)
 	{
@@ -260,14 +262,14 @@ FReply UModularPromptWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 		{
 			Cancel();
 		}
-		return FReply::Handled();
+		return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 	}
 
 	// The project's Extra Back Keys answer no, as Back does, on the dialog or off it. Right Click decides the right mouse button.
 	if (Button != EKeys::LeftMouseButton && GetDefault<UModularUISettings>()->ExtraBackKeys.Contains(Button))
 	{
 		Cancel();
-		return FReply::Handled();
+		return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 	}
 
 	// Only a left-click off the dialog cancels it, as Click Outside Cancels says.
@@ -278,7 +280,7 @@ FReply UModularPromptWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 	}
 
 	// Presses on the dialog reach its buttons first, so whatever comes here goes no further.
-	return FReply::Handled();
+	return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 }
 
 FReply UModularPromptWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)

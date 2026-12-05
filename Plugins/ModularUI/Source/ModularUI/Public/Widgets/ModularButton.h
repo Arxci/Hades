@@ -197,10 +197,12 @@ protected:
 	TSubclassOf<UCommonButtonStyle> HighlightStyle;
 
 	/**
-	 * Played once each time the player makes the button the highlight: the pointer moving onto it, or the keys or a gamepad stepping to it.
-	 * Never as the game puts the highlight there itself, such as as a menu opens on it, or focus comes back to it after a dialog, and never
-	 * as the pointer comes back onto it while it's still the highlight. Use it for the tick of a step, rather than a Hovered sound in Style or
-	 * Highlight Style, which Common UI plays each time the cursor enters the button, the cursor hidden on the highlight included.
+	 * Played once each time the player makes the button the highlight: the pointer moving onto it, the keys or a gamepad stepping to it, or,
+	 * with Always Show Highlight off, the pointer moving back onto it after leaving it for something that takes no highlight, such as a gap,
+	 * which put its highlight out. Never as the game puts the highlight there itself, such as as a menu opens on it, as focus comes back to it
+	 * after a dialog, or as a menu closing leaves the still pointer on it; and never as the pointer comes back onto it while it's still the
+	 * highlight, as with Always Show Highlight on. Use it for the tick of a step, rather than a Hovered sound in Style or Highlight Style,
+	 * which Common UI plays each time the cursor enters the button, the cursor hidden on the highlight included.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	TObjectPtr<USoundBase> HighlightSound;

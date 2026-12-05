@@ -6,25 +6,15 @@
 
 #include "InventoryEditorSettings.generated.h"
 
-
-USTRUCT()
-struct FInventoryIconLight
-{
-	GENERATED_BODY()
-
-	/** The way the light shines, seen from the icon camera: Yaw 0 shines away from the camera, Yaw 90 to the right, Pitch -90 straight down. */
-	UPROPERTY(EditAnywhere, Category = "Light")
-	FRotator Direction = FRotator::ZeroRotator;
-
-	UPROPERTY(EditAnywhere, Category = "Light", meta = (ClampMin = "0"))
-	float Intensity = 1.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Light")
-	FLinearColor Color = FLinearColor::White;
-};
+class UInventoryGridWidget;
+class UInventoryIconStyle;
 
 
-/** How the Modular Inventory editor tools name assets and render icons. Saved to DefaultEditor.ini, so the whole team shares them. */
+/**
+ * How the Modular Inventory editor tools name assets, and what every generated icon shares: its size, where it's saved, and the style
+ * icons use unless their item picks another. How icons look is in Icon Style assets. Saved to DefaultEditor.ini, so the whole team
+ * shares them.
+ */
 UCLASS(config = Editor, defaultconfig, meta = (DisplayName = "Modular Inventory"))
 class UInventoryEditorSettings : public UDeveloperSettings
 {
@@ -41,9 +31,6 @@ public:
 	FString MakeItemName(const FString& BaseName) const { return ItemPrefix + BaseName; }
 	FString MakeCosmeticsName(const FString& BaseName) const { return CosmeticsPrefix + BaseName + CosmeticsSuffix; }
 	FString MakeIconName(const FString& BaseName) const { return IconPrefix + BaseName + IconSuffix; }
-
-	/** How far the icon shadow reaches past the mesh, in icon pixels: the room it needs around it. 0 without a shadow. */
-	float GetShadowReach() const;
 
 	UPROPERTY(config, EditAnywhere, Category = "Naming")
 	FString ItemPrefix;
@@ -71,25 +58,20 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Naming")
 	bool bRenameItemAssets = true;
 
-	/** Icons are this many pixels per grid cell: a 1x3 item gets a 128x384 icon. */
+	/**
+	 * The look of every generated icon whose item doesn't pick a style of its own in the Icon Studio. Empty gives them the built-in look:
+	 * a plain render in full color, with no shadow. Generate the icons again after changing this.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Icons")
+	TSoftObjectPtr<UInventoryIconStyle> DefaultIconStyle;
+
+	/** Icons are this many pixels per grid cell: a 1x3 item gets a 128x384 icon. Generate the icons again after changing this. */
 	UPROPERTY(config, EditAnywhere, Category = "Icons", meta = (ClampMin = "16", ClampMax = "1024"))
 	int32 PixelsPerCell = 128;
 
 	/** Renders this many times larger and shrinks the result, for smooth edges. */
 	UPROPERTY(config, EditAnywhere, Category = "Icons", meta = (ClampMin = "1", ClampMax = "4"))
 	int32 Supersampling = 2;
-
-	/** Lower looks flatter, closer to an orthographic camera. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons", meta = (ClampMin = "1", ClampMax = "90", Units = "Degrees"))
-	float FieldOfView = 15.0f;
-
-	/** Empty space kept around the mesh, as a fraction of the icon. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons", meta = (ClampMin = "0", ClampMax = "0.4"))
-	float Padding = 0.06f;
-
-	/** How new icons turn the mesh. The camera looks along X with Z up. Long meshes are also turned to lie along the long side of their cells. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons")
-	FRotator DefaultRotation;
 
 	/**
 	 * Where new icons are saved: a folder next to the cosmetics, such as Icons, or a full path, such as /Game/UI/Icons. Empty saves them
@@ -102,36 +84,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Icons")
 	bool bGenerateIconsForNewItems = true;
 
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Lighting", meta = (ClampMin = "0"))
-	float Exposure = 1.0f;
-
-	/** Soft light from every direction, like an overcast sky. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Lighting", meta = (ClampMin = "0"))
-	float AmbientIntensity = 1.0f;
-
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Lighting")
-	TArray<FInventoryIconLight> Lights;
-
 	/**
-	 * Bakes a soft shadow of the mesh into every generated icon, under it, so items stand out on any tile. Icons get a little more room
-	 * around the mesh for it. Generate the icons again after changing these.
+	 * The grid widget the Icon Studio's In Inventory view draws the icon in, so you see it the way your inventory shows it: your own
+	 * Blueprint of Inventory Grid Widget. Empty draws it on a plain grid instead. Changes no icon.
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Shadow")
-	bool bDrawShadow = false;
-
-	/** The shadow's color. Its alpha is how dark the shadow is where it's thickest. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Shadow", meta = (EditCondition = "bDrawShadow"))
-	FLinearColor ShadowColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.85f);
-
-	/** How far the shadow fades out, in icon pixels. 0 gives a hard edge. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Shadow", meta = (EditCondition = "bDrawShadow", ClampMin = "0", ClampMax = "64"))
-	float ShadowSoftness = 10.0f;
-
-	/** Grows the shadow by this many icon pixels before it's softened, so it hugs the mesh like a dark outline. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Shadow", meta = (EditCondition = "bDrawShadow", ClampMin = "0", ClampMax = "32"))
-	int32 ShadowSpread = 2;
-
-	/** Moves the shadow, in icon pixels: X to the right, Y down. */
-	UPROPERTY(config, EditAnywhere, Category = "Icons|Shadow", meta = (EditCondition = "bDrawShadow"))
-	FVector2D ShadowOffset = FVector2D(0.0, 2.0);
+	UPROPERTY(config, EditAnywhere, Category = "Icons")
+	TSoftClassPtr<UInventoryGridWidget> InventoryPreviewWidget;
 };

@@ -73,7 +73,7 @@ namespace
 		Menu.BeginSection("ModularInventoryItems", LOCTEXT("ItemsSection", "Items"));
 		Menu.AddMenuEntry(
 			LOCTEXT("GenerateAllIcons", "Generate All Item Icons"),
-			LOCTEXT("GenerateAllIconsTooltip", "Generate Item Icons for every item in the project: generated icons are rendered again with the current settings, missing ones are created, hand-made ones are left alone."),
+			LOCTEXT("GenerateAllIconsTooltip", "Generate Item Icons for every item in the project: generated icons are rendered again with their own framing and look, in their style as it is now; missing ones are created; hand-made ones are left alone."),
 			MakeIcon("ModularInventory.GenerateIcons"),
 			FUIAction(FExecuteAction::CreateStatic(&GenerateAllIcons), FCanExecuteAction::CreateStatic(&IsNotPlaying)));
 		Menu.EndSection();
@@ -86,7 +86,7 @@ namespace
 			FUIAction(FExecuteAction::CreateStatic(&OpenMessageLog)));
 		Menu.AddMenuEntry(
 			LOCTEXT("Settings", "Settings"),
-			LOCTEXT("SettingsTooltip", "How the tools name assets and render icons, in Project Settings > Plugins > Modular Inventory."),
+			LOCTEXT("SettingsTooltip", "How the tools name assets, and the size, folder and default style of generated icons, in Project Settings > Plugins > Modular Inventory."),
 			MakeIcon("ModularInventory.Settings"),
 			FUIAction(FExecuteAction::CreateStatic(&UInventoryEditorSettings::Open)));
 		Menu.EndSection();
@@ -130,24 +130,18 @@ namespace
 		{
 			Section.AddMenuEntry("GenerateItemIcons",
 				LOCTEXT("GenerateIcons", "Generate Item Icons"),
-				LOCTEXT("GenerateIconsTooltip", "Renders an icon from each item's World Mesh. Icons made this way are rendered again with their own framing; hand-made icons are left alone."),
+				LOCTEXT("GenerateIconsTooltip", "Renders an icon from each item's World Mesh. Icons made this way are rendered again with their own framing and look, in their style as it is now; hand-made icons are left alone."),
 				MakeIcon("ModularInventory.GenerateIcons"),
 				FUIAction(FExecuteAction::CreateLambda([Items]() { InventoryIcons::GenerateIcons(LoadItems(Items)); })));
 		}
 
-		if (Items.Num() == 1)
+		if (!Items.IsEmpty())
 		{
 			Section.AddMenuEntry("EditItemIcon",
 				LOCTEXT("EditIcon", "Edit Item Icon..."),
-				LOCTEXT("EditIconTooltip", "Opens the Icon Studio to frame and save this item's icon."),
+				LOCTEXT("EditIconTooltip", "Opens the Icon Studio on the selected items, to frame, style and generate their icons one at a time."),
 				MakeIcon("ModularInventory.GenerateIcons"),
-				FUIAction(FExecuteAction::CreateLambda([Item = Items[0]]()
-				{
-					if (UInventoryItemDefinition* Definition = Cast<UInventoryItemDefinition>(Item.GetAsset()))
-					{
-						SInventoryIconStudio::Open(*Definition);
-					}
-				})));
+				FUIAction(FExecuteAction::CreateLambda([Items]() { SInventoryIconStudio::Open(LoadItems(Items)); })));
 		}
 	}
 }

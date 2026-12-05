@@ -1,4 +1,4 @@
-﻿﻿#include "Widgets/ModularActionWidget.h"
+﻿#include "Widgets/ModularActionWidget.h"
 
 #include "CommonInputBaseTypes.h"
 #include "CommonInputSettings.h"

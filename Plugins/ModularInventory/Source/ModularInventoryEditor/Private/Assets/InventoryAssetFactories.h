@@ -106,3 +106,13 @@ class UInventoryRecipeBookFactory : public UInventoryAssetFactory
 public:
 	UInventoryRecipeBookFactory();
 };
+
+
+UCLASS()
+class UInventoryIconStyleFactory : public UInventoryAssetFactory
+{
+	GENERATED_BODY()
+
+public:
+	UInventoryIconStyleFactory();
+};

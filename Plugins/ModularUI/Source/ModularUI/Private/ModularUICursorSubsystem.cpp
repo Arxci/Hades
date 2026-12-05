@@ -3,6 +3,7 @@
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
+#include "CoreGlobals.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/IInputProcessor.h"
@@ -14,14 +15,34 @@
 #include "Layout/WidgetPath.h"
 #include "Widgets/SViewport.h"
 
+#include "ModularActivatableWidget.h"
 #include "ModularUI.h"
 #include "ModularUIFocus.h"
+
+namespace
+{
+	/**
+	 * Sends Slate a move to where the player's cursor already is, like the moves Slate makes up itself on its own schedule: widgets no longer
+	 * under it get Mouse Leave and stop looking hovered, and the one under it now gets Mouse Enter, from what was drawn last. Synthetic, with
+	 * no distance moved, so it changes neither the navigation input nor tooltips.
+	 */
+	void SendStillMove(const FSlateUser& SlateUser)
+	{
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+		const FVector2D Position = SlateUser.GetCursorPosition();
+		const FModifierKeysState Modifiers = SlateApp.GetPlatformApplication()->GetModifierKeys();
+		const uint32 UserIndex = static_cast<uint32>(SlateUser.GetUserIndex());
+		const FPointerEvent Move(UserIndex, FSlateApplication::CursorPointerIndex, Position, Position, SlateApp.GetPressedMouseButtons(), EKeys::Invalid, 0.0f, Modifiers);
+		SlateApp.ProcessMouseMoveEvent(Move, /*bIsSynthetic*/ true);
+	}
+}
 
 /**
  * Watches one player's input for how the highlight moves, and moves the cursor while the keys step it. Registered after Common UI's analog
  * cursor, so its tick comes after Common UI's each frame: Common UI shows the cursor every frame the mouse and keyboard are in use, keyboard
- * navigation included, so it's hidden again after that. It takes no input from anything, except the navigation keys and the stick during a
- * drag and drop with the mouse, so they don't move focus from under the drag.
+ * navigation included, so it's hidden again after that. It takes no input from anything, except during a drag and drop with the mouse: the
+ * navigation keys and the stick, so they don't move focus from under the drag, and in a menu, the presses and releases of mouse buttons other
+ * than the drag's own, so they don't end the drag as a drop.
  */
 class FModularUICursorProcessor final : public IInputProcessor
 {
@@ -62,11 +83,26 @@ public:
 
 	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
 	{
-		if (UModularUICursorSubsystem* Subsystem = Owner.Get())
+		UModularUICursorSubsystem* Subsystem = Owner.Get();
+		if (!Subsystem)
 		{
-			Subsystem->HandlePointerPressed(MouseEvent);
+			return false;
 		}
-		return false;
+		Subsystem->HandlePointerPressed(MouseEvent);
+		return Subsystem->HandlePressDuringDrag(MouseEvent);
+	}
+
+	/** The second of two quick presses of a mouse button comes as a double-click, which Slate passes to widgets even during a drag. */
+	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		UModularUICursorSubsystem* Subsystem = Owner.Get();
+		return Subsystem && Subsystem->HandlePressDuringDrag(MouseEvent);
+	}
+
+	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		UModularUICursorSubsystem* Subsystem = Owner.Get();
+		return Subsystem && Subsystem->HandleReleaseDuringDrag(MouseEvent);
 	}
 
 	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override
@@ -220,6 +256,9 @@ void UModularUICursorSubsystem::HandlePointerMoved(const FPointerEvent& PointerE
 {
 	if (IsOwnInput(PointerEvent))
 	{
+		LastPointerMovePosition = FVector2D(PointerEvent.GetScreenSpacePosition());
+		LastPointerMoveFrame = GFrameCounter;
+
 		const EModularNavigationInput Previous = State.GetInput();
 		State.OnPointerMoved(FVector2D(PointerEvent.GetScreenSpacePosition()), IsMouseAndKeyboardInUse());
 		FinishInputChange(Previous);
@@ -236,6 +275,51 @@ void UModularUICursorSubsystem::HandlePointerPressed(const FPointerEvent& Pointe
 		State.OnPointerPressed(FVector2D(PointerEvent.GetScreenSpacePosition()), bSimulated);
 		FinishInputChange(Previous);
 	}
+}
+
+bool UModularUICursorSubsystem::HandlePressDuringDrag(const FPointerEvent& PointerEvent)
+{
+	// Only this player's own mouse: never another player's, nor a touch.
+	if (!IsOwnInput(PointerEvent) || PointerEvent.IsTouchEvent() || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	// During a drag and drop, Slate passes no press to any widget, and ends the drag as a drop at the release of any button. So in a menu of
+	// the game, the press of a button other than the drag's own is taken, with its release, and offered to the menus under the pointer, the
+	// innermost first, until one uses it. Never Common UI's simulated click for a gamepad's Accept, which goes on as before.
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetLocalPlayer());
+	const bool bSimulated = Input && Input->GetIsGamepadSimulatedClick();
+	const bool bDragging = SlateApp.IsDragDropping();
+	const bool bMayTake = bDragging && !bSimulated && IsGameInput() && IsMenuInput();
+	if (!DragPresses.OnPress(PointerEvent.GetEffectingButton(), bDragging, SlateApp.GetPressedMouseButtons(), bMayTake))
+	{
+		return false;
+	}
+
+	for (UModularActivatableWidget* Menu : ModularUI::FindMenusUnderPointer(PointerEvent))
+	{
+		if (Menu->HandlePressDuringDrag(PointerEvent))
+		{
+			break;
+		}
+	}
+	return true;
+}
+
+bool UModularUICursorSubsystem::HandleReleaseDuringDrag(const FPointerEvent& PointerEvent)
+{
+	if (!IsOwnInput(PointerEvent) || PointerEvent.IsTouchEvent() || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
+	// The release of a press kept from Slate is kept from it too, while the drag goes on, so the drag isn't ended as a drop.
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	const bool bDragging = SlateApp.IsDragDropping();
+	const bool bMayTake = bDragging && IsGameInput() && IsMenuInput();
+	return DragPresses.OnRelease(PointerEvent.GetEffectingButton(), bDragging, SlateApp.GetPressedMouseButtons(), bMayTake);
 }
 
 void UModularUICursorSubsystem::HandleWheel(const FPointerEvent& WheelEvent)
@@ -347,6 +431,9 @@ void UModularUICursorSubsystem::TickCursor(FSlateApplication& SlateApp)
 	// This frame's input is handled, so a first press nothing answered, such as outside any menu, is over.
 	State.EndFrame();
 
+	// A drag and drop started this frame takes the buttons held now as its own; one that ended lets go of the presses taken during it.
+	DragPresses.OnTick(SlateApp.IsDragDropping(), SlateApp.GetPressedMouseButtons());
+
 	// While the player steps with the mouse and keyboard in use, in a menu of the game, the cursor goes onto the highlight and hides there. A
 	// gamepad's is Common UI's to move. Never during a drag and drop, which is the mouse's.
 	if (!State.IsStepping() || !SlateUser || !IsMouseAndKeyboardInUse() || !IsMenuInput() || !IsGameInput() || SlateApp.IsDragDropping())
@@ -382,8 +469,9 @@ void UModularUICursorSubsystem::TickCursor(FSlateApplication& SlateApp)
 
 void UModularUICursorSubsystem::RefreshHoverUnderCursor()
 {
-	// On the next frame, once the change has been drawn: what's under the cursor is found from what was drawn last. Several calls in one
-	// frame refresh it once.
+	// At the end of this engine frame, from the core ticker, once the change has been drawn: what's under the cursor is found from what was
+	// drawn last. Asked from the core ticker itself, it runs later in that same pass, before anything new is drawn. Several calls in one frame
+	// refresh it once.
 	if (HoverRefreshHandle.IsValid())
 	{
 		return;
@@ -400,17 +488,40 @@ void UModularUICursorSubsystem::RefreshHoverUnderCursor()
 			return false;
 		}
 
-		// A move to where the cursor already is, as Slate makes itself as the mouse moves over changing content: widgets no longer under it
-		// get Mouse Leave and stop looking hovered, and the one under it now gets Mouse Enter. Synthetic, with no distance moved, so it changes
-		// neither the navigation input, nor tooltips, nor the highlight.
-		FSlateApplication& SlateApp = FSlateApplication::Get();
-		const FVector2D Position = SlateUser->GetCursorPosition();
-		const FModifierKeysState Modifiers = SlateApp.GetPlatformApplication()->GetModifierKeys();
-		const uint32 UserIndex = static_cast<uint32>(SlateUser->GetUserIndex());
-		const FPointerEvent Move(UserIndex, FSlateApplication::CursorPointerIndex, Position, Position, SlateApp.GetPressedMouseButtons(), EKeys::Invalid, 0.0f, Modifiers);
-		SlateApp.ProcessMouseMoveEvent(Move, /*bIsSynthetic*/ true);
+		// With no distance moved, it doesn't move the highlight either.
+		SendStillMove(*SlateUser);
 		return false;
 	}));
+}
+
+void UModularUICursorSubsystem::MoveHighlightToStillPointer()
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	if (!SlateUser || !State.IsPointing() || !IsMouseAndKeyboardInUse() || bMovingHighlightToStillPointer)
+	{
+		return;
+	}
+
+	// Allowed around this one move only, and cleared once it's handled, whatever it found, so no other move, the player's or one Slate makes,
+	// ever gives the highlight this way.
+	TGuardValue<bool> MovingHighlight(bMovingHighlightToStillPointer, true);
+	SendStillMove(*SlateUser);
+}
+
+bool UModularUICursorSubsystem::IsPlayerMovingPointer() const
+{
+	// The player's own move was recorded before Slate handles it, and Slate records where a move took the cursor only once it has handled
+	// it, so while it handles the player's move, the cursor's previous position is still where the cursor was before. A move Slate or Modular
+	// UI makes where the cursor already is finds the previous position where the cursor is, and once the move is handled, or in a later
+	// frame, the player's move is over.
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	if (!SlateUser || !LastPointerMoveFrame.IsSet() || LastPointerMoveFrame.GetValue() != GFrameCounter || !State.IsPointing() || !IsMouseAndKeyboardInUse())
+	{
+		return false;
+	}
+	return FVector2D(SlateUser->GetPreviousCursorPosition()) != LastPointerMovePosition;
 }
 
 bool UModularUICursorSubsystem::IsOwnInput(const FInputEvent& InputEvent) const

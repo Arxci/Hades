@@ -98,11 +98,13 @@ void UModularButton::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) co
 	}
 	else if (HighlightStyle)
 	{
+		// Never for a Style with Single Material ticked: Common UI draws every state of it with its one material brush, so its Normal Base and
+		// Normal Hovered aren't used, and whatever changes its look under the pointer is the material's to say.
 		FSlateBrush BaseBrush;
 		FSlateBrush HoveredBrush;
 		DesignedStyle->GetNormalBaseBrush(BaseBrush);
 		DesignedStyle->GetNormalHoveredBrush(HoveredBrush);
-		if (!(BaseBrush == HoveredBrush))
+		if (!DesignedStyle->bSingleMaterial && !(BaseBrush == HoveredBrush))
 		{
 			CompileLog.Note(LOCTEXT("StyleHoverLights", "Style's Normal Hovered differs from its Normal Base, so a button under a still pointer looks lit without being the highlight, beside the button Highlight Style lights. Set Style's Normal Hovered to its Normal Base, and leave the lit look to Highlight Style."));
 		}
@@ -315,8 +317,21 @@ void UModularButton::NativeOnHovered()
 	Super::NativeOnHovered();
 
 	bHovered = true;
+	const bool bWasHighlighted = bHighlighted;
 	RefreshHighlight();
 	RefreshHoverDescription();
+
+	// The player's own pointer lighting the button focus is on, with Always Show Highlight off: the first time, such as after a menu opened on
+	// it with the pointer elsewhere, or again, after its highlight went out as the pointer left for something that takes no highlight, such
+	// as a gap. Never for a move Slate or Modular UI makes where the cursor already is, as when a menu over it closes.
+	if (HighlightSound && bInFocusPath && !bWasHighlighted && bHighlighted)
+	{
+		const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+		if (CursorSubsystem && CursorSubsystem->IsPlayerMovingPointer())
+		{
+			UGameplayStatics::PlaySound2D(this, HighlightSound);
+		}
+	}
 }
 
 void UModularButton::NativeOnUnhovered()

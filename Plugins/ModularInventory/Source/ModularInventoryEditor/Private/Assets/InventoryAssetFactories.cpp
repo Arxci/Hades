@@ -10,6 +10,7 @@
 #include "Data/InventoryItemCosmetics.h"
 #include "Data/InventoryItemDefinition.h"
 #include "Data/InventoryStackRules.h"
+#include "Icons/InventoryIconStyle.h"
 #include "Loot/InventoryLootTable.h"
 
 #define LOCTEXT_NAMESPACE "InventoryAssetFactories"
@@ -84,6 +85,11 @@ UInventoryRecipeFactory::UInventoryRecipeFactory()
 UInventoryRecipeBookFactory::UInventoryRecipeBookFactory()
 {
 	SupportedClass = UInventoryRecipeBook::StaticClass();
+}
+
+UInventoryIconStyleFactory::UInventoryIconStyleFactory()
+{
+	SupportedClass = UInventoryIconStyle::StaticClass();
 }
 
 #undef LOCTEXT_NAMESPACE

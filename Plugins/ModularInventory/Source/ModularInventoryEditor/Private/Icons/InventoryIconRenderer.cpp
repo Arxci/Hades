@@ -9,11 +9,12 @@
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInterface.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
 
-#include "Icons/InventoryIconRecipe.h"
 #include "InventoryEditorSettings.h"
 
 namespace
@@ -43,182 +44,25 @@ namespace
 		return Silhouette;
 	}
 
-	/** Krzysztof Narkowicz's fit of the ACES filmic curve, close to Unreal's default tonemapper. */
-	float ToneMap(float Value)
+	/** What the camera sees of Source from where it stands, read back from Target as linear pixels. Empty when it can't be read. */
+	TArray<FLinearColor> ReadCapture(USceneCaptureComponent2D& Camera, ESceneCaptureSource Source, UTextureRenderTarget2D& Target, FIntPoint Size)
 	{
-		return FMath::Clamp((Value * (2.51f * Value + 0.03f)) / (Value * (2.43f * Value + 0.59f) + 0.14f), 0.0f, 1.0f);
-	}
-
-	/** Averages each Supersampling x Supersampling block of premultiplied HDR samples into one tone-mapped sRGB pixel with straight alpha. */
-	TArray<FColor> ResolveSamples(const TArray<FLinearColor>& Samples, FIntPoint ImageSize, int32 Supersampling, float Exposure)
-	{
-		const int32 RowLength = ImageSize.X * Supersampling;
-		const float SamplesPerPixel = static_cast<float>(Supersampling * Supersampling);
-
-		TArray<FColor> Pixels;
-		Pixels.Reserve(ImageSize.X * ImageSize.Y);
-		for (int32 Y = 0; Y < ImageSize.Y; ++Y)
+		if (Target.SizeX != Size.X || Target.SizeY != Size.Y)
 		{
-			for (int32 X = 0; X < ImageSize.X; ++X)
-			{
-				FLinearColor Sum(0.0f, 0.0f, 0.0f, 0.0f);
-				for (int32 SampleY = 0; SampleY < Supersampling; ++SampleY)
-				{
-					for (int32 SampleX = 0; SampleX < Supersampling; ++SampleX)
-					{
-						const FLinearColor& Sample = Samples[(Y * Supersampling + SampleY) * RowLength + X * Supersampling + SampleX];
-						Sum += FLinearColor(Sample.R, Sample.G, Sample.B, 1.0f - Sample.A);
-					}
-				}
+			Target.InitAutoFormat(Size.X, Size.Y);
+		}
 
-				const FLinearColor Color = Sum.A > 0.0f ? FLinearColor(Sum.R, Sum.G, Sum.B) * (Exposure / Sum.A) : FLinearColor::Black;
-				FColor Pixel = FLinearColor(ToneMap(Color.R), ToneMap(Color.G), ToneMap(Color.B)).ToFColor(true);
-				Pixel.A = static_cast<uint8>(FMath::RoundToInt(FMath::Clamp(Sum.A / SamplesPerPixel, 0.0f, 1.0f) * 255.0f));
-				Pixels.Add(Pixel);
-			}
+		Camera.CaptureSource = Source;
+		Camera.TextureTarget = &Target;
+		Camera.CaptureScene();
+
+		TArray<FLinearColor> Pixels;
+		FTextureRenderTargetResource* Resource = Target.GameThread_GetRenderTargetResource();
+		if (!Resource || !Resource->ReadLinearColorPixels(Pixels) || Pixels.Num() != Size.X * Size.Y)
+		{
+			Pixels.Reset();
 		}
 		return Pixels;
-	}
-
-	/** Grows coverage by Radius pixels in every direction, one axis at a time. Outside the image counts as empty. */
-	void Dilate(TArray<float>& Mask, FIntPoint Size, int32 Radius)
-	{
-		if (Radius <= 0)
-		{
-			return;
-		}
-
-		TArray<float> Rows;
-		Rows.SetNumUninitialized(Mask.Num());
-		for (int32 Y = 0; Y < Size.Y; ++Y)
-		{
-			for (int32 X = 0; X < Size.X; ++X)
-			{
-				float Coverage = 0.0f;
-				for (int32 SampleX = FMath::Max(0, X - Radius); SampleX <= FMath::Min(Size.X - 1, X + Radius); ++SampleX)
-				{
-					Coverage = FMath::Max(Coverage, Mask[Y * Size.X + SampleX]);
-				}
-				Rows[Y * Size.X + X] = Coverage;
-			}
-		}
-		for (int32 Y = 0; Y < Size.Y; ++Y)
-		{
-			for (int32 X = 0; X < Size.X; ++X)
-			{
-				float Coverage = 0.0f;
-				for (int32 SampleY = FMath::Max(0, Y - Radius); SampleY <= FMath::Min(Size.Y - 1, Y + Radius); ++SampleY)
-				{
-					Coverage = FMath::Max(Coverage, Rows[SampleY * Size.X + X]);
-				}
-				Mask[Y * Size.X + X] = Coverage;
-			}
-		}
-	}
-
-	/** A Gaussian blur that has faded out Softness pixels from an edge, one axis at a time. Outside the image counts as empty. */
-	void Blur(TArray<float>& Mask, FIntPoint Size, float Softness)
-	{
-		const int32 Radius = FMath::CeilToInt(Softness);
-		const float Sigma = Softness / 3.0f;
-		if (Radius <= 0 || Sigma < 0.1f)
-		{
-			return;
-		}
-
-		TArray<float> Kernel;
-		Kernel.SetNumUninitialized(2 * Radius + 1);
-		float KernelSum = 0.0f;
-		for (int32 Index = -Radius; Index <= Radius; ++Index)
-		{
-			const float Weight = FMath::Exp(-static_cast<float>(Index * Index) / (2.0f * Sigma * Sigma));
-			Kernel[Index + Radius] = Weight;
-			KernelSum += Weight;
-		}
-		for (float& Weight : Kernel)
-		{
-			Weight /= KernelSum;
-		}
-
-		TArray<float> Rows;
-		Rows.SetNumZeroed(Mask.Num());
-		for (int32 Y = 0; Y < Size.Y; ++Y)
-		{
-			for (int32 X = 0; X < Size.X; ++X)
-			{
-				float Coverage = 0.0f;
-				for (int32 SampleX = FMath::Max(0, X - Radius); SampleX <= FMath::Min(Size.X - 1, X + Radius); ++SampleX)
-				{
-					Coverage += Mask[Y * Size.X + SampleX] * Kernel[SampleX - X + Radius];
-				}
-				Rows[Y * Size.X + X] = Coverage;
-			}
-		}
-		for (int32 Y = 0; Y < Size.Y; ++Y)
-		{
-			for (int32 X = 0; X < Size.X; ++X)
-			{
-				float Coverage = 0.0f;
-				for (int32 SampleY = FMath::Max(0, Y - Radius); SampleY <= FMath::Min(Size.Y - 1, Y + Radius); ++SampleY)
-				{
-					Coverage += Rows[SampleY * Size.X + X] * Kernel[SampleY - Y + Radius];
-				}
-				Mask[Y * Size.X + X] = Coverage;
-			}
-		}
-	}
-
-	/** Coverage between pixel centers, blended from the four nearest. Outside the image counts as empty. */
-	float SampleMask(const TArray<float>& Mask, FIntPoint Size, float X, float Y)
-	{
-		const int32 Left = FMath::FloorToInt(X);
-		const int32 Top = FMath::FloorToInt(Y);
-		const float AlongX = X - Left;
-		const float AlongY = Y - Top;
-		auto At = [&Mask, Size](int32 PixelX, int32 PixelY)
-		{
-			const bool bInside = PixelX >= 0 && PixelY >= 0 && PixelX < Size.X && PixelY < Size.Y;
-			return bInside ? Mask[PixelY * Size.X + PixelX] : 0.0f;
-		};
-		return FMath::Lerp(FMath::Lerp(At(Left, Top), At(Left + 1, Top), AlongX), FMath::Lerp(At(Left, Top + 1), At(Left + 1, Top + 1), AlongX), AlongY);
-	}
-
-	/**
-	 * Lays the icon over a soft shadow of itself: its coverage grown by Spread, blurred by Softness, moved by Offset and tinted Color.
-	 * Blended in linear color, as light mixes.
-	 */
-	void AddShadow(TArray<FColor>& Pixels, FIntPoint Size, const UInventoryEditorSettings& Settings)
-	{
-		TArray<float> Mask;
-		Mask.SetNumUninitialized(Pixels.Num());
-		for (int32 Index = 0; Index < Pixels.Num(); ++Index)
-		{
-			Mask[Index] = Pixels[Index].A / 255.0f;
-		}
-		Dilate(Mask, Size, Settings.ShadowSpread);
-		Blur(Mask, Size, Settings.ShadowSoftness);
-
-		const FLinearColor ShadowColor(Settings.ShadowColor.R, Settings.ShadowColor.G, Settings.ShadowColor.B);
-		const float ShadowOpacity = FMath::Clamp(Settings.ShadowColor.A, 0.0f, 1.0f);
-		const FVector2f Offset(Settings.ShadowOffset);
-		for (int32 Y = 0; Y < Size.Y; ++Y)
-		{
-			for (int32 X = 0; X < Size.X; ++X)
-			{
-				FColor& Pixel = Pixels[Y * Size.X + X];
-				const float Shadow = FMath::Clamp(SampleMask(Mask, Size, X - Offset.X, Y - Offset.Y), 0.0f, 1.0f) * ShadowOpacity;
-				const FLinearColor Icon = FLinearColor::FromSRGBColor(Pixel);
-				const float ShadowShown = Shadow * (1.0f - Icon.A);
-				const float Alpha = Icon.A + ShadowShown;
-				if (Alpha <= 0.0f)
-				{
-					continue;
-				}
-
-				const FLinearColor Color = (FLinearColor(Icon.R, Icon.G, Icon.B) * Icon.A + ShadowColor * ShadowShown) / Alpha;
-				Pixel = FLinearColor(Color.R, Color.G, Color.B, Alpha).ToFColor(true);
-			}
-		}
 	}
 }
 
@@ -237,6 +81,10 @@ FInventoryIconRenderer::FInventoryIconRenderer()
 	RenderTarget.Reset(NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient));
 	RenderTarget->RenderTargetFormat = RTF_RGBA16f;
 	RenderTarget->InitAutoFormat(64, 64);
+
+	DepthTarget.Reset(NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient));
+	DepthTarget->RenderTargetFormat = RTF_RGBA32f;
+	DepthTarget->InitAutoFormat(64, 64);
 
 	CaptureComponent = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
 	CaptureComponent->CaptureSource = SCS_SceneColorHDR;
@@ -261,6 +109,7 @@ void FInventoryIconRenderer::SetMesh(UStaticMesh* Mesh)
 	MeshComponent->SetStaticMesh(Mesh);
 	WaitUntilDrawable();
 	bFirstDraw = true;
+	bHasCaptures = false;
 }
 
 bool FInventoryIconRenderer::WaitUntilDrawable()
@@ -319,27 +168,99 @@ UStaticMesh* FInventoryIconRenderer::GetMesh() const
 	return MeshComponent->GetStaticMesh();
 }
 
-TArray<FColor> FInventoryIconRenderer::Render(const FInventoryIconFraming& Framing, FIntPoint ImageSize)
+bool FInventoryIconRenderer::Uses(const UObject* Object) const
 {
 	const UStaticMesh* Mesh = GetMesh();
-	if (!Mesh || ImageSize.X < 1 || ImageSize.Y < 1)
+	if (!Object || !Mesh)
+	{
+		return false;
+	}
+	if (Object == Mesh)
+	{
+		return true;
+	}
+
+	if (Cast<UMaterialInterface>(Object))
+	{
+		TArray<UMaterialInterface*> Materials;
+		MeshComponent->GetUsedMaterials(Materials);
+		for (const UMaterialInterface* Material : Materials)
+		{
+			// A material instance changes with any of the materials it's made from.
+			while (Material)
+			{
+				if (Material == Object)
+				{
+					return true;
+				}
+				const UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
+				Material = Instance ? Instance->Parent.Get() : nullptr;
+			}
+		}
+		return false;
+	}
+
+	if (Cast<UTexture>(Object))
+	{
+		TArray<UTexture*> Textures;
+		MeshComponent->GetUsedTextures(Textures, EMaterialQualityLevel::Num);
+		return Textures.Contains(Object);
+	}
+	return false;
+}
+
+TArray<FColor> FInventoryIconRenderer::Render(const FInventoryIconFraming& Framing, const FInventoryIconItemLook& ItemLook, const UInventoryIconStyle& Style,
+	FIntPoint ImageSize, uint32 Seed, EInventoryIconRender Mode)
+{
+	if (!GetMesh() || ImageSize.X < 1 || ImageSize.Y < 1)
 	{
 		return {};
 	}
 
-	const UInventoryEditorSettings* Settings = GetDefault<UInventoryEditorSettings>();
-	ApplyLighting();
+	FCaptureSetup Setup;
+	Setup.Framing = Framing;
+	Setup.ImageSize = ImageSize;
+	Setup.Supersampling = Mode == EInventoryIconRender::Draft ? 1 : FMath::Clamp(GetDefault<UInventoryEditorSettings>()->Supersampling, 1, 4);
+	Setup.bWithSurface = Mode != EInventoryIconRender::Unstyled && Style.UsesSurface();
+	Setup.FieldOfView = Style.FieldOfView;
+	Setup.Padding = Style.Padding;
+	Setup.ShadowReach = Style.GetShadowReach();
+	Setup.AmbientIntensity = Style.AmbientIntensity;
+	Setup.Lights = Style.Lights;
+
+	// Pictures that hold the mesh's surface serve a render that doesn't ask for it just as well.
+	FCaptureSetup WithSurface = Setup;
+	WithSurface.bWithSurface = true;
+	if (!bHasCaptures || !(CaptureSetup == Setup || CaptureSetup == WithSurface))
+	{
+		bHasCaptures = TakeCaptures(Setup);
+		CaptureSetup = Setup;
+	}
+	if (!bHasCaptures)
+	{
+		return {};
+	}
+
+	return Mode == EInventoryIconRender::Unstyled
+		? InventoryIconImage::DevelopUnstyled(Captures, Style)
+		: InventoryIconImage::Develop(Captures, Style, ItemLook, Seed);
+}
+
+bool FInventoryIconRenderer::TakeCaptures(const FCaptureSetup& Setup)
+{
+	const UStaticMesh* Mesh = GetMesh();
+	ApplyLighting(Setup);
 
 	const FBoxSphereBounds Bounds = Mesh->GetBounds();
-	const FQuat Rotation(Framing.Rotation);
+	const FQuat Rotation(Setup.Framing.Rotation);
 	MeshComponent->SetWorldLocationAndRotation(-Rotation.RotateVector(Bounds.Origin), Rotation);
 
-	const int32 Supersampling = FMath::Clamp(Settings->Supersampling, 1, 4);
-	const FIntPoint RenderSize = ImageSize * Supersampling;
+	const FIntPoint ImageSize = Setup.ImageSize;
+	const FIntPoint RenderSize = ImageSize * Setup.Supersampling;
 	const double Aspect = static_cast<double>(ImageSize.X) / ImageSize.Y;
 
 	// First far enough back that the bounding sphere fits the narrower side, then narrowed to the silhouette that actually rendered.
-	double Tangent = FMath::Tan(FMath::DegreesToRadians(static_cast<double>(Settings->FieldOfView)) * 0.5);
+	double Tangent = FMath::Tan(FMath::DegreesToRadians(static_cast<double>(Setup.FieldOfView)) * 0.5);
 	const double NarrowTangent = FMath::Min(Tangent, Tangent / Aspect);
 	const double Distance = FMath::Max(Bounds.SphereRadius, 1.0) * FMath::Sqrt(1.0 + 1.0 / FMath::Square(NarrowTangent));
 	FVector2D Shift = FVector2D::ZeroVector;
@@ -357,7 +278,7 @@ TArray<FColor> FInventoryIconRenderer::Render(const FInventoryIconFraming& Frami
 	}
 	if (FirstPass.IsEmpty())
 	{
-		return {};
+		return false;
 	}
 
 	const FBox2D Silhouette = FindSilhouette(FirstPass, RenderSize);
@@ -371,33 +292,55 @@ TArray<FColor> FInventoryIconRenderer::Render(const FInventoryIconFraming& Frami
 	}
 
 	// The margin on each side, as a fraction of the frame: Padding's, and the shadow's reach on the icon's shorter side, so the shadow isn't cut off.
-	const double PaddingMargin = Settings->Padding / (1.0 + 2.0 * Settings->Padding);
-	const double ShadowMargin = Settings->GetShadowReach() / FMath::Min(ImageSize.X, ImageSize.Y);
+	const double PaddingMargin = Setup.Padding / (1.0 + 2.0 * Setup.Padding);
+	const double ShadowMargin = Setup.ShadowReach / FMath::Min(ImageSize.X, ImageSize.Y);
 	const double Margin = FMath::Min(PaddingMargin + ShadowMargin, 0.4);
-	Tangent *= 1.0 / (1.0 - 2.0 * Margin) / FMath::Max(Framing.Zoom, 0.01f);
+	Tangent *= 1.0 / (1.0 - 2.0 * Margin) / FMath::Max(Setup.Framing.Zoom, 0.01f);
 	const FVector2D FrameSize(2.0 * Distance * Tangent, 2.0 * Distance * Tangent / Aspect);
-	Shift -= FVector2D(Framing.Offset.X, -Framing.Offset.Y) * FrameSize;
+	Shift -= FVector2D(Setup.Framing.Offset.X, -Setup.Framing.Offset.Y) * FrameSize;
 
-	const TArray<FLinearColor> FinalPass = Capture(RenderSize, Distance, Shift, Tangent);
+	// The first pass is as large as the final one, and isn't needed any more.
+	FirstPass.Empty();
+	TArray<FLinearColor> FinalPass = Capture(RenderSize, Distance, Shift, Tangent);
 	if (FinalPass.IsEmpty())
 	{
-		return {};
+		return false;
 	}
 
-	TArray<FColor> Pixels = ResolveSamples(FinalPass, ImageSize, Supersampling, Settings->Exposure);
-	if (Settings->bDrawShadow)
+	Captures = InventoryIconImage::FCaptures();
+	Captures.ImageSize = ImageSize;
+	Captures.Supersampling = Setup.Supersampling;
+	Captures.Color = MoveTemp(FinalPass);
+	Captures.Distance = static_cast<float>(Distance);
+	Captures.HalfWidthTangent = static_cast<float>(Tangent);
+
+	if (Setup.bWithSurface)
 	{
-		AddShadow(Pixels, ImageSize, *Settings);
+		// Two more pictures from where the camera stands: how far away the mesh is, and which way it faces. Neither is lit, tone mapped or
+		// post processed, so they hold plain numbers.
+		const TArray<FLinearColor> DepthPass = ReadCapture(*CaptureComponent, SCS_SceneDepth, *DepthTarget, RenderSize);
+		Captures.Depth.Reserve(DepthPass.Num());
+		for (const FLinearColor& Sample : DepthPass)
+		{
+			Captures.Depth.Add(Sample.R);
+		}
+
+		// Normals come in world space. Seen from the camera, which looks along X with Z up, world Y is to the right and world X is away.
+		const TArray<FLinearColor> NormalPass = ReadCapture(*CaptureComponent, SCS_Normal, *RenderTarget, RenderSize);
+		Captures.Normals.Reserve(NormalPass.Num());
+		for (const FLinearColor& Sample : NormalPass)
+		{
+			Captures.Normals.Add(FVector3f(Sample.G, Sample.B, -Sample.R));
+		}
 	}
-	return Pixels;
+	return true;
 }
 
-void FInventoryIconRenderer::ApplyLighting()
+void FInventoryIconRenderer::ApplyLighting(const FCaptureSetup& Setup)
 {
-	const UInventoryEditorSettings* Settings = GetDefault<UInventoryEditorSettings>();
-	PreviewScene.SetSkyBrightness(Settings->AmbientIntensity);
+	PreviewScene.SetSkyBrightness(Setup.AmbientIntensity);
 
-	while (Lights.Num() < Settings->Lights.Num())
+	while (Lights.Num() < Setup.Lights.Num())
 	{
 		UDirectionalLightComponent* Light = NewObject<UDirectionalLightComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 		Light->SetMobility(EComponentMobility::Movable);
@@ -408,7 +351,7 @@ void FInventoryIconRenderer::ApplyLighting()
 
 	for (int32 Index = 0; Index < Lights.Num(); ++Index)
 	{
-		const FInventoryIconLight* LightSettings = Settings->Lights.IsValidIndex(Index) ? &Settings->Lights[Index] : nullptr;
+		const FInventoryIconLight* LightSettings = Setup.Lights.IsValidIndex(Index) ? &Setup.Lights[Index] : nullptr;
 		Lights[Index]->SetIntensity(LightSettings ? LightSettings->Intensity : 0.0f);
 		if (LightSettings)
 		{
@@ -420,20 +363,7 @@ void FInventoryIconRenderer::ApplyLighting()
 
 TArray<FLinearColor> FInventoryIconRenderer::Capture(FIntPoint Size, double Distance, const FVector2D& Shift, double HalfWidthTangent)
 {
-	if (RenderTarget->SizeX != Size.X || RenderTarget->SizeY != Size.Y)
-	{
-		RenderTarget->InitAutoFormat(Size.X, Size.Y);
-	}
-
 	CaptureComponent->SetWorldLocation(FVector(-Distance, Shift.X, Shift.Y));
 	CaptureComponent->FOVAngle = static_cast<float>(FMath::RadiansToDegrees(2.0 * FMath::Atan(HalfWidthTangent)));
-	CaptureComponent->CaptureScene();
-
-	TArray<FLinearColor> Pixels;
-	FTextureRenderTargetResource* Resource = RenderTarget->GameThread_GetRenderTargetResource();
-	if (!Resource || !Resource->ReadLinearColorPixels(Pixels) || Pixels.Num() != Size.X * Size.Y)
-	{
-		Pixels.Reset();
-	}
-	return Pixels;
+	return ReadCapture(*CaptureComponent, SCS_SceneColorHDR, *RenderTarget, Size);
 }

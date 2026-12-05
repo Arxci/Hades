@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 
+#include "Containers/ArrayView.h"
 #include "Input/CommonUIInputTypes.h"
 #include "Input/UIActionBindingHandle.h"
 #include "InputCoreTypes.h"
@@ -44,6 +45,15 @@ namespace ModularUI
 	 * none for Touch, which Common UI asks for no keys.
 	 */
 	MODULARUI_API bool IsKeyForInputType(const FKey& Key, ECommonInputType InputType);
+
+	/** The first of the keys that belongs to the input method, as Is Key For Input Type decides. An invalid key when none does, as for Touch. */
+	MODULARUI_API FKey FindKeyForInputType(TConstArrayView<FKey> Keys, ECommonInputType InputType);
+
+	/**
+	 * The key Back shows as its icon for the input method instead of Back's own key: the first key in Back Icon Keys, in Project Settings >
+	 * Plugins > Modular UI, that belongs to the input method. An invalid key when none does, so Back's own key shows.
+	 */
+	MODULARUI_API FKey GetBackIconKey(ECommonInputType InputType);
 
 	/**
 	 * Binding arguments for the input action, named in action bars by its Description. They run On Execute Action as soon as the key is

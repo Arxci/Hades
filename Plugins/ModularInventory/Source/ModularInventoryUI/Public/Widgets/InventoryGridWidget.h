@@ -87,7 +87,17 @@ public:
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+
+	/**
+	 * Sets what the grid draws at design time: Preview Grid Size, with no added cells, and Preview Items. A grid that's built already
+	 * draws them at once; one that isn't draws them as it's built. For editor tools that show a grid the way the designer does, such as
+	 * to preview an item on it. Nothing is drawn outside design time.
+	 */
+	void SetDesignerPreview(FIntPoint GridSize, const TArray<FInventoryItemPreview>& Items);
 #endif
+
+	/** The width and height of each cell, in pixels. */
+	float GetCellSize() const { return CellSize; }
 
 protected:
 	//~ Begin UUserWidget Interface

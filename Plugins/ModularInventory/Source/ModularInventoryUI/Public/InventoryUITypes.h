@@ -10,6 +10,7 @@
 class UInventoryItemDefinition;
 class UInventorySubsystem;
 class USoundBase;
+class UTexture2D;
 
 
 UENUM(BlueprintType)
@@ -615,6 +616,10 @@ struct MODULARINVENTORYUI_API FInventoryItemPreview
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<UInventoryItemDefinition> Definition;
+
+	/** Drawn instead of the definition's icon, such as one that isn't saved yet. Empty draws the definition's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	TObjectPtr<UTexture2D> Icon;
 
 	/** Its top-left cell on a grid. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0"))

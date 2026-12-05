@@ -12,6 +12,7 @@ class FWidgetPath;
 class ULocalPlayer;
 class UModularActivatableWidget;
 class UObject;
+struct FPointerEvent;
 
 
 /** What an arrow key or gamepad direction does at the edge of a widget, such as a menu or a grid. */
@@ -116,6 +117,13 @@ namespace ModularUI
 	 */
 	MODULARUI_API UModularActivatableWidget* FindDescriptionOwner(const UWidget& Widget);
 
+	/**
+	 * The Modular Activatable Widgets under Pointer Event's position, found as Slate finds what's under the pointer, that are open, not
+	 * closing, and taking input, the innermost first, such as a page inside a screen, then the screen. Nothing under a menu or dialog drawn
+	 * over them counts. Empty when there's none.
+	 */
+	MODULARUI_API TArray<UModularActivatableWidget*> FindMenusUnderPointer(const FPointerEvent& PointerEvent);
+
 	/** Where a local player's keyboard and gamepad focus is, seen from a widget, such as a menu. */
 	enum class EFocusPlace : uint8
 	{
@@ -123,7 +131,7 @@ namespace ModularUI
 		Nothing,
 		/** The game viewport itself has focus, as it does during play. */
 		GameViewport,
-		/** The widget itself has focus, rather than anything on it, such as a menu after a click on its empty space. */
+		/** The widget itself has focus, rather than anything on it, such as a menu that doesn't keep its focus, after a click on its empty space. */
 		WidgetItself,
 		/** Something on the widget has focus, such as one of its buttons. */
 		InsideWidget,
@@ -162,6 +170,14 @@ namespace ModularUI
 	 * only while the game's window is the active one, so pass bFocused false while another window has the keyboard.
 	 */
 	MODULARUI_API bool ShouldShowHighlight(bool bFocused, bool bStepping, bool bPointerOn, bool bAlwaysShowHighlight);
+
+	/**
+	 * Whether the pointer resting on something gives it the highlight without moving: only as a menu takes input back once a menu or dialog
+	 * over it closed (Returning), while the player points, with either Always Show Highlight setting. Focus comes back where it was, then goes
+	 * to what's under the still pointer, without a sound, as the player pointed there last; over nothing, it stays where it came back. A menu
+	 * opening, or what's on a menu changing, under a still pointer never moves the highlight.
+	 */
+	MODULARUI_API bool DoesStillPointerTakeHighlight(bool bPointing, bool bReturning);
 
 	/**
 	 * Whether Widget shows the highlight now, as Should Show Highlight says, for the player that owns it: focus is on it or on something inside

@@ -330,8 +330,9 @@ protected:
 	FBox2D GetAnchorBox() const { return AnchorBox; }
 
 	/**
-	 * Places the menu beside its anchor, measured with the entries it shows now, such as after they changed. Again on the next frame, as a
-	 * menu placed before it's first drawn can't know its canvas yet.
+	 * Places the menu beside its anchor, measured with the entries it shows now, such as after they changed. Again from the core ticker, at
+	 * the end of the engine frame, once the frame is drawn, as a menu placed before it's first drawn can't know its canvas yet; placed while
+	 * the core ticker runs, it's placed again later in that same pass.
 	 */
 	void PlaceMenu();
 
@@ -423,7 +424,8 @@ protected:
 	/**
 	 * What a right-click does, on the menu or off it: Back goes back a step, wherever the cursor is, as in games whose right mouse button means
 	 * Back; Pass Through does as desktop menus do, closing it and reaching what's under a right-click off it; Ignore does nothing. Project
-	 * Default is Back while the project's Extra Back Keys have Right Mouse Button, and Pass Through otherwise.
+	 * Default is Back while the project's Extra Back Keys have Right Mouse Button, and Pass Through otherwise. During a drag and drop with the
+	 * mouse, a right-click does what the project's Extra Back Keys say, not what this setting says.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Dismissing")
 	EModularMenuRightClick RightClick = EModularMenuRightClick::ProjectDefault;

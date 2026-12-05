@@ -14,6 +14,7 @@
 #include "Details/InventoryItemDefinitionCustomization.h"
 #include "Details/InventoryLootTableCustomization.h"
 #include "Documentation/SInventoryDocumentation.h"
+#include "Icons/SInventoryIconStudio.h"
 #include "InventoryEditorMenus.h"
 #include "InventoryEditorStyle.h"
 #include "Loot/InventoryLootTable.h"
@@ -49,6 +50,7 @@ public:
 
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FModularInventoryEditorModule::RegisterMenus));
 		SInventoryDocumentation::RegisterTab();
+		SInventoryIconStudio::RegisterTab();
 
 		InventoryAssetManagerSetup::Start();
 		InventoryAssetRenaming::Register();
@@ -59,6 +61,7 @@ public:
 		InventoryAssetRenaming::Unregister();
 		InventoryAssetManagerSetup::Stop();
 
+		SInventoryIconStudio::UnregisterTab();
 		SInventoryDocumentation::UnregisterTab();
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);

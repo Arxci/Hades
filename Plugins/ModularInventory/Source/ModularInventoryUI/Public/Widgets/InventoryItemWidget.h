@@ -19,6 +19,7 @@ class UInventoryItemDetailsWidget;
 class UInventoryUISubsystem;
 class UProgressBar;
 class UTextBlock;
+class UTexture2D;
 
 
 /**
@@ -497,6 +498,9 @@ private:
 	FInventoryItemPreview Preview;
 
 	TWeakObjectPtr<const UInventoryItemDefinition> ShownDefinition;
+
+	/** The preview's own icon while it's the one shown, rather than its definition's. */
+	TWeakObjectPtr<UTexture2D> ShownPreviewIcon;
 	TSharedPtr<FStreamableHandle> IconHandle;
 
 	/** The widgets each of Value Displays names, found once, with their designer colors to go back to, and what it last reported. */

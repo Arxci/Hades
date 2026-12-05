@@ -116,6 +116,19 @@ void UInventoryGridWidget::NativePreConstruct()
 }
 
 #if WITH_EDITOR
+void UInventoryGridWidget::SetDesignerPreview(FIntPoint GridSize, const TArray<FInventoryItemPreview>& Items)
+{
+	PreviewGridSize = GridSize;
+	PreviewAddedCells = 0;
+	PreviewItems = Items;
+
+	// Until the grid is built there's nothing to draw on, and building it draws them.
+	if (IsDesignTime() && GetCachedWidget().IsValid())
+	{
+		RefreshDesignerPreview();
+	}
+}
+
 void UInventoryGridWidget::RefreshDesignerPreview()
 {
 	if (!GridCanvas)

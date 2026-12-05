@@ -283,13 +283,15 @@ namespace
 				.Padding(8.0f, 0.0f)
 				[
 					SNew(SButton)
-					.Text(LOCTEXT("EditIcon", "Edit Icon..."))
-					.ToolTipText(LOCTEXT("EditIconTooltip", "Opens the Icon Studio, which renders an icon from the item's World Mesh."))
+					.Text(LOCTEXT("EditIcon", "Edit Item Icon..."))
+					.ToolTipText(LOCTEXT("EditIconTooltip", "Opens the Icon Studio, which frames, styles and generates the item's icon from its World Mesh."))
 					.OnClicked_Lambda([Item]()
 					{
 						if (UInventoryItemDefinition* Definition = Item.Get())
 						{
-							SInventoryIconStudio::Open(*Definition);
+							TArray<UInventoryItemDefinition*> Items;
+							Items.Add(Definition);
+							SInventoryIconStudio::Open(Items);
 						}
 						return FReply::Handled();
 					})

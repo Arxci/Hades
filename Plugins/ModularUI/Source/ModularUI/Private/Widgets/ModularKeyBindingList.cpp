@@ -439,8 +439,8 @@ void UModularKeyBindingList::RetireCapture()
 		return;
 	}
 
-	// It goes from Slate on a later frame, never from inside its own handling of a press, and only once the keys it took are let go, so
-	// nothing sees their releases either.
+	// It goes from Slate from the core ticker, at the end of an engine frame, never from inside its own handling of a press, and only once the
+	// keys it took are let go, so nothing sees their releases either.
 	Capture->Stop();
 	const TSharedPtr<FModularKeyCapture> Retired = MoveTemp(Capture);
 	Capture.Reset();

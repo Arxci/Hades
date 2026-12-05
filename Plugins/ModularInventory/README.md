@@ -47,7 +47,7 @@ A data-driven inventory system for Unreal Engine 5.7. Items live in grid, slot o
 | Safety | Every change is a transaction: it fully succeeds or is fully undone. |
 | UI | Common UI screens and widgets for mouse, keyboard, gamepad and touch, with one highlight for all of them, as Modular UI's menus have: drag and drop, placement previews, items that move aside for the one moved, item menus and actions, recipe menus listing what an item makes, a description line, tabbed pages, numbers on items, details with stat comparisons, shortcut bars, and what the player has equipped. Every key the screens and item menus bind is an Enhanced Input action the player can rebind, and any of the screen's actions can be a hold. |
 | Shortcuts | Quick slots that point at items the owner carries, follow them as they move, and move on to the next of the same kind. |
-| Editor | A Modular Inventory menu on the Level Editor toolbar with this guide and the tools, an Inventory section in the Add menu, one-click item creation, an icon generator with a live studio, icon thumbnails, a socket preview, live loot drop rates, extra validation and automatic Asset Manager setup. |
+| Editor | A Modular Inventory menu on the Level Editor toolbar with this guide and the tools, an Inventory section in the Add menu, one-click item creation, an icon generator whose looks are Icon Style assets, with a live studio that also shows the icon on a grid widget of your own, icon thumbnails, a socket preview, live loot drop rates, extra validation and automatic Asset Manager setup. |
 | Debugging | A Gameplay Debugger category, Unreal Insights scopes, automation tests, and a console command to give items. |
 
 ### 1.2 Modules
@@ -1009,7 +1009,7 @@ Every widget class is abstract: make a Blueprint child of each and design it. Na
 | Settings | **Container Tag**: finds that container on the owning player's Inventory Component; leave empty and call Set Container for chests and backpacks. **Cell Size**, **Cell Gap**: pixels per cell and between cells. The grid gives its cells their size, so a cell's, or its style's, Min Width and Min Height only apply to slots and list entries. **Cell Class**: one per cell, needed for the highlight, which is the cell with focus; without it, only the items show. **Item Class**: one per item, and the held item drawn where it would land. **Glide Speed**: how fast everything in the grid glides to new cells, for every input: Placement Preview, the held item drawn where it would land, items moved aside to make room for it, and items that move for any other reason, such as being put down, traded or sorted. They arrive in about 3 divided by Glide Speed seconds at any frame rate: 20 takes about 0.15 s, and 50 about 0.06 s. 0, the default, jumps. **Draw Grid Lines** (under Lines): thin lines between the cells, drawn under them, with their color, thickness and overhang, shown while it's on. **Horizontal Navigation Edge**, **Vertical Navigation Edge** (under Navigation): what the arrow keys and a gamepad do at the grid's edges, each **Leave**, the default, for whatever is beside the grid, such as slots, **Wrap** round to the other end of the row or column, or **Stop**; Tab and Shift+Tab follow Vertical Navigation Edge. While an item is held, the arrow keys, the D-pad and the stick move it to the next spot that way where it's drawn somewhere new and covers no locked cell, and each acts once no such spot is left in the row or column: Leave goes on to what's beside the grid, Wrap goes round to the first such spot from the other end, or keeps the held item where it is if there's none, and Stop keeps it where it is ([11.4](#114-input-and-interaction-style)). **Preview Loop Actions**, **Preview Loop Play Mode**, **Preview Loop Speed** and **Restart Preview Loop On Change** (under Placement Preview): when and how Placement Preview Loop plays ([11.5](#115-placement-preview-and-making-room)) |
 | Drawing | The cells, with the grid lines under them; the items over the cells, the highlighted item above the others, so a glow around it can spill over its neighbours; items moved aside to make room above those; then Placement Preview; and the held item on top |
 | Rows | The grid draws its layout's Grid Size, plus each row it has grown into, always whole, and for a grid growing To Fit Items a free row below ([11.10](#1110-locked-cells-and-player-access)). Leave room for it to grow downward, or put it in a Scroll Box |
-| Designer preview | **Preview Grid Size**, **Preview Added Cells** and **Preview Items** (under Designer Preview) draw a grid with items in the designer only. Preview Added Cells draws the grid as upgrades grow it: 2 on a 4 × 2 grid draws a third row with its last two cells disabled |
+| Designer preview | **Preview Grid Size**, **Preview Added Cells** and **Preview Items** (under Designer Preview) draw a grid with items in the designer only. Preview Added Cells draws the grid as upgrades grow it: 2 on a 4 × 2 grid draws a third row with its last two cells disabled. A Preview Item's **Icon**, when set, is drawn instead of its definition's icon. In C++, an editor tool can set the grid's size and its items with `SetDesignerPreview`, which draws no added cells, and read the size of the cells with `GetCellSize`, as the Icon Studio does to show an icon on the grid ([12.3](#123-item-icons)) |
 | Compile checks | A warning when Placement Preview isn't directly inside Grid Canvas, and when Item Class is empty (a note instead on an abstract grid, or one made from a grid class of your own, which may set it in C++). A note when Cell Class is empty, which suits only a grid that displays items: put its Grid Canvas in a Size Box then |
 | Events | On Container Refreshed, On Placement Preview Changed (Action), On Placement Preview Shown |
 | Functions | Set Container, Get Container, Get Cell Widget (Cell), Get Item Widget (Item) |
@@ -1043,7 +1043,7 @@ Display Filter and Sort By only change what's shown, such as one tab per kind of
 | Named widgets | `Icon` (Image), `Background` (covers the item's cells), `Highlight` (shown while the item is highlighted: the item the highlight is on, or the item acted on, as Highlight When Hovered and Highlight When Selected say), `SelectedMarker` (optional, shown while the item is acted on: its item menu is open, or another item is being chosen for it), `NameText`, `CountText` (a stack's count, [11.9](#119-numbers-on-items-value-displays)), `TagTint` (Image tinted by Tag Colors), and whatever Value Displays name |
 | Settings | Under Inventory › Item › **Highlight**: **Highlight When Hovered**, **Highlight When Selected**. Under **Values**: **Value Displays** ([11.9](#119-numbers-on-items-value-displays)). Under **Moving**: **Left Behind Opacity** (how much of the item still shows in its own spot while the whole stack is held: 0, the default, leaves the spot empty, as the held item is drawn where it would land; 1 leaves it as it is, such as to show where Cancel puts it back), **Drag Visual Class** (carries the held item under the cursor in a mouse drag without Snap Held Item; none uses the item widget's own class), **Drag Cell Size** (the drag visual's cells, for a drag that starts outside a grid). Under Inventory › Item itself: **Tag Colors**, **Mouse Tooltip Class** (a details widget shown beside the cursor while the mouse rests on the item: the mouse only, never the keys or a gamepad) |
 | Events | On Item Changed, On Held Changed (the whole stack picked up or put down), On Held Item Shown, On Put Down, On Hovered Changed (it became, or stopped being, the item the highlight is on, in its own spot), On Selected Changed (the item acted on), On Highlight Changed, On Moved Aside (where a grid draws it to make room for the held item changed, [11.5](#115-placement-preview-and-making-room)), On Value Display Changed. Override Resolve Custom Value for Custom value displays |
-| Functions | Set Item, Show Preview (a definition without an inventory, such as in a shop), Begin Drag (while an item is held, the drag carries that one instead), Get Item, Get Definition, Get Count (in its own spot, the stack less any part of it held), Is Held (the whole stack), Is Partly Held, Get Held Count, Is Item Hovered, Is Selected, Is Highlighted, Is Drag Visual, Is Moved Aside |
+| Functions | Set Item, Show Preview (a definition without an inventory, such as in a shop; the preview's Icon, when set, is drawn instead of the definition's), Begin Drag (while an item is held, the drag carries that one instead), Get Item, Get Definition, Get Count (in its own spot, the stack less any part of it held), Is Held (the whole stack), Is Partly Held, Get Held Count, Is Item Hovered, Is Selected, Is Highlighted, Is Drag Visual, Is Moved Aside |
 | Compile checks | A warning when a Value Display names a widget the designer doesn't have, or one of the wrong kind, shows a Tag Value without a Tag, or shows in Count Text while none of those shown there is a Stack Count display. A note for a Selected Marker while Highlight When Selected is on |
 
 In a grid, Highlight is how the highlight shows on the item's cells: the whole item lights, whichever of its cells has focus, and stays lit as the pointer crosses its cells. In a slot or list entry with a Highlight Style of its own, the slot shows the highlight instead, and the item's Highlight only shows that the item is acted on. Only the item's own spot, in a grid, slot or list entry, is hovered, as Is Item Hovered and On Hovered Changed say, besides a preview from Show Preview while it's drawn lit: a shortcut slot, an equipped item's display or a shortcut menu entry showing the item never is, so the hover lights the item in one place. They still show the item acted on, as Highlight When Selected and Selected Marker say. The item acted on can be highlighted while the player points at or steps to another, such as while choosing an item to combine with it: give it a look of its own with Selected Marker, such as a corner badge or a pulsing outline, and untick Highlight When Selected, so the two never look alike.
@@ -1500,7 +1500,7 @@ It follows equipping and unequipping, changes to the item itself, such as rounds
 | --- | --- |
 | Add › Inventory | Content Browser **Add** menu ([12.1](#121-add--inventory)) |
 | Create Inventory Item | Right-click static meshes or textures ([12.2](#122-create-inventory-item)) |
-| Generate Item Icons, Edit Item Icon | Right-click item definitions; **Edit Icon...** in an item's details ([12.3](#123-item-icons)) |
+| Generate Item Icons, Edit Item Icon, Icon Styles | Right-click item definitions; **Edit Item Icon...** in an item's details; **Icon Style** under Add › Inventory ([12.3](#123-item-icons)) |
 | Documentation, Generate All Item Icons, Message Log, Settings | The **Modular Inventory** menu on the Level Editor toolbar ([12.11](#1211-the-modular-inventory-menu-and-this-guide)) |
 | Asset Manager setup | By itself, once the project has an item definition ([12.7](#127-asset-manager-setup)) |
 | Cosmetics Create button, Icon preview, Footprint | An item definition's details ([12.4](#124-item-definition-details)) |
@@ -1511,7 +1511,7 @@ Tools that skip or fail on some assets list them in **Window › Message Log ›
 
 ### 12.1 Add › Inventory
 
-Every plugin asset type has its own entry under **Inventory** in the Content Browser's **Add** menu and in the right-click menu: Item Definition, Item Cosmetics, Container Layout, Stack Rules, Equip Rules, Loot Table, Recipe, Recipe Book.
+Every plugin asset type has its own entry under **Inventory** in the Content Browser's **Add** menu and in the right-click menu: Item Definition, Item Cosmetics, Container Layout, Stack Rules, Equip Rules, Loot Table, Recipe, Recipe Book, Icon Style.
 
 ### 12.2 Create Inventory Item
 
@@ -1528,13 +1528,16 @@ Every plugin asset type has its own entry under **Inventory** in the Content Bro
 
 ### 12.3 Item icons
 
-Inventory widgets stretch an icon over the item's cells, so a 1 × 3 item needs an icon three times as tall as it is wide. The icon generator renders the item's **World Mesh** in exactly that shape, with a transparent background.
+Inventory widgets stretch an icon over the item's cells, so a 1 × 3 item needs an icon three times as tall as it is wide. The icon generator renders the item's **World Mesh** in exactly that shape, with a transparent background, in the look of its Icon Style.
 
 | Action | Where | What it does |
 | --- | --- | --- |
 | Generate Item Icons | Right-click one or more item definitions | Renders an icon for each item. |
-| Edit Item Icon... | Right-click one item definition, or **Edit Icon...** in its details | Opens the Icon Studio for that item. |
-| Generate All Item Icons | The Modular Inventory toolbar menu | Generate Item Icons for every item in the project, such as after changing the lighting. |
+| Edit Item Icon... | Right-click one or more item definitions, or **Edit Item Icon...** in an item's details | Opens the Icon Studio on those items. |
+| Generate All Item Icons | The Modular Inventory toolbar menu | Generate Item Icons for every item in the project, such as after changing Pixels Per Cell. |
+| Update Icons | The Style section of the Icon Studio | Generate Item Icons for every item whose generated icon uses the style shown there, such as after changing that style. |
+
+**Generate All Item Icons** and **Update Icons** go through every item in the project, so they aren't available while the game is playing in the editor.
 
 **What gets made**
 
@@ -1543,26 +1546,147 @@ Inventory widgets stretch an icon over the item's cells, so a 1 × 3 item needs 
 - It uses the texture settings for UI: UserInterface2D compression and the UI texture group. It has mipmaps, so it stays clean when drawn much smaller, such as in a shortcut slot. Icons generated before that have none until they're generated again.
 - The changed assets are left unsaved, like any other edit.
 - Before rendering a mesh, the generator waits until it can be drawn as it looks: the mesh built, every shader its materials need compiled, and every texture they use fully loaded. That way icons don't come out with the default material or low-resolution textures, but the first icons of a session, or of meshes nobody has opened yet, can take a while.
+- The patterns a style's Wear and Grain draw aren't random: they come from the item's asset name. An item gets the same pattern every time it's generated, on any machine, and items with other names get other patterns. Renaming the item changes its pattern.
 
 **Generated and hand-made icons**
 
-- A generated texture remembers how its item was framed. Generating again re-renders it with the current settings and size but the same framing, so every item keeps its angle.
-- Any other texture is hand-made, and the tools never change it. Generate Item Icons skips items with hand-made icons. Saving from the Icon Studio makes a new texture and switches the item to it, and the hand-made texture is left as it is.
-- The framing is stored as editor-only data on the texture and isn't packaged.
+- A generated texture remembers what it was made with: how its item was framed, and what the item has of its own under This Item in the Icon Studio, which is the style it picked, its Saturation and its Kept Colors. Generating again re-renders it with its style and the settings as they are now, but with the same framing and the same things of its own, so every item keeps its angle.
+- Any other texture is hand-made, and the tools never change it. Generate Item Icons skips items with hand-made icons, and items whose cosmetics have **Generate Icon** turned off. **Generate Icon** in the Icon Studio makes a new texture and switches the item to it, turns the cosmetics' Generate Icon back on, and leaves the hand-made texture as it is.
+- What a texture remembers is stored as editor-only data on the texture and isn't packaged. Icons generated before Icon Styles existed remember their framing alone, so they keep it and use the project's Default Icon Style.
+
+**Icon Styles**
+
+An **Icon Style** is an asset that holds a look for generated icons: how the camera sees the mesh, how it's lit, and what's done to the picture afterwards. Icons that share a style share its look, and change together when it changes, once they're generated again. Make one with **Add › Inventory › Icon Style**, or with **Create Icon Style...** in the Icon Studio, which is there while the icon it shows has the built-in look. Styles are for the editor only: they aren't packaged, and nothing in the game reads them.
+
+An icon uses the first of these that there is:
+
+1. the **Style** picked for its item under This Item in the Icon Studio;
+2. the project's **Default Icon Style** ([12.8](#128-settings));
+3. the built-in look, which is every setting below at its default: a plain render in full color, with no shadow.
+
+A new style has every setting at its default, so it changes nothing until you edit it. Open a style like any asset, or edit it in the Icon Studio's Style section, where the preview follows every change.
+
+| Group | Setting | Default | What it does |
+| --- | --- | --- | --- |
+| Camera | Field Of View | 15 | Lower looks flatter, closer to an orthographic camera. |
+| Camera | Padding | 0.06 | Empty space kept around the mesh, as a fraction of the icon. |
+| Camera | Default Rotation | Roll 20, Pitch 0, Yaw 120 | How new icons turn the mesh. The camera looks along X with Z up, so this shows a mesh modelled facing X from three-quarters, top tipped toward the camera. An icon that already exists keeps its own rotation, and so does an item that's open in the Icon Studio: only **Reset Framing** gives them this one. |
+| Lighting | Exposure | 1 | How bright the whole picture is: 2 is twice as bright. |
+| Lighting | Ambient Intensity | 1 | Soft light from every direction, like an overcast sky. Lower leaves the sides the lights don't reach darker. |
+| Lighting | Lights | key, fill, rim | Each light shines one way everywhere, like the sun, and casts no shadow. **Direction** is seen from the camera: Yaw 0 shines away from it, Yaw 90 to the right, Pitch -90 straight down. Each also has an **Intensity** and a **Color**. |
+| Surface | Occlusion | 0 | Darkens the parts of the mesh that are tucked in behind or under others, such as under a handle, as dirt and shade do. |
+| Surface | Cavity | 0 | Draws thin dark lines into the creases of the mesh, such as seams, grooves and where two parts meet. |
+| Surface | Edge Highlight | 0 | Draws thin light lines along the outward edges of the mesh, as paint worn off its corners would show. |
+| Surface | Rim | 0 | Above 0, lightens the parts of the mesh that face away from the camera, so its outline glows. Below 0, darkens them instead. |
+| Surface | Wear | 0 | Roughens the picture as use would: patchy stains, grime around the creases, chipped edges and a few scratches. It chips what Edge Highlight draws and gathers around what Cavity draws. |
+| Surface | Wear Size | 8 | How large Wear's stains and scratches are, in icon pixels. Shown while Wear is above 0. |
+| Color | Saturation | 1 | How much color the icon has: 1 leaves it as it is, 0 is black and white, 2 is twice as vivid. An item can have its own, and keep single colors, under This Item in the Icon Studio. |
+| Color | Darkest Color | black | What the icon's black becomes. A dark color rather than black gives it a faded, printed look, tinted that color in its darkest parts. |
+| Color | Brightest Color | white | What the icon's white becomes. A light color rather than white dims its brightest parts and tints them that color. |
+| Tone | Auto Levels | 0 | Stretches each icon's own brightness so its darkest part is black and its brightest white. 1 does it fully, so dark meshes and light ones come out equally readable; 0 leaves them as lit. |
+| Tone | Brightness | 0 | Lightens or darkens the middle tones, and leaves black and white where they are. |
+| Tone | Contrast | 0 | Above 0, pushes dark tones darker and light ones lighter. Below 0, pulls both toward grey. |
+| Finish | Local Contrast | 0 | Brings out the mesh's larger shapes by adding contrast between neighbouring areas, without changing the icon as a whole. |
+| Finish | Sharpen | 0 | Crisps up fine detail, which icons lose when they're drawn small. |
+| Finish | Grain | 0 | Speckles the icon like a photograph's grain, strongest in its middle tones. |
+| Finish | Grain Size | 1 | How large the speckles are, in icon pixels. Shown while Grain is above 0. |
+| Shadow | Draw Shadow | off | Bakes a soft shadow of the mesh into the icon, under it, so items stand out on any tile. Icons get a little more room around the mesh for it. The four settings below are shown while it's on. |
+| Shadow | Shadow Color | black, alpha 0.85 | The shadow's color. Its alpha is how dark the shadow is where it's thickest. |
+| Shadow | Shadow Softness | 10 | How far the shadow fades out, in icon pixels. 0 gives a hard edge. |
+| Shadow | Shadow Spread | 2 | Grows the shadow by this many icon pixels before it's softened, so it hugs the mesh like a dark outline. |
+| Shadow | Shadow Offset | 0, 2 | Moves the shadow, in icon pixels: X to the right, Y down. |
+
+How the groups work together:
+
+- **Camera** and **Lighting** set up the pictures taken of the mesh. Everything else works on those pictures afterwards, in this order: Surface; Saturation; Auto Levels, Brightness, then Contrast; Darkest Color and Brightest Color; Local Contrast, Sharpen, then Grain; and the shadow last.
+- So Auto Levels evens out whatever Lighting and Surface left dark or bright. Darkest Color and Brightest Color come after Contrast, so no amount of Contrast pushes the icon past them. Local Contrast, Sharpen and Grain come later still, so their detail and speckles can go a little past those two colors. The shadow is never tinted or speckled.
+- **Surface** follows the shape of the mesh: how far each part is from the camera and which way it faces, normal maps included. It doesn't read colors, so a crease that's only painted into a texture isn't found. Where the renderer can't tell which way the surface faces, such as with forward shading, that's worked out from the distances instead, which is a little rougher.
+- **Wear** leans on two of its neighbours: its chipped edges are what's left of Edge Highlight's lines, so they show only while Edge Highlight is above 0, and its grime gathers in Cavity's lines, so it shows only while Cavity is above 0. Its stains and scratches show either way.
+- Wear Size, Grain Size and the shadow's Softness, Spread and Offset are in icon pixels, so they don't follow **Pixels Per Cell**: after doubling Pixels Per Cell, double them for the same look. The lines Cavity and Edge Highlight draw, the grime Wear gathers around them and what Sharpen crisps are a few pixels wide whatever the icon's size, with no setting for it, so they look finer on larger icons.
+- What's left at its default costs nothing. An icon whose style and item change nothing in Surface, Color, Tone and Finish is rendered exactly as icons were before styles existed.
 
 **Icon Studio**
 
-- The preview is the real icon, at its exact shape. **Drag** to turn the mesh, **right-drag** to move it, and **scroll** to zoom. **Rotation**, **Zoom** and **Offset** below the preview take exact values.
-- **Reset** goes back to the default framing. **Quarter Turn** turns the mesh a quarter in the picture, to stand a long item up or lay it down.
-- **Lighting...** opens the icon settings. The preview updates as you change them, and so does every icon you generate afterwards.
-- **Save Icon** renders and saves the icon. The window stays open, so you can keep adjusting.
-- The preview follows the item: change its size or its World Mesh and the preview updates.
+**Edit Item Icon...** opens the Icon Studio on the selected items, in a tab that docks like any other. It shows one item at a time. With several, **Previous** and **Next** step through them, and each keeps what was changed for it until the Studio is closed or opened on other items.
+
+The preview, on the left:
+
+- It's the real icon, at its exact shape, and follows every change made on the right. **Drag** to turn the mesh, **right-drag** to move it, and **scroll** to zoom. Hold **Shift** while dragging to turn it in steps of 15°.
+- **Icon** and **In Inventory** choose what the preview shows. Icon is the icon as large as it fits, to frame it. In Inventory is the icon on a grid, at the size an inventory draws it: on the project's **Inventory Preview Widget** ([12.8](#128-settings)), which is a grid widget of your own, with its cells and its item widget, or on a plain grid with cells of 64 pixels while that setting is empty, or while its widget is abstract or can't be loaded, which the line under the preview then says. The grid is one cell larger than the item on every side.
+- **Dark**, **Grey** and **Light** change what's behind the icon, to judge it on the kind of tile it will sit on. They change the preview only, never the icon. In the In Inventory view they color the plain grid's cells; a grid widget of your own draws its own.
+- **Reset Framing** puts the mesh back the way a new icon frames it. **Rotate 90°** turns it a quarter of the way round in the picture, to stand a long item up or lay it down.
+- **Pick Kept Color**, then a click on the mesh, adds the color clicked to the item's Kept Colors, described below. The preview shows the mesh's own colors until the click. **Cancel Pick**, or Esc, leaves it.
+- **Revert** puts everything under This Item back to what the item's saved icon was made with.
+- **Generate Icon** renders the icon as the preview shows it and writes it to the item's icon texture, which is left unsaved, like any other edit. Nothing is written before that. The line above the buttons says what it will do: create a texture, create a new one and leave a hand-made icon as it is, or update the item's generated icon.
+- Keys work while the preview has keyboard focus, which a click on it gives. The Studio also asks for it as it opens, and when **Pick Kept Color** is clicked. **F** resets the framing, **R** rotates 90°, holding **C** shows the saved icon to compare with, **Enter** generates, **Page Up** and **Page Down** change item, and **Ctrl+Z** and **Ctrl+Y** undo and redo. A whole drag is one step to undo, and so is a run of the wheel. The steps are the editor's own, so one made on an item stays in the editor's history after you step to another item: undoing it then changes the item it was made on.
+- The preview follows the item: change its size, its World Mesh, or a material or texture the mesh uses, and the preview updates.
+
+The settings, on the right, are in three sections. Each has a stripe of its own color and a line that says how far a change in it reaches:
+
+| Section | What's in it | What a change here changes |
+| --- | --- | --- |
+| This Item | **Rotation**, **Zoom** and **Offset**, which frame the mesh; **Style**; **Saturation**; **Kept Colors** | This item's icon alone, once you click **Generate Icon**. Until then they're kept in the Studio only. |
+| Style | Every setting of the style the item's icon uses, as in the table above. The title names the style, or says **Built-in** | Every icon that uses the style, once those icons are generated again, which **Update Icons** does. The section edits the style asset itself: save it like any asset. The built-in look can't be edited: **Create Icon Style...** makes a style, where you choose, and makes it the project's Default Icon Style. |
+| Project | **Default Icon Style**, **Pixels Per Cell**, **Supersampling** and **Inventory Preview Widget**, from the project's settings ([12.8](#128-settings)) | Every generated icon in the project, once the icons are generated again, except Inventory Preview Widget, which changes no icon. Changes are written to `Config/DefaultEditor.ini` at once, as the Project Settings window writes them. **All Settings...** opens that window. |
+
+**What one item has of its own**
+
+A style's Saturation is for every icon that uses it. Under This Item, one item can differ:
+
+- **Style** gives the item a style other than the project's Default Icon Style. Empty uses the project's.
+- **Saturation**, once its checkbox is ticked, is used for this item's icon instead of its style's Saturation.
+- **Kept Colors** are colors this item's icon keeps, whatever Saturation takes out of the rest, such as the colored band that tells two medicines apart on a black and white icon. **Pick Kept Color** adds one by clicking it on the mesh. Each has a **Color**; a **Range**, which is how unlike Color a color may be and still be kept: 0.1 keeps colors close to it, 0.3 its neighbours too, such as orange with red, and 1 every color; and a **Saturation**, which is how much color the kept parts have: 1 is as the mesh shows them, 2 twice as vivid, 0 none.
+- A color is told by where it is around the color wheel, so its lighter and darker shades are kept with it, while greys, black and white have no color to keep. It's looked for in the mesh's own colors, before the style changes them. Where two Kept Colors overlap, the later one in the list decides.
 
 **How an icon is framed**
 
-1. The mesh is turned by **Rotation**. New icons start from **Default Rotation**, and long meshes are also turned to lie along the long side of their cells.
-2. The camera fits what's visible of the mesh to the icon, keeping **Padding** around it.
-3. **Zoom** and **Offset** adjust the result.
+1. The mesh is turned by the item's **Rotation**. An icon's first framing turns the mesh by its style's **Default Rotation**, and long meshes also to lie along the long side of their cells. That framing is made when the item's first icon is generated or when the Icon Studio first shows the item, and again on **Reset Framing**.
+2. The camera fits what's visible of the mesh to the icon, keeping the style's **Padding** around it, and room for the style's shadow when it draws one.
+3. The item's **Zoom** and **Offset** adjust the result.
+
+The fit depends on the style's Field Of View, Padding and shadow, so changing those moves the mesh a little in every icon that uses the style, while each icon keeps its own Rotation, Zoom and Offset.
+
+**Two example styles**
+
+Each table lists what to set; what isn't listed stays as a new style has it. They're starting points, to adjust in the Icon Studio on your own meshes. Their sizes in icon pixels suit 256 Pixels Per Cell. At 128, halve Wear Size and the shadow's Softness, Spread and Offset, and set Grain Size to 1.
+
+A worn black and white look, for light tiles:
+
+| Group | Setting | Value |
+| --- | --- | --- |
+| Lighting | Ambient Intensity | 0.27 |
+| Lighting | Lights | Two, both white: Pitch -34, Yaw 65, Intensity 4, and Pitch -17, Yaw -150, Intensity 2.5 |
+| Surface | Occlusion | 0.8 |
+| Surface | Cavity | 0.8 |
+| Surface | Edge Highlight | 0.3 |
+| Surface | Wear | 0.7 |
+| Surface | Wear Size | 8 |
+| Color | Saturation | 0 |
+| Color | Darkest Color | sRGB hex `120F0D` |
+| Color | Brightest Color | sRGB hex `BDB3A3` |
+| Tone | Auto Levels | 1 |
+| Tone | Brightness | -0.15 |
+| Tone | Contrast | 0.45 |
+| Finish | Local Contrast | 0.7 |
+| Finish | Sharpen | 0.4 |
+| Finish | Grain | 0.75 |
+| Finish | Grain Size | 1.4 |
+
+A clean look in full color with a drop shadow, for any tile:
+
+| Group | Setting | Value |
+| --- | --- | --- |
+| Lighting | Ambient Intensity | 1.8 |
+| Lighting | Lights | Two, both white: Pitch -47, Yaw 39, Intensity 1.1, and Pitch -10, Yaw -50, Intensity 0.35 |
+| Surface | Occlusion | 0.4 |
+| Tone | Auto Levels | 0.4 |
+| Tone | Contrast | 0.1 |
+| Finish | Sharpen | 0.4 |
+| Shadow | Draw Shadow | on |
+| Shadow | Shadow Color | black, alpha 0.7 |
+| Shadow | Shadow Softness | 14 |
+| Shadow | Shadow Spread | 2 |
+| Shadow | Shadow Offset | 0, 6 |
 
 ### 12.4 Item definition details
 
@@ -1571,7 +1695,7 @@ These appear while a single item definition is open.
 | Row | What it does |
 | --- | --- |
 | Display › Cosmetics | Has a **Create** button while empty. It makes cosmetics next to the item, named after it, and assigns them. |
-| Display › Icon | The icon stretched over the item's cells, exactly as inventory widgets show it, so a wrongly shaped icon looks wrong here too. **Edit Icon...** opens the Icon Studio. |
+| Display › Icon | The icon stretched over the item's cells, exactly as inventory widgets show it, so a wrongly shaped icon looks wrong here too. **Edit Item Icon...** opens the Icon Studio ([12.3](#123-item-icons)). |
 | Sockets › Footprint | A picture of the item's cells and the cells its sockets reach. See below. |
 
 ![The Footprint preview in an item definition: grey item cells and numbered socket cells, unrotated and rotated](Docs/Images/footprint.png)
@@ -1619,16 +1743,16 @@ A notification says what it did. When there's nothing to do, which is every time
 | Naming | Cosmetics Prefix / Suffix | `DA_` / `_Cosmetics` | Put around cosmetics names. |
 | Naming | Icon Prefix / Suffix | `T_` / `_Icon` | Put around generated icon names. |
 | Naming | Source Prefixes | `SM_`, `SK_`, `T_`, `TX_`, `UI_` | Dropped from mesh and texture names when naming items. All the prefixes and suffixes above are dropped too. |
-| Icons | Pixels Per Cell | 128 | Icon pixels per grid cell. |
+| Icons | Default Icon Style | empty | The look of every generated icon whose item doesn't pick a style of its own in the Icon Studio ([12.3](#123-item-icons)). Empty gives them the built-in look: a plain render in full color, with no shadow. Generate the icons again after changing it. |
+| Icons | Pixels Per Cell | 128 | Icon pixels per grid cell. Generate the icons again after changing it. |
 | Icons | Supersampling | 2 | Renders this many times larger and shrinks the result, for smooth edges. |
-| Icons | Field Of View | 15 | Lower looks flatter, closer to an orthographic camera. |
-| Icons | Padding | 0.06 | Empty space around the mesh, as a fraction of the icon. |
-| Icons | Default Rotation | 0, 120, 20 | How new icons turn the mesh. The camera looks along X with Z up, so this shows a mesh modelled facing X from three-quarters, top tipped toward the camera. |
-| Icons | Icon Folder | empty | A folder next to the cosmetics, such as `Icons`, or a full path, such as `/Game/UI/Icons`. Empty saves icons beside the cosmetics. |
+| Icons | Icon Folder | empty | A folder next to the cosmetics, such as `Icons`, or a full path, such as `/Game/UI/Icons`. Empty saves icons beside the cosmetics. Icons that already exist stay where they are when this changes. |
 | Icons | Generate Icons For New Items | on | Create Inventory Item renders icons for items made from a mesh alone. |
-| Icons › Lighting | Exposure | 1 | Brightens or darkens every icon. |
-| Icons › Lighting | Ambient Intensity | 1 | Soft light from every direction. |
-| Icons › Lighting | Lights | key, fill, rim | Directional lights. **Direction** is seen from the camera: Yaw 0 shines away from it, Yaw 90 to the right, Pitch -90 straight down. |
+| Icons | Inventory Preview Widget | empty | The grid widget the Icon Studio's In Inventory view draws the icon in, so you see it the way your inventory shows it: your own Blueprint of Inventory Grid Widget. Empty draws it on a plain grid instead. Changes no icon. |
+
+The Icon Studio's Project section shows Default Icon Style, Pixels Per Cell, Supersampling and Inventory Preview Widget, and saves them the same way.
+
+How icons look isn't set here but in Icon Style assets ([12.3](#123-item-icons)): the camera, the lighting and the shadow were project settings before Icon Styles existed. Lines an earlier version left for them in `Config/DefaultEditor.ini`, which are `FieldOfView`, `Padding`, `DefaultRotation`, `Exposure`, `AmbientIntensity`, `Lights`, `bDrawShadow`, `ShadowColor`, `ShadowSoftness`, `ShadowSpread` and `ShadowOffset`, are no longer read, and can be deleted. Set the values they had in the project's Default Icon Style instead.
 
 ### 12.9 Data validation
 
@@ -2064,9 +2188,16 @@ An ammo case lets the player carry more ammo in each cell, instead of adding cel
 | No thumbnail icon | The asset hasn't been loaded since installing, or there's no Icon | Open or save the asset; set the Icon |
 | No Footprint, Icon row or Cosmetics Create button | Several assets are being edited at once | Open a single item definition |
 | No **Create Inventory Item** in the menu | The selection has no Static Meshes or Textures | Select those asset types |
-| Generate Item Icons skips an item | It has a hand-made icon, or no World Mesh | See the Message Log. Use **Edit Item Icon...** to replace a hand-made icon |
+| Generate Item Icons skips an item | It has a hand-made icon, its cosmetics' **Generate Icon** is off, or it has no World Mesh | See the Message Log. **Generate Icon** in the Icon Studio replaces a hand-made icon with a new texture, and turns the cosmetics' Generate Icon back on |
 | An icon is stretched in the inventory, or validation says its shape doesn't match | The item's Size changed after the icon was made, or the texture is hand-made in another shape | **Generate Item Icons** for a generated icon; reshape a hand-made one |
-| Generated icons are too dark or too bright | Lighting settings | Open **Edit Item Icon...**, click **Lighting...** and adjust Exposure and the lights while watching the preview, then **Generate All Item Icons** |
+| Generated icons are too dark or too bright | Their style's Lighting or Tone | Open **Edit Item Icon...** and, under Style, adjust Exposure, Ambient Intensity and the Lights, or Auto Levels and Brightness, while watching the preview, then click **Update Icons**. With the built-in look, click **Create Icon Style...** first |
+| Changing an Icon Style doesn't change the icons | Icons are textures, and show a style as it was when they were generated | **Update Icons** in the Icon Studio's Style section, or **Generate All Item Icons** |
+| The Style section of the Icon Studio can't be edited | The icon has the built-in look: its item picks no Style, and the project has no Default Icon Style | Click **Create Icon Style...**, or set Default Icon Style under Project |
+| Icons lost their shadow, or their lighting, after updating the plugin | The camera, lighting and shadow settings moved from the project settings into Icon Styles | Set them in the project's Default Icon Style, then **Generate All Item Icons** ([12.8](#128-settings)) |
+| Occlusion, Cavity, Edge Highlight or Wear change little | They follow the shape of the mesh, which is flat there: detail that's only painted into its textures isn't found | Use Contrast, Local Contrast and Sharpen, which work on the picture itself |
+| A Kept Color keeps too much, or too little | Its Range is too wide or too narrow, or the color clicked was close to grey | Change its **Range**, or pick the color again where the mesh shows it most vividly |
+| The In Inventory view shows a plain grid | Inventory Preview Widget is empty, or it's an abstract class, or it couldn't be loaded | Set it to your grid widget Blueprint, under Project in the Icon Studio |
+| The Icon Studio's keys do nothing | The preview doesn't have keyboard focus | Click the preview |
 | A generated icon looks blurry | Supersampling or Pixels Per Cell is low, or the mesh's textures are low resolution | Raise them in the settings ([12.8](#128-settings)) and generate again |
 | A generated icon shows the mesh untextured, or with the grey default material | It was generated by an older version of the plugin, which could render before shaders and textures were ready; or the material doesn't compile | Generate it again. If it stays that way, open the mesh: if it looks the same there, fix its material |
 | A generated icon is empty | The World Mesh has no visible geometry from that angle, or its materials are translucent or masked away | Turn the mesh in the Icon Studio |

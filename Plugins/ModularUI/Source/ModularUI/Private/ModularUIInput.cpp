@@ -20,6 +20,7 @@
 
 #include "ModularUI.h"
 #include "ModularUIHoldSubsystem.h"
+#include "ModularUISettings.h"
 
 namespace ModularUI
 {
@@ -182,6 +183,23 @@ namespace ModularUI
 			return false;
 		}
 		return Key.IsGamepadKey() == (InputType == ECommonInputType::Gamepad);
+	}
+
+	FKey FindKeyForInputType(TConstArrayView<FKey> Keys, ECommonInputType InputType)
+	{
+		for (const FKey& Key : Keys)
+		{
+			if (IsKeyForInputType(Key, InputType))
+			{
+				return Key;
+			}
+		}
+		return FKey();
+	}
+
+	FKey GetBackIconKey(ECommonInputType InputType)
+	{
+		return FindKeyForInputType(GetDefault<UModularUISettings>()->BackIconKeys, InputType);
 	}
 
 	FBindUIActionArgs MakeBindArgs(const UInputAction* InputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate& OnExecuteAction)

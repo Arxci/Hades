@@ -14,6 +14,7 @@
 #include "Data/InventoryItemDefinition.h"
 #include "Icons/InventoryIconRecipe.h"
 #include "Icons/InventoryIconRenderer.h"
+#include "Icons/InventoryIconStyle.h"
 #include "InventoryEditorSettings.h"
 #include "ModularInventoryEditor.h"
 
@@ -21,11 +22,6 @@
 
 namespace
 {
-	FIntPoint GetCells(const UInventoryItemDefinition& Item)
-	{
-		return Item.Size.ComponentMax(FIntPoint(1, 1));
-	}
-
 	/** The size of the turned bounding box as the icon camera sees it: screen X is world Y, screen Y is world Z. */
 	FVector2D GetProjectedSize(const FBoxSphereBounds& Bounds, const FQuat& Rotation)
 	{
@@ -62,8 +58,10 @@ namespace
 		return Texture;
 	}
 
-	void WriteIcon(UTexture2D& Texture, FIntPoint Size, const TArray<FColor>& Pixels, const FInventoryIconFraming& Framing)
+	void WriteIcon(UTexture2D& Texture, FIntPoint Size, const TArray<FColor>& Pixels, const FInventoryIconFraming& Framing, const FInventoryIconItemLook& Look)
 	{
+		// Told before its source is replaced and after, the way the editor brackets any edit, such as when it's generated twice in a row.
+		Texture.PreEditChange(nullptr);
 		Texture.Source.Init(Size.X, Size.Y, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Pixels.GetData()));
 		Texture.CompressionSettings = TC_EditorIcon;
 		// Icons are also drawn far smaller than this, such as in shortcut slots, and only shrink cleanly with mips.
@@ -78,6 +76,7 @@ namespace
 			Texture.AddAssetUserData(Recipe);
 		}
 		Recipe->Framing = Framing;
+		Recipe->Look = Look;
 
 		Texture.PostEditChange();
 		Texture.MarkPackageDirty();
@@ -123,7 +122,7 @@ void InventoryIcons::GenerateIcons(TConstArrayView<UInventoryItemDefinition*> It
 		}
 
 		FText Error;
-		if (SaveIcon(*Item, GetFraming(*Item), Renderer, Error))
+		if (GenerateIcon(*Item, GetFraming(*Item), GetItemLook(*Item), Renderer, Error))
 		{
 			++Generated;
 		}
@@ -137,7 +136,31 @@ void InventoryIcons::GenerateIcons(TConstArrayView<UInventoryItemDefinition*> It
 	Log.Notify(LOCTEXT("Skipped", "Some items didn't get a new icon."), EMessageSeverity::Info);
 }
 
-bool InventoryIcons::SaveIcon(UInventoryItemDefinition& Item, const FInventoryIconFraming& Framing, FInventoryIconRenderer& Renderer, FText& OutError)
+void InventoryIcons::GenerateIconsUsingStyle(const UInventoryIconStyle* Style)
+{
+	TArray<FAssetData> Assets;
+	IAssetRegistry::GetChecked().GetAssetsByClass(UInventoryItemDefinition::StaticClass()->GetClassPathName(), Assets, true);
+
+	TArray<UInventoryItemDefinition*> Items;
+	for (const FAssetData& Asset : Assets)
+	{
+		// Only icons the generator made have a style.
+		UInventoryItemDefinition* Item = Cast<UInventoryItemDefinition>(Asset.GetAsset());
+		if (Item && FindRecipe(LoadIcon(*Item)) && FindStyle(GetItemLook(*Item)) == Style)
+		{
+			Items.Add(Item);
+		}
+	}
+
+	if (Items.IsEmpty())
+	{
+		InventoryEditor::Notify(LOCTEXT("NoIconsUseStyle", "No generated icon uses this style yet."));
+		return;
+	}
+	GenerateIcons(Items);
+}
+
+bool InventoryIcons::GenerateIcon(UInventoryItemDefinition& Item, const FInventoryIconFraming& Framing, const FInventoryIconItemLook& Look, FInventoryIconRenderer& Renderer, FText& OutError)
 {
 	UInventoryItemCosmetics* Cosmetics = Item.Cosmetics;
 	if (!Cosmetics)
@@ -153,20 +176,18 @@ bool InventoryIcons::SaveIcon(UInventoryItemDefinition& Item, const FInventoryIc
 		return false;
 	}
 
-	if (Renderer.GetMesh() != Mesh)
-	{
-		Renderer.SetMesh(Mesh);
-	}
+	// Set even when the renderer has this mesh already, so the icon is made from pictures of the mesh as it is now.
+	Renderer.SetMesh(Mesh);
 
 	const FIntPoint Size = GetIconSize(Item);
-	const TArray<FColor> Pixels = Renderer.Render(Framing, Size);
+	const TArray<FColor> Pixels = Renderer.Render(Framing, Look, GetStyleOrBuiltIn(FindStyle(Look)), Size, MakeSeed(Item));
 	if (Pixels.IsEmpty())
 	{
 		OutError = LOCTEXT("RenderFailed", "rendered nothing. Check its World Mesh.");
 		return false;
 	}
 
-	// Saving a generated icon, such as from the Icon Studio for an item that had its own, makes it a generated one from then on.
+	// Generating an icon for an item that had its own, such as from the Icon Studio, makes it a generated one from then on.
 	UTexture2D* Icon = LoadIcon(Item);
 	if (!FindRecipe(Icon) || !Cosmetics->bGenerateIcon)
 	{
@@ -180,7 +201,7 @@ bool InventoryIcons::SaveIcon(UInventoryItemDefinition& Item, const FInventoryIc
 		Cosmetics->PostEditChange();
 	}
 
-	WriteIcon(*Icon, Size, Pixels, Framing);
+	WriteIcon(*Icon, Size, Pixels, Framing, Look);
 	return true;
 }
 
@@ -192,12 +213,12 @@ FInventoryIconFraming InventoryIcons::GetFraming(const UInventoryItemDefinition&
 	}
 
 	const UStaticMesh* Mesh = LoadWorldMesh(Item);
-	return Mesh ? MakeDefaultFraming(*Mesh, GetCells(Item)) : FInventoryIconFraming();
+	return Mesh ? MakeDefaultFraming(*Mesh, GetCells(Item), GetStyleOrBuiltIn(FindStyle(GetItemLook(Item)))) : FInventoryIconFraming();
 }
 
-FInventoryIconFraming InventoryIcons::MakeDefaultFraming(const UStaticMesh& Mesh, FIntPoint Cells)
+FInventoryIconFraming InventoryIcons::MakeDefaultFraming(const UStaticMesh& Mesh, FIntPoint Cells, const UInventoryIconStyle& Style)
 {
-	FQuat Rotation(GetDefault<UInventoryEditorSettings>()->DefaultRotation);
+	FQuat Rotation(Style.DefaultRotation);
 
 	// A long mesh lies along the long side of its cells.
 	const FVector2D Projected = GetProjectedSize(Mesh.GetBounds(), Rotation);
@@ -209,6 +230,37 @@ FInventoryIconFraming InventoryIcons::MakeDefaultFraming(const UStaticMesh& Mesh
 	FInventoryIconFraming Framing;
 	Framing.Rotation = Rotation.Rotator();
 	return Framing;
+}
+
+FInventoryIconItemLook InventoryIcons::GetItemLook(const UInventoryItemDefinition& Item)
+{
+	const UInventoryIconRecipe* Recipe = FindRecipe(LoadIcon(Item));
+	return Recipe ? Recipe->Look : FInventoryIconItemLook();
+}
+
+UInventoryIconStyle* InventoryIcons::FindStyle(const FInventoryIconItemLook& Look)
+{
+	if (UInventoryIconStyle* Style = Look.Style.LoadSynchronous())
+	{
+		return Style;
+	}
+	return GetDefault<UInventoryEditorSettings>()->DefaultIconStyle.LoadSynchronous();
+}
+
+const UInventoryIconStyle& InventoryIcons::GetStyleOrBuiltIn(const UInventoryIconStyle* Style)
+{
+	return Style ? *Style : *GetDefault<UInventoryIconStyle>();
+}
+
+uint32 InventoryIcons::MakeSeed(const UInventoryItemDefinition& Item)
+{
+	// FNV-1a over the name in lower case, which is the same on every machine and in every session of the editor.
+	uint32 Hash = 2166136261u;
+	for (const TCHAR Character : Item.GetName().ToLower())
+	{
+		Hash = (Hash ^ static_cast<uint32>(Character)) * 16777619u;
+	}
+	return Hash;
 }
 
 UStaticMesh* InventoryIcons::LoadWorldMesh(const UInventoryItemDefinition& Item)
@@ -224,6 +276,11 @@ UTexture2D* InventoryIcons::LoadIcon(const UInventoryItemDefinition& Item)
 UInventoryIconRecipe* InventoryIcons::FindRecipe(UTexture2D* Icon)
 {
 	return Icon ? Cast<UInventoryIconRecipe>(Icon->GetAssetUserDataOfClass(UInventoryIconRecipe::StaticClass())) : nullptr;
+}
+
+FIntPoint InventoryIcons::GetCells(const UInventoryItemDefinition& Item)
+{
+	return Item.Size.ComponentMax(FIntPoint(1, 1));
 }
 
 FIntPoint InventoryIcons::GetIconSize(const UInventoryItemDefinition& Item)

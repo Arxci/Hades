@@ -46,7 +46,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	/**
 	 * The editor's Generate Item Icons renders Icon from World Mesh. Off, Icon is only ever the texture set here, even while it's empty.
-	 * Either way, an Icon the generator didn't make is kept; saving one from Edit Item Icon replaces it and turns this back on.
+	 * Either way, an Icon the generator didn't make is kept; Generate Icon in the Icon Studio replaces it and turns this back on.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Display")
 	bool bGenerateIcon = true;

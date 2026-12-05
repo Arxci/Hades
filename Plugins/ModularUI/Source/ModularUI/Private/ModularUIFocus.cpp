@@ -222,6 +222,12 @@ bool ModularUI::ShouldShowHighlight(bool bFocused, bool bStepping, bool bPointer
 	return bFocused && (bStepping || bPointerOn || bAlwaysShowHighlight);
 }
 
+bool ModularUI::DoesStillPointerTakeHighlight(bool bPointing, bool bReturning)
+{
+	// With either Always Show Highlight setting: with the mouse in use, what the player pointed at last is under the pointer.
+	return bPointing && bReturning;
+}
+
 bool ModularUI::IsHighlightShown(const UWidget& Widget)
 {
 	// The player the widget is shown to, through the user widget it's on, or that it is.
@@ -285,8 +291,9 @@ void ModularUI::CallWhenDrawn(FTSTicker::FDelegateHandle& Handle, UObject& Owner
 		return;
 	}
 
-	// Checked from the next frame, once whatever just changed has been laid out. The handle belongs to Owner, which the weak lambda outlives
-	// only by never running again.
+	// First checked from the core ticker at the end of this engine frame, after it's drawn, so whatever just changed has been laid out; asked
+	// from the core ticker itself, it's first checked later in that same pass, before anything new is drawn, and again each frame until Target
+	// is drawn. The handle belongs to Owner, which the weak lambda outlives only by never running again.
 	const TWeakObjectPtr<UWidget> WeakTarget = Target;
 	const double GiveUpTime = FPlatformTime::Seconds() + FMath::Max(0.0f, Timeout);
 	FTSTicker::FDelegateHandle* HandlePtr = &Handle;
@@ -610,4 +617,34 @@ UModularActivatableWidget* ModularUI::FindDescriptionOwner(const UWidget& Widget
 		}
 	}
 	return Nearest;
+}
+
+TArray<UModularActivatableWidget*> ModularUI::FindMenusUnderPointer(const FPointerEvent& PointerEvent)
+{
+	TArray<UModularActivatableWidget*> Menus;
+	if (!FSlateApplication::IsInitialized())
+	{
+		return Menus;
+	}
+
+	// The widgets under the pointer, found as Slate finds them, so nothing under a menu or dialog drawn over another counts; then, from the
+	// deepest up, each Modular Activatable Widget among them that's open, not closing, and taking input.
+	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	const FWidgetPath Path = SlateApp.LocateWindowUnderMouse(FVector2D(PointerEvent.GetScreenSpacePosition()), SlateApp.GetInteractiveTopLevelWindows(),
+		/*bIgnoreEnabledStatus*/ false, static_cast<int32>(PointerEvent.GetUserIndex()));
+	for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+	{
+		const TSharedRef<SWidget>& SlateWidget = Path.Widgets[Index].Widget;
+		if (SlateWidget->GetType() != ObjectWidgetType)
+		{
+			continue;
+		}
+		UModularActivatableWidget* Menu = Cast<UModularActivatableWidget>(StaticCastSharedRef<SObjectWidget>(SlateWidget)->GetWidgetObject());
+		if (Menu && Menu->IsActivated() && !Menu->IsClosing() && Menu->IsTakingInput())
+		{
+			Menus.Add(Menu);
+		}
+	}
+	return Menus;
 }

@@ -62,6 +62,8 @@ enum class EModularUIInputMode : uint8
  * The highlight, the one thing lit, is the widget with keyboard and gamepad focus, as Modular UI's Is Highlight Shown says. While the player
  * points with the mouse, the button the pointer moves onto takes focus, so Accept and the keys act on and go on from what the player sees.
  * It remembers where focus was on it: as a dialog over it closes, or a screen pushed over it on its own layer goes, focus comes back there.
+ * While the player points, what the still pointer is on, as Find Pointer Target finds it, then takes focus from there, without a sound, with
+ * either Always Show Highlight setting.
  * Covered on its own layer, it's only put aside, not closed: it keeps the world paused, plays no sound, and comes back without its opening.
  * As it opens and while it closes, the second click of a double-click never presses anything on it, and while it closes nothing on it
  * reacts to the pointer, the keys or a gamepad.
@@ -130,7 +132,8 @@ public:
 	/**
 	 * Whether it takes input now, as Common UI routes it: one of the bindings it made is among its player's active ones, so nothing modal is
 	 * open over it. Every Modular Activatable Widget binds something for this, a hidden Accept that lets Accept through, unless it binds
-	 * Confirm, or shows every action it binds with Display in Action Bar.
+	 * Confirm, shows every action it binds with Display in Action Bar, or a subclass binds Accept in its place, with Set Presence Binding
+	 * Bound. Any binding it made counts, so it stays right whichever Accept is bound.
 	 */
 	bool IsTakingInput() const;
 
@@ -164,6 +167,14 @@ public:
 	 * own navigation asks it too.
 	 */
 	bool ShowHighlightForFirstPress(const UWidget* From, FNavigationReply& OutReply);
+
+	/**
+	 * A mouse press during a drag and drop with the mouse, of a button other than the drag's own, at a position on this widget: whether it
+	 * used it. Slate passes no press to any widget during a drag, so the Modular UI Cursor Subsystem offers each to the Modular Activatable
+	 * Widgets under the pointer that take input, the innermost first, until one uses it. Only while it's open, not closing and taking input;
+	 * then Native On Press During Drag answers.
+	 */
+	bool HandlePressDuringDrag(const FPointerEvent& Press);
 
 	// Description
 	/**
@@ -253,6 +264,15 @@ protected:
 	virtual void RegisterConfirmAction();
 
 	/**
+	 * For a subclass that binds Accept itself, such as to click whatever the mouse is over: false lets go of the hidden Accept the widget binds
+	 * for Is Taking Input, as Common UI refuses a second binding of one action on one widget, and true binds it again. Let go of it just
+	 * before binding your own Accept, and bind it again just after unbinding yours: meanwhile Is Taking Input counts your Accept, as it counts
+	 * any binding the widget made. While it's let go, nothing binds it again, so letting go of it in Register Confirm Action, which runs first,
+	 * starts the widget without it.
+	 */
+	void SetPresenceBindingBound(bool bBound);
+
+	/**
 	 * Binds an input action, run while this is active, and shown in action bars by its Description with bDisplayInActionBar. With a Hold
 	 * trigger on it, it runs once its key has been held for the trigger's Hold Time Threshold, and meanwhile the action bar shows the
 	 * progress. Nothing is bound for a null action. Unregister the handle to unbind it.
@@ -303,7 +323,8 @@ protected:
 	 * The widget on this one that the pointer is on and that takes the highlight, focus, as the pointer moves onto it while the player points,
 	 * or null for none, such as over a gap. By default, the deepest enabled Common UI button under the pointer, so pointing never gives focus
 	 * to a text box or a slider. Override it for widgets that map the pointer themselves, such as a grid whose gaps belong to the cells beside
-	 * them.
+	 * them. It's asked for the still pointer too, with no distance moved, once a menu or dialog over this one closes while the player points
+	 * (the Modular UI Cursor Subsystem's Move Highlight To Still Pointer).
 	 */
 	virtual UWidget* FindPointerTarget(const FPointerEvent& MouseEvent) const;
 
@@ -335,6 +356,25 @@ protected:
 	 * closes. Override it to keep presses from a part of it for a while, such as a prompt's answers until the pointer moves. False by default.
 	 */
 	virtual bool KeepsPressFromContent(const FPointerEvent& MouseEvent) const { return false; }
+
+	/**
+	 * For a mouse press this widget answers: Reply, or, while it keeps its focus, as Should Keep Focus Now says, a reply that keeps focus
+	 * where it is. Slate gives a press's focus, when the reply that ends it asks for none, to the deepest widget under the pointer that takes
+	 * focus, which on a menu is usually the game viewport, and the highlight would go out until Keep Focus brings it back. So for this
+	 * player's press, answered without setting or clearing focus, while focus is on something on this widget, focus is kept when Slate would
+	 * give it to this widget itself or to something outside it; one inside it that takes focus, such as a focusable list or scroll box, still
+	 * takes it. The reply keeping focus is handled, as Slate reads a focus request only from the reply that ends a press. Native On Mouse
+	 * Button Down uses it; call it in a subclass that answers presses itself.
+	 */
+	FReply KeepFocusThroughPress(const FReply& Reply, const FPointerEvent& Press) const;
+
+	/**
+	 * A mouse press during a drag and drop with the mouse, of a button other than the drag's own, offered by Handle Press During Drag while
+	 * it's open, not closing and taking input: true when it used it, and the press goes no further. The press's release doesn't end the drag
+	 * either way. By default, one of the project's Extra Back Keys goes Back, as it would without a drag, if this widget handles Back. Override
+	 * it to give other buttons a use during a drag, such as putting what's dragged back; call the base's for Extra Back Keys.
+	 */
+	virtual bool NativeOnPressDuringDrag(const FPointerEvent& Press);
 
 	/**
 	 * As it's deactivated, whether that's because a widget was pushed over it on the layer the Modular UI Subsystem pushed it onto, rather than
@@ -381,27 +421,30 @@ protected:
 
 	/**
 	 * Input actions that close this as Back does, such as the key that opened it, so the same key toggles it: I for an inventory, or M for a
-	 * map. Shown in action bars only with Show Close Input Actions.
+	 * map. Shown in action bars only with Show Close Input Actions. One on the left, right or middle mouse button never runs while a menu with
+	 * Input Config Menu is open, as Common UI then passes only the mouse's thumb buttons on as keys, so those work. To close with the right
+	 * mouse button, add it to the project's Extra Back Keys (Project Settings > Plugins > Modular UI > Input) instead.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	TArray<TObjectPtr<const UInputAction>> CloseInputActions;
 
 	/**
 	 * Close Input Actions show in action bars too, each by its Description beside its key, such as Resume beside the gamepad's Start on a
-	 * pause menu. Off, they work without showing, as for a key that opened the screen.
+	 * pause menu. Off, they work without showing, as for a key that opened the screen. The project's Extra Back Keys never show in action
+	 * bars, whatever this says.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	bool bShowCloseInputActions = false;
 
 	/**
 	 * While it's on top and only the UI takes input, keyboard and gamepad focus stays on it, so the arrow keys, Tab and the gamepad always
-	 * reach something: when focus is lost to nothing, to the game viewport, to this widget itself rather than anything on it, such as after a
-	 * click on its empty space, or to a widget under it, focus goes back where it was on it, as Get Focus Return Target says, once that's
-	 * drawn. Focus that something else takes, such as a dialog over it, or another window, such as the editor's, is left there; while the
-	 * game plays in the editor, focus lost to nothing comes back only while the cursor is over the game. It doesn't move the mouse's hover.
-	 * Only for Input Config Menu, or Default over a menu. It matters only while Always Show Highlight is off (Project Settings > Plugins >
-	 * Modular UI > Highlight): with it on, every menu keeps its focus this way, so one highlight always shows. Off, focus stays wherever Slate
-	 * and Common UI leave it.
+	 * reach something: when focus is lost to nothing, to the game viewport, to this widget itself rather than anything on it, or to a widget
+	 * under it, such as after a click on a tab, which takes no focus, focus goes back where it was on it, as Get Focus Return Target says,
+	 * once that's drawn. A press on it that nothing uses, such as on its empty space or a gap, leaves focus where it is. Focus that something
+	 * else takes, such as a dialog over it, or another window, such as the editor's, is left there; while the game plays in the editor, focus
+	 * lost to nothing comes back only while the cursor is over the game. It doesn't move the mouse's hover. Only for Input Config Menu, or
+	 * Default over a menu. It matters only while Always Show Highlight is off (Project Settings > Plugins > Modular UI > Highlight): with it
+	 * on, every menu keeps its focus this way, so one highlight always shows. Off, focus stays wherever Slate and Common UI leave it.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Navigation", meta = (EditCondition = "InputConfig == EModularUIInputMode::Menu || InputConfig == EModularUIInputMode::Default", EditConditionHides))
 	bool bKeepFocus = true;
@@ -494,7 +537,8 @@ private:
 
 	/**
 	 * Binds a hidden Accept that lets Accept through, so Is Taking Input knows when nothing modal is open over it, whatever else it binds.
-	 * Not when it binds Confirm, which is Accept already, nor when Display in Action Bar would show it.
+	 * Not when it binds Confirm, which is Accept already, nor when Display in Action Bar would show it, nor while a subclass binds Accept in its
+	 * place, with Set Presence Binding Bound. Nothing happens while it's bound already.
 	 */
 	void RegisterPresenceBinding();
 
@@ -511,7 +555,11 @@ private:
 	bool ConsumesPointerInput() const;
 
 	// Highlight
-	/** Gives Find Pointer Target focus, as the pointer really moved onto it while the player points. */
+	/**
+	 * Gives Find Pointer Target focus, as the pointer really moved onto it while the player points; or, during the Modular UI Cursor
+	 * Subsystem's Move Highlight To Still Pointer, as the still pointer is on it, with no distance moved, a mouse button held or not, and
+	 * set directly, so without a sound.
+	 */
 	void MoveHighlightToPointer(const FPointerEvent& MouseEvent);
 
 	/**
@@ -539,8 +587,8 @@ private:
 	void HandleNavigationInputChanged(EModularNavigationInput NavigationInput);
 	void HandleGameWindowActiveChanged(bool bActive);
 
-	// Focus: Slate's focus changes are watched while it's open, to remember where focus was on it, and for Keep Focus each is checked on the
-	// next frame, once it has settled.
+	// Focus: Slate's focus changes are watched while it's open, to remember where focus was on it, and for Keep Focus each is checked at the
+	// end of the frame, from the core ticker, once it has settled.
 	void StartKeepingFocus();
 	void StopKeepingFocus();
 	void HandleSlateFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget,
@@ -558,9 +606,18 @@ private:
 
 	/**
 	 * Gives Get Focus Return Target focus once it's drawn, while it's a menu that's open, not closing and taking input, and no open Modular
-	 * Activatable Widget around it takes input. With bOnlyIfLost, only if focus has been lost by then, as Has Lost Focus says.
+	 * Activatable Widget around it takes input. With bOnlyIfLost, only if focus has been lost by then, as Has Lost Focus says. Without it, as
+	 * a menu or dialog over it closed, Move Highlight To Still Pointer When Drawn follows.
 	 */
 	void ReturnFocusWhenDrawn(bool bOnlyIfLost);
+
+	/**
+	 * While the player points, with either Always Show Highlight setting: once a frame has been drawn since, and focus has come back, has the
+	 * Modular UI Cursor Subsystem give the highlight to what's under the still pointer (Move Highlight To Still Pointer), if it's still a menu
+	 * that's open, not closing and taking input, and no open Modular Activatable Widget around it takes input. Gives up after Page Drawn
+	 * Timeout.
+	 */
+	void MoveHighlightToStillPointerWhenDrawn();
 
 	/** Gives Target focus: the very Slate widget that had it last when Target is the widget remembered, such as a slider in a row, else Target. */
 	void GiveFocusTo(UWidget& Target);
@@ -603,10 +660,12 @@ private:
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle DrawnHandle;
 
-	// Focus: Slate's focus changes, the next frame's check, and giving focus back, with a wait of its own.
+	// Focus: Slate's focus changes, the check at the end of the frame, giving focus back, with a wait of its own, and the still pointer taking
+	// the highlight after it, with a wait of its own too.
 	FDelegateHandle FocusChangingHandle;
 	FTSTicker::FDelegateHandle FocusCheckHandle;
 	FTSTicker::FDelegateHandle FocusReturnHandle;
+	FTSTicker::FDelegateHandle StillPointerHandle;
 
 	/**
 	 * Where focus was on it last: the user widget, such as a button, and the very Slate widget, such as a slider inside a row. Kept while it's
@@ -625,6 +684,12 @@ private:
 	TWeakObjectPtr<UCommonUIActionRouterBase> WatchedRouter;
 	bool bWasTakingInput = false;
 	bool bLostInput = false;
+
+	/** The hidden Accept Register Presence Binding made, while it's bound. */
+	FUIActionBindingHandle PresenceHandle;
+
+	/** A subclass let go of the hidden Accept with Set Presence Binding Bound, to bind Accept itself. */
+	bool bPresenceLetGo = false;
 
 	/** Keeps double-clicks, the stick and the wheel from it while it closes, and the second click of the click that opened it. */
 	TSharedPtr<FModularUIInputGuard> InputGuard;

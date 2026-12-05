@@ -143,6 +143,7 @@ void UInventoryItemWidget::NativeDestruct()
 	HoveredItemHighlightHandle.Reset();
 	InventoryWidgets::CancelLoad(IconHandle);
 	ShownDefinition.Reset();
+	ShownPreviewIcon.Reset();
 	StopLongPress();
 
 	Super::NativeDestruct();
@@ -272,10 +273,22 @@ void UInventoryItemWidget::Refresh()
 	}
 
 	const UInventoryItemDefinition* Definition = GetDefinition();
-	if (Definition != ShownDefinition.Get())
+	UTexture2D* PreviewIcon = bPreview ? Preview.Icon.Get() : nullptr;
+	if (Definition != ShownDefinition.Get() || PreviewIcon != ShownPreviewIcon.Get())
 	{
 		ShownDefinition = Definition;
-		InventoryWidgets::ShowIcon(Icon, Definition, IconHandle);
+		ShownPreviewIcon = PreviewIcon;
+		if (PreviewIcon && Icon)
+		{
+			// A preview's own icon is there already, so it's shown at once, the way the definition's is once it has loaded.
+			InventoryWidgets::CancelLoad(IconHandle);
+			Icon->SetBrushFromTexture(PreviewIcon, /*bMatchSize*/ true);
+			Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			InventoryWidgets::ShowIcon(Icon, Definition, IconHandle);
+		}
 	}
 	ApplyCellLayout();
 
