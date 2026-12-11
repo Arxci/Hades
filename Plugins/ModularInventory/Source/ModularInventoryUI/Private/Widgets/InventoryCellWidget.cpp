@@ -77,20 +77,6 @@ namespace
 		return FSlateApplication::Get().FindPathToWidget(Widget, Path) && Path.ContainsWidget(&Container);
 	}
 
-	/** The window the path ends in, as arranged in the path: what Slate's own navigation is bounded by when nothing sets a rule. */
-	const FArrangedWidget* FindDeepestWindowIn(const FWidgetPath& Path)
-	{
-		const TSharedRef<SWindow> Window = Path.GetDeepestWindow();
-		for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
-		{
-			if (&Path.Widgets[Index].Widget.Get() == &Window.Get())
-			{
-				return &Path.Widgets[Index];
-			}
-		}
-		return nullptr;
-	}
-
 	/**
 	 * For a search that repeats Slate's own navigation from Start, a cell's widget: the path to it, in Out Path, and what bounds navigation from
 	 * it, as Find Navigation Boundary In finds it, with its rule in Out Reply. The boundary is arranged in Out Path, so it lasts as long as Out
@@ -454,6 +440,7 @@ void UInventoryCellWidget::NativeDestruct()
 	WatchedCursor.Reset();
 
 	// Off screen, it has no focus; the next construct starts from there.
+	HighlightHold.End();
 	bHasFocus = false;
 	bShowsHighlight = false;
 	bHighlighted = false;
@@ -617,6 +604,9 @@ void UInventoryCellWidget::RestoreHighlight()
 void UInventoryCellWidget::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnAddedToFocusPath(InFocusEvent);
+
+	// Focus back on a cell that kept it through its absence changes nothing: it shows the highlight still, so nothing plays.
+	HighlightHold.End();
 	bHasFocus = true;
 
 	const EFocusCause Cause = InFocusEvent.GetCause();
@@ -627,6 +617,25 @@ void UInventoryCellWidget::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEv
 void UInventoryCellWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
+
+	// The menu the cell is on is about to give focus back, as after a press on a tab or an entry of an action bar, which take no focus: the
+	// cell goes on counting itself focused, so the highlight, the hovered item and the held item's aim stay as they are, until focus is back
+	// on it, or the hold is let go, as focus goes somewhere else. Let go toward another cell of this cell's item, the item stays lit, as it
+	// does when focus moves there directly.
+	const bool bHeld = HighlightHold.BeginIfPrepared(*this, [this](const FWidgetPath* NewFocusPath)
+	{
+		bFocusStaysOnItem = NewFocusPath && DoesFocusStayOnItem(*NewFocusPath);
+		LoseFocus();
+		bFocusStaysOnItem = false;
+	});
+	if (!bHeld)
+	{
+		LoseFocus();
+	}
+}
+
+void UInventoryCellWidget::LoseFocus()
+{
 	bHasFocus = false;
 	StopAiming();
 	RefreshHighlight();
@@ -636,14 +645,22 @@ void UInventoryCellWidget::NativeOnRemovedFromFocusPath(const FFocusEvent& InFoc
 // focus goes as the cell leaves. To another cell of this cell's item in its grid, such as as the pointer crosses a big item's cells, this cell
 // says nothing as it loses focus, and that cell says whether it shows the highlight as it takes it, so the item stays lit and its sound doesn't
 // play again, with Always Show Highlight on or off: the pointer on one of an item's cells is on all of them, so this cell still showed the
-// highlight as the grid saw the pointer reach that cell.
+// highlight as the grid saw the pointer reach that cell. To somewhere the menu the cell is on takes focus back from, such as the game viewport
+// after a press on a tab, the cell keeps its focus meanwhile, as Highlight Hold decides here, before the base runs.
 void UInventoryCellWidget::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
 {
-	const UInventoryGridWidget* Grid = GetGrid();
-	const UInventoryCellWidget* NextCell = Grid ? Cast<UInventoryCellWidget>(ModularUI::FindUserWidgetOnPath(NewWidgetPath, *Grid)) : nullptr;
-	bFocusStaysOnItem = NextCell && NextCell != this && GetItem().IsSet() && NextCell->GetItem() == GetItem();
+	bFocusStaysOnItem = DoesFocusStayOnItem(NewWidgetPath);
+	HighlightHold.PrepareForFocusChange(*this, bHasFocus, NewWidgetPath, InFocusEvent);
 	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+	HighlightHold.ClearPrepared();
 	bFocusStaysOnItem = false;
+}
+
+bool UInventoryCellWidget::DoesFocusStayOnItem(const FWidgetPath& NewFocusPath) const
+{
+	const UInventoryGridWidget* Grid = GetGrid();
+	const UInventoryCellWidget* NextCell = Grid ? Cast<UInventoryCellWidget>(ModularUI::FindUserWidgetOnPath(NewFocusPath, *Grid)) : nullptr;
+	return NextCell && NextCell != this && GetItem().IsSet() && NextCell->GetItem() == GetItem();
 }
 
 // Navigation: in a grid, an item bigger than one cell is one stop while nothing is held. From any of its cells, a press goes where Slate's own
@@ -712,38 +729,50 @@ bool UInventoryCellWidget::NavigateOffItem(const FNavigationEvent& Event, FNavig
 	// press waiting to be answered as it is.
 	const ModularUI::FScopedNavigationProbe Probe;
 
+	// What bounds the press from the far edge's cell, as Slate would bound it from there: a grid that wraps or stops, a menu that keeps focus
+	// on it, or else the window, for the arrow keys, a gamepad's directions, Tab and Shift+Tab alike. A widget the cell is in that sends the
+	// press somewhere of its own, set in the designer, is left to send it.
+	FWidgetPath ExitPath;
+	FNavigationReply BoundaryReply = FNavigationReply::Escape();
+	const FArrangedWidget* Boundary = FindSearchBoundary(ExitSlate.ToSharedRef(), Event, ExitPath, BoundaryReply);
+	if (!Boundary)
+	{
+		return false;
+	}
+
 	if (bDirectional)
 	{
-		// Slate's own search, from the far edge's cell, bounded as Slate would bound it from there: by a grid that wraps or stops, a menu that
-		// keeps focus on it, or else the window. Nothing that way, and the press does nothing, rather than moving onto another of the item's
-		// cells. A widget the cell is in that sends the press somewhere of its own, set in the designer, is left to send it.
-		FWidgetPath ExitPath;
-		FNavigationReply BoundaryReply = FNavigationReply::Escape();
-		const FArrangedWidget* Boundary = FindSearchBoundary(ExitSlate.ToSharedRef(), Event, ExitPath, BoundaryReply);
-		if (!Boundary)
-		{
-			return false;
-		}
+		// Slate's own search, from the far edge's cell. Nothing that way, and the press does nothing, rather than moving onto another of the
+		// item's cells.
 		const TSharedPtr<SWidget> Destination = FindNextFocusableFrom(ExitPath, Direction, BoundaryReply, *Boundary, UserIndex);
 		OutReply = Destination.IsValid() ? FNavigationReply::Explicit(Destination) : FNavigationReply::Stop();
 		return true;
 	}
 
-	// Tab and Shift+Tab go on in Slate's tab order from the item's last cell in the row, or its first, past the rest of its cells.
+	// Tab and Shift+Tab go on in Slate's tab order from the item's last cell in the row, or its first, past the rest of its cells, with the
+	// same boundary and rule Slate's own navigation would hand its tab order from that cell. So Tab leaves a big item for exactly where it
+	// would go from a one-cell item at the same spot, and never past a grid or a menu that stops it.
 	const TSharedPtr<SWidget> ExitFocusable = FindFocusableIn(ExitSlate.ToSharedRef());
 	FWidgetPath FocusablePath;
-	const FArrangedWidget* Window = ExitFocusable && FSlateApplication::Get().FindPathToWidget(ExitFocusable.ToSharedRef(), FocusablePath) ? FindDeepestWindowIn(FocusablePath) : nullptr;
-	if (!Window)
+	if (!ExitFocusable || !FSlateApplication::Get().FindPathToWidget(ExitFocusable.ToSharedRef(), FocusablePath) || FocusablePath.Widgets.Num() == 0)
 	{
 		return false;
 	}
-	const FWidgetPath NextPath = FWeakWidgetPath(FocusablePath).ToNextFocusedPath(Direction, FNavigationReply::Escape(), *Window);
-	if (!NextPath.IsValid() || NextPath.Widgets.Num() == 0 || &NextPath.Widgets.Last().Widget.Get() == ExitFocusable.Get())
+	const FWidgetPath NextPath = FWeakWidgetPath(FocusablePath).ToNextFocusedPath(Direction, BoundaryReply, *Boundary);
+	if (NextPath.IsValid() && NextPath.Widgets.Num() > 0 && &NextPath.Widgets.Last().Widget.Get() != ExitFocusable.Get())
 	{
-		return false;
+		OutReply = FNavigationReply::Explicit(NextPath.Widgets.Last().Widget);
+		return true;
 	}
-	OutReply = FNavigationReply::Explicit(NextPath.Widgets.Last().Widget);
-	return true;
+
+	// Nothing further in tab order inside a widget that stops it: the press does nothing, as an arrow key toward that edge does, rather than
+	// moving onto another of the item's cells. Bounded any other way, Slate's own navigation answers.
+	if (BoundaryReply.GetBoundaryRule() == EUINavigationRule::Stop)
+	{
+		OutReply = FNavigationReply::Stop();
+		return true;
+	}
+	return false;
 }
 
 bool UInventoryCellWidget::StepHeldItem(const FNavigationEvent& Event, FNavigationReply& OutReply)

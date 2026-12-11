@@ -282,4 +282,18 @@ namespace ModularUI
 		// Only the left button presses buttons, so a quick second press of another, such as an Extra Back Key going Back again, still counts.
 		return bClosing || (bLeftButton && SecondsSinceOpened >= 0.0 && SecondsSinceOpened < OpeningDoubleClickTime);
 	}
+
+	bool HasActionBarSettled(double Now, double FirstChangeTime, double LastChangeTime, float SettleTime)
+	{
+		return Now - LastChangeTime >= SettleTime || Now - FirstChangeTime >= 2.0 * SettleTime;
+	}
+
+	bool ShouldActionBarAwaitScreen(bool bRouted, bool bActivated, bool bWasActivated, double SecondsSinceBuilt, double SecondsSinceActivated)
+	{
+		if (bRouted || (bWasActivated && !bActivated))
+		{
+			return false;
+		}
+		return bActivated ? SecondsSinceActivated < ActionBarRoutingWaitTime : SecondsSinceBuilt < ActionBarActivationWaitTime;
+	}
 }

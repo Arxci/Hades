@@ -587,9 +587,27 @@ private:
 	/**
 	 * An item menu the screen opened closed: focus comes back to its item's cell, or to the cell aimed at last if the item went, for every
 	 * input, once the screen takes input again (Get Focus Return Target). Its item stays selected until the highlight shows again, with Always
-	 * Show Highlight on or while the player steps, and is otherwise let go at once. Not for one another replaced.
+	 * Show Highlight on, while the player steps, or while the pointer rests on the item, and is otherwise let go at once. Not for one another
+	 * replaced.
 	 */
 	void HandleItemMenuDeactivated(TWeakObjectPtr<UInventoryItemMenuWidget> Menu);
+
+	/**
+	 * Whether Item, whose item menu closed, stays selected until the highlight shows on a spot again, for the settings, the navigation input
+	 * and the pointer as they are now: Always Show Highlight is on, the player steps, or the player points and the item widget under the
+	 * pointer shows Item. bFocusReturnsToItem is whether focus comes back to the item at all. Never once a spot shows the highlight.
+	 */
+	bool ShouldKeepSelectionOf(FInventoryItemHandle Item, bool bFocusReturnsToItem) const;
+
+	/**
+	 * Asks Should Keep Selection Of again each frame while Selection To Clear is kept, and lets it go once nothing keeps it, such as as the
+	 * pointer leaves the item before focus is back, so the item never stays lit with nothing about to highlight it.
+	 */
+	void WatchKeptSelection();
+	void StopWatchingKeptSelection();
+
+	/** Lets Selection To Clear go: its item is deselected, unless the player has chosen it for something since. */
+	void LetKeptSelectionGo();
 
 	/** Whether Split picks up half a stack while nothing is held, as Split While Browsing says while the player steps or points. */
 	bool CanSplitWhileBrowsing() const;
@@ -657,6 +675,9 @@ private:
 	 * there's none to let go.
 	 */
 	FInventoryItemHandle SelectionToClear;
+
+	/** Asks each frame whether Selection To Clear is still kept, while there's one. See Watch Kept Selection. */
+	FTSTicker::FDelegateHandle KeptSelectionHandle;
 
 	/** The page the items are shown on now, or none while they aren't. -1 without Pages. */
 	TOptional<int32> ShownItemsPage;

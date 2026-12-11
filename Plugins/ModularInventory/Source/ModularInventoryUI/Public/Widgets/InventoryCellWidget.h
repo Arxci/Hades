@@ -5,6 +5,7 @@
 #include "CommonButtonBase.h"
 
 #include "InventoryTypes.h"
+#include "ModularHighlightHold.h"
 #include "ModularUINavigationState.h"
 
 #include "InventoryCellWidget.generated.h"
@@ -194,6 +195,12 @@ private:
 	void StopAiming();
 	void HandleClicked();
 
+	/** Focus left the cell for good: it stops aiming the held item here, and works out its highlight again. */
+	void LoseFocus();
+
+	/** Whether focus moving along New Focus Path lands on another cell of this cell's item in its grid. See bFocusStaysOnItem. */
+	bool DoesFocusStayOnItem(const FWidgetPath& NewFocusPath) const;
+
 	/** The grid the cell is one of the cells of, or null for a slot or list entry. */
 	const UInventoryGridWidget* GetGrid() const;
 
@@ -208,8 +215,17 @@ private:
 	TSubclassOf<UCommonButtonStyle> IdleStyle;
 	bool bLocked = false;
 
-	/** Focus is on the cell, or on the button inside it. */
+	/**
+	 * Focus is on the cell, or on the button inside it. It still counts while Highlight Hold keeps it through a focus change the menu the
+	 * cell is on is about to undo.
+	 */
 	bool bHasFocus = false;
+
+	/**
+	 * Keeps the cell's focus, and with it the highlight and the hovered item, through a focus change the menu the cell is on is about to undo,
+	 * such as a press on a tab or an entry of an action bar, which take no focus. Modular UI's rule, shared with every Modular Button.
+	 */
+	FModularHighlightHold HighlightHold;
 
 	/** The cell shows the highlight, as Modular UI's highlight rule says: it has focus, and the player steps, points at it, or it always shows. */
 	bool bShowsHighlight = false;

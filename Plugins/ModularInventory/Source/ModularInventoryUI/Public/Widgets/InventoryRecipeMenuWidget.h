@@ -342,7 +342,10 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Recipe Menu")
 	void OnRecipeHighlighted(const FInventoryRecipeView& View);
 
-	/** A recipe was crafted Times times, making Made, such as to play a sound. View is how it stood before. */
+	/**
+	 * A recipe was crafted Times times, making Made, such as to play a sound. View is how it stood before. Times is how many times it was
+	 * crafted, so never more than Max Craft Times, whatever Craft Recipe was asked for.
+	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Recipe Menu")
 	void OnRecipeCrafted(const FInventoryRecipeView& View, int32 Times, const TArray<FInventoryItemHandle>& Made);
 

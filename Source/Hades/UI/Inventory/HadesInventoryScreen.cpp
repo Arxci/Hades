@@ -57,15 +57,25 @@ UHadesInventoryScreen::UHadesInventoryScreen(const FObjectInitializer& ObjectIni
 
 void UHadesInventoryScreen::NativeOnActivated()
 {
+	// The item box's list shows the box before the screen opens, as the screen places its starting highlight among what its lists show.
+	const FInventoryContainerHandle ItemBox = GetItemBox();
+	if (ItemBoxList)
+	{
+		ItemBoxList->SetContainer(ItemBox);
+	}
+
 	Super::NativeOnActivated();
 
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
 		Interaction->OnItemChosen.AddUniqueDynamic(this, &ThisClass::HandleItemChosen);
 	}
-	if (ItemBoxList)
+
+	// The item box is the other side while the screen shows it, so Transfer, Take All and shift-clicks move items between it and the player.
+	// The screen clears it as it closes, so it's set each time it opens. A screen without an Item Box List has no other side.
+	if (ItemBox.IsSet())
 	{
-		ItemBoxList->SetContainer(GetItemBox());
+		SetTransferContainer(ItemBox);
 	}
 }
 

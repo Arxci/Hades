@@ -456,8 +456,9 @@ void UModularActivatableWidget::NativeOnActivated()
 	// Covered, it took no input, so taking it again brings focus back too, should Common UI route input to it only later.
 	bLostInput = bUncovered;
 
-	// Back where focus was before it was covered, after Common UI gives its Desired Focus Target focus. Opening afresh, a menu without a
-	// Desired Focus Target starts on its first button, unless something has focus on it by then.
+	// Back where focus was before it was covered, once that's drawn: Common UI gives focus there too, as Native Get Desired Focus Target
+	// answers with it, but before it may be drawn. Opening afresh, a menu without a Desired Focus Target starts on its first button, unless
+	// something has focus on it by then.
 	if (bUncovered)
 	{
 		ReturnFocusWhenDrawn(/*bOnlyIfLost*/ false);
@@ -568,11 +569,8 @@ UWidget* UModularActivatableWidget::FindFirstPressTarget() const
 
 UWidget* UModularActivatableWidget::GetFocusReturnTarget() const
 {
-	// Where focus was, while it's still there to take it, such as the button that opened a dialog over this widget. While this widget isn't
-	// drawn, such as as it shows again from under another, whether that button is drawn can't be told yet, so it's trusted.
-	UWidget* Remembered = RememberedFocus.Get();
-	const bool bRememberedShown = Remembered && Remembered != this && Remembered->IsVisible() && Remembered->GetIsEnabled();
-	if (bRememberedShown && (!ModularUI::IsWidgetDrawn(*this) || ModularUI::IsWidgetDrawn(*Remembered)))
+	// Where focus was, while it's still there to take it, such as the button that opened a dialog over this widget.
+	if (UWidget* Remembered = GetRememberedFocusTarget())
 	{
 		return Remembered;
 	}
@@ -584,6 +582,35 @@ UWidget* UModularActivatableWidget::GetFocusReturnTarget() const
 	// A menu that names no start starts on its first button. Never a widget the game takes input through too, such as a HUD, whose buttons
 	// must not take focus from play.
 	return InputConfig == EModularUIInputMode::Menu ? ModularUI::FindFirstFocusableWidget(*this) : nullptr;
+}
+
+UWidget* UModularActivatableWidget::GetRememberedFocusTarget() const
+{
+	// While this widget isn't drawn, such as as it shows again from under another, whether the remembered widget is drawn can't be told yet,
+	// so it's trusted.
+	UWidget* Remembered = RememberedFocus.Get();
+	const bool bRememberedShown = Remembered && Remembered != this && Remembered->IsVisible() && Remembered->GetIsEnabled();
+	return bRememberedShown && (!ModularUI::IsWidgetDrawn(*this) || ModularUI::IsWidgetDrawn(*Remembered)) ? Remembered : nullptr;
+}
+
+UWidget* UModularActivatableWidget::NativeGetDesiredFocusTarget() const
+{
+	// Common UI asks as this widget takes input again, such as once a dialog over it closes, and gives focus to the answer. That focus lands
+	// on this widget while it takes input, so it's remembered in turn: answered with the Blueprint's start, the start would replace where
+	// focus was, and focus would come back to the start. Focus is somewhere else then, on the dialog still or on nothing. Asked while focus
+	// is on this widget already, the Blueprint's start is what's wanted, such as by a Blueprint refreshing focus as it changes what it shows.
+	UWidget* Remembered = GetRememberedFocusTarget();
+	if (Remembered && ModularUI::DoesFocusComeBackToRemembered(/*bRememberedUsable*/ true, ModularUI::GetFocusPlace(*this, GetOwningLocalPlayer())))
+	{
+		return Remembered;
+	}
+	return GetBlueprintFocusTarget();
+}
+
+UWidget* UModularActivatableWidget::GetBlueprintFocusTarget() const
+{
+	// Common UI's own answer is the Blueprint's Get Desired Focus Target.
+	return Super::NativeGetDesiredFocusTarget();
 }
 
 bool UModularActivatableWidget::IsHighlightShownOn(const UWidget& Widget) const
@@ -979,8 +1006,12 @@ namespace
 
 bool UModularActivatableWidget::HasLostFocus() const
 {
+	return IsFocusLostIn(ModularUI::GetFocusPlace(*this, GetOwningLocalPlayer()));
+}
+
+bool UModularActivatableWidget::IsFocusLostIn(ModularUI::EFocusPlace Place) const
+{
 	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
-	const ModularUI::EFocusPlace Place = ModularUI::GetFocusPlace(*this, LocalPlayer);
 
 	// While the game plays in the editor, it shares the keyboard and, in the editor's own viewport, the window with the editor, so focus on
 	// nothing may be the editor's, as after a click on its panels: it's the game's only while the cursor is over the game viewport.
@@ -991,8 +1022,23 @@ bool UModularActivatableWidget::HasLostFocus() const
 	return ModularUI::ShouldFocusReturn(Place, ModularUI::IsGameWindowActive(LocalPlayer));
 }
 
+bool UModularActivatableWidget::TakesFocusBackFrom(const FWidgetPath& NewFocusPath) const
+{
+	// Only while it watches focus: it heard of this change before any widget did, as Slate tells its listeners first, and a check of where
+	// focus went is on its way. The same test as that check makes, for where focus is going rather than where it is. Where it's going is
+	// asked first, as most changes move focus from one widget on it to another, and that's the quicker answer.
+	return FocusChangingHandle.IsValid() && IsFocusLostIn(ModularUI::GetFocusPlace(*this, GetOwningLocalPlayer(), NewFocusPath))
+		&& ShouldKeepFocusNow();
+}
+
+bool UModularActivatableWidget::IsReturningFocus() const
+{
+	return FocusCheckHandle.IsValid() || FocusReturnHandle.IsValid() || StillPointerHandle.IsValid();
+}
+
 // Input: Common UI routes input only to the widgets under nothing modal, and says when that changes. As this widget takes input again, such as
-// once a dialog over it closes, focus comes back where it was, after Common UI gives its Desired Focus Target focus.
+// once a dialog over it closes, focus comes back where it was: Common UI gives focus to its Desired Focus Target, which is where focus was
+// while that can take it, and focus is given there again once it's drawn, should it not have been.
 void UModularActivatableWidget::StartWatchingBoundActions()
 {
 	StopWatchingBoundActions();

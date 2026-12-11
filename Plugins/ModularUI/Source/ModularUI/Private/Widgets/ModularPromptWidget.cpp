@@ -171,7 +171,9 @@ void UModularPromptWidget::NativeDestruct()
 
 UWidget* UModularPromptWidget::NativeGetDesiredFocusTarget() const
 {
-	if (UWidget* Target = Super::NativeGetDesiredFocusTarget())
+	// What the Blueprint says, then the prompt's own start, each time it's asked: a prompt always starts on the answer below, so it doesn't
+	// ask the base class, which would answer with the widget that had focus last.
+	if (UWidget* Target = GetBlueprintFocusTarget())
 	{
 		return Target;
 	}

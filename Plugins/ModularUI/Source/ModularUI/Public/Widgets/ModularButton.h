@@ -5,6 +5,7 @@
 #include "CommonButtonBase.h"
 
 #include "ModularButtonHold.h"
+#include "ModularHighlightHold.h"
 #include "ModularUINavigationState.h"
 
 #include "ModularButton.generated.h"
@@ -39,7 +40,9 @@ enum class EModularButtonJustify : uint8
  * and buttons made from this class, and item menus their keys.
  * The highlight, the one thing lit in a menu, is the focused button, as Modular UI's Is Highlight Shown says, while the game's window is the
  * active one: it shows with Highlight Style, Highlight Sound plays as the player makes it the highlight, and while it's the highlight, its
- * Description shows in the Description Text of the screen it's on, such as what an option of an options menu does.
+ * Description shows in the Description Text of the screen it's on, such as what an option of an options menu does. It stays the highlight
+ * through a focus change its menu is about to undo, such as a press on a tab or an entry of an action bar, which take no focus: nothing
+ * goes out and comes back, and nothing is said or played again (see FModularHighlightHold).
  * With Requires Hold, it has to be held to be pressed, such as for hold to confirm: Hold Fill shows the hold, and the button's own key holds
  * too, through the Modular UI Hold Subsystem. Buttons without Requires Hold behave as they always did.
  */
@@ -101,6 +104,7 @@ protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
 	virtual void NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent) override;
 	virtual void NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEvent) override;
 	//~ End UUserWidget Interface
@@ -296,7 +300,8 @@ private:
 	UPROPERTY(Transient)
 	TSubclassOf<UCommonButtonStyle> ShownHighlightStyle;
 
-	// What the highlight rule reads: focus on the button or inside it, and the pointer on it.
+	// What the highlight rule reads: focus on the button or inside it, and the pointer on it. Focus still counts while Highlight Hold keeps
+	// it through a focus change the button's menu is about to undo.
 	bool bInFocusPath = false;
 	bool bHovered = false;
 
@@ -312,4 +317,7 @@ private:
 	TWeakObjectPtr<UModularUICursorSubsystem> WatchedCursor;
 
 	FModularButtonHold Hold;
+
+	/** Keeps the highlight lit through a focus change the button's menu is about to undo, such as a press on a tab. */
+	FModularHighlightHold HighlightHold;
 };

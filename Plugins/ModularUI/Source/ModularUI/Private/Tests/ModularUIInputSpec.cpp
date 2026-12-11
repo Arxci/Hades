@@ -526,6 +526,48 @@ void FModularUIInputSpec::Define()
 			TestFalse(TEXT("No key"), FModularUIDragPresses::IsThumbButton(FKey()));
 		});
 	});
+
+	Describe("An action bar waiting on changes to what's bound", [this]()
+	{
+		It("shows them once nothing has changed for Settle Time", [this]()
+		{
+			TestFalse(TEXT("Just changed"), ModularUI::HasActionBarSettled(10.0, 10.0, 10.0, 0.05f));
+			TestFalse(TEXT("Changed 0.03 seconds ago"), ModularUI::HasActionBarSettled(10.03, 10.0, 10.0, 0.05f));
+			TestTrue(TEXT("Changed 0.06 seconds ago"), ModularUI::HasActionBarSettled(10.06, 10.0, 10.0, 0.05f));
+		});
+
+		It("shows them twice Settle Time after the first, while they keep coming, each soon after the last", [this]()
+		{
+			TestFalse(TEXT("Changing for 0.08 seconds, the last 0.01 seconds ago"), ModularUI::HasActionBarSettled(10.08, 10.0, 10.07, 0.05f));
+			TestTrue(TEXT("Changing for 0.11 seconds, the last 0.01 seconds ago"), ModularUI::HasActionBarSettled(10.11, 10.0, 10.10, 0.05f));
+		});
+
+		It("shows each change on the next frame with a Settle Time of 0", [this]()
+		{
+			TestTrue(TEXT("Just changed"), ModularUI::HasActionBarSettled(10.0, 10.0, 10.0, 0.0f));
+		});
+	});
+
+	Describe("An action bar built with its screen", [this]()
+	{
+		It("shows the screen's own actions until Common UI routes the screen's input", [this]()
+		{
+			TestTrue(TEXT("Just built, the screen not activated yet"), ModularUI::ShouldActionBarAwaitScreen(false, false, false, 0.0, 0.0));
+			TestTrue(TEXT("Not activated yet, as its layer's own transition runs"), ModularUI::ShouldActionBarAwaitScreen(false, false, false, 0.3, 0.0));
+			TestTrue(TEXT("Just activated, not routed yet"), ModularUI::ShouldActionBarAwaitScreen(false, true, false, 0.02, 0.0));
+			TestTrue(TEXT("Activated a few frames ago, not routed yet"), ModularUI::ShouldActionBarAwaitScreen(false, true, true, 0.1, 0.05));
+			TestFalse(TEXT("Routed"), ModularUI::ShouldActionBarAwaitScreen(true, true, true, 0.1, 0.05));
+		});
+
+		It("stops waiting for a screen that closed first, that Common UI doesn't route, or that's never activated", [this]()
+		{
+			TestFalse(TEXT("Activated, then closed"), ModularUI::ShouldActionBarAwaitScreen(false, false, true, 0.5, 0.0));
+			TestFalse(TEXT("Activated for longer than the routing wait, such as under a dialog"),
+				ModularUI::ShouldActionBarAwaitScreen(false, true, true, 2.0, ModularUI::ActionBarRoutingWaitTime + 0.1));
+			TestFalse(TEXT("Not activated for longer than the activation wait"),
+				ModularUI::ShouldActionBarAwaitScreen(false, false, false, ModularUI::ActionBarActivationWaitTime + 0.1, 0.0));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

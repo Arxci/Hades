@@ -168,6 +168,7 @@ void UModularButton::NativeConstruct()
 void UModularButton::NativeDestruct()
 {
 	Hold.Clear();
+	HighlightHold.End();
 	if (UModularUICursorSubsystem* CursorSubsystem = WatchedCursor.Get())
 	{
 		CursorSubsystem->OnNavigationInputChangedNative.Remove(NavigationInputHandle);
@@ -374,10 +375,21 @@ void UModularButton::RefreshHoverDescription(bool bDescriptionChanged)
 	}
 }
 
+void UModularButton::NativeOnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
+{
+	// The base class says from here that focus left the button. Decided first: whether the button's menu is about to give focus back, as
+	// after a press on a tab or an entry of an action bar, so the highlight stays lit meanwhile.
+	HighlightHold.PrepareForFocusChange(*this, bInFocusPath, NewWidgetPath, InFocusEvent);
+	Super::NativeOnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+	HighlightHold.ClearPrepared();
+}
+
 void UModularButton::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnAddedToFocusPath(InFocusEvent);
 
+	// Focus back on a button that kept its highlight through its absence changes nothing: it's the highlight still, so nothing plays.
+	HighlightHold.End();
 	bInFocusPath = true;
 	const bool bWasHighlighted = bHighlighted;
 	RefreshHighlight();
@@ -395,8 +407,18 @@ void UModularButton::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusEven
 {
 	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
 
-	bInFocusPath = false;
-	RefreshHighlight();
+	// Its menu is about to give focus back: the button goes on counting itself focused, so it stays the highlight, until focus is back on it
+	// or the hold is let go, as focus goes somewhere else or the menu gives it back to another widget.
+	const bool bHeld = HighlightHold.BeginIfPrepared(*this, [this](const FWidgetPath* /*NewFocusPath*/)
+	{
+		bInFocusPath = false;
+		RefreshHighlight();
+	});
+	if (!bHeld)
+	{
+		bInFocusPath = false;
+		RefreshHighlight();
+	}
 }
 
 void UModularButton::HandleNavigationInputChanged(EModularNavigationInput NavigationInput)

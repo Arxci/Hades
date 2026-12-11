@@ -600,6 +600,14 @@ void UInventoryItemWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepri
 			FText::AsNumber(FirstInCountText)));
 	}
 
+	// Tag Colors color Tag Tint alone, so without one they'd color nothing, without a word. Only where the Blueprint has a designer of its
+	// own: one made from another item widget's Blueprint shows that one's designer, which was checked as it compiled.
+	const UWidget* TagTintWidget = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, TagTint));
+	if (TagColors.Num() > 0 && BlueprintWidgetTree.RootWidget && !(TagTintWidget && TagTintWidget->IsA<UImage>()))
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryItemWidget", "TagColorsWithoutTagTint", "Tag Colors has entries, but the designer has no Image named TagTint, so they color nothing. Add an Image named TagTint, such as a border around the icon, or empty Tag Colors."));
+	}
+
 	// The item acted on and the item the player is on can show at once, such as while another item is chosen for one.
 	if (bHighlightWhenSelected && BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, SelectedMarker)))
 	{

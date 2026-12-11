@@ -130,6 +130,20 @@ public:
 	bool ShouldKeepFocusNow() const;
 
 	/**
+	 * Whether it would take focus back from where a focus change is putting it, at the end of New Focus Path: it takes back focus it loses
+	 * now, as Should Keep Focus Now says, and focus there is lost to it, as on nothing, the game viewport, this widget itself or a widget
+	 * under it. For a widget on it asking from its own focus events, where Slate hasn't recorded the new focus yet, whether focus is about
+	 * to come back, such as to keep its highlight lit meanwhile. See FModularHighlightHold.
+	 */
+	bool TakesFocusBackFrom(const FWidgetPath& NewFocusPath) const;
+
+	/**
+	 * Whether it's giving focus back now: a check of where focus went, focus going back to where it was, or the still pointer taking the
+	 * highlight after it, is still waiting to run. All three run from the core ticker, and none waits longer than Page Drawn Timeout.
+	 */
+	bool IsReturningFocus() const;
+
+	/**
 	 * Whether it takes input now, as Common UI routes it: one of the bindings it made is among its player's active ones, so nothing modal is
 	 * open over it. Every Modular Activatable Widget binds something for this, a hidden Accept that lets Accept through, unless it binds
 	 * Confirm, shows every action it binds with Display in Action Bar, or a subclass binds Accept in its place, with Set Presence Binding
@@ -252,7 +266,23 @@ protected:
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 	virtual bool NativeOnHandleBackAction() override;
+
+	/**
+	 * Where Common UI gives focus, as it asks with Get Desired Focus Target: the widget on this one that had focus last, while it can still
+	 * take it and focus is somewhere else, such as as a dialog over this widget closes and it takes input again; otherwise where its
+	 * Blueprint starts it, as Get Blueprint Focus Target says. So focus comes back to where it was rather than to the start: Common UI's own
+	 * focus lands there, and nothing else is lit first. Asked while focus is on this widget already, it answers with the Blueprint's start, such
+	 * as for a Blueprint that refreshes focus as it changes what it shows. A subclass with a start of its own overrides it, and asks Get
+	 * Blueprint Focus Target, rather than this, for what the Blueprint says.
+	 */
+	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	//~ End UCommonActivatableWidget Interface
+
+	/**
+	 * Where its Blueprint starts focus, with the Get Desired Focus Target function, or null when the Blueprint doesn't say. Never where focus
+	 * was last, which Native Get Desired Focus Target puts first.
+	 */
+	UWidget* GetBlueprintFocusTarget() const;
 
 	/** Before On Close Started, for C++ subclasses, such as to unbind actions that shouldn't work while it goes. */
 	virtual void NativeOnCloseStarted() {}
@@ -340,7 +370,7 @@ protected:
 	 * lost, and for a press while focus is on the widget itself. By default the widget on it that had focus last, while it's still drawn,
 	 * shown and enabled; else Get Desired Focus Target; else, for a widget whose Input Config is Menu, its first button in designer order,
 	 * looking inside the user widgets on it too. Override it for a widget that keeps where it was some other way, such as a grid's highlighted
-	 * cell.
+	 * cell. Common UI's own focus, as this widget takes input again, goes to the same place, as Native Get Desired Focus Target says.
 	 */
 	virtual UWidget* GetFocusReturnTarget() const;
 
@@ -624,6 +654,15 @@ private:
 
 	/** Whether focus has been lost to nothing, the game viewport, this widget itself or a widget under it, so it should come back. */
 	bool HasLostFocus() const;
+
+	/** Whether focus in Place, as seen from this widget, is lost to it, so it should come back. Has Lost Focus asks it for where focus is now. */
+	bool IsFocusLostIn(ModularUI::EFocusPlace Place) const;
+
+	/**
+	 * The widget on it that had focus last, while it can still take focus: shown and enabled, and drawn, unless this widget isn't drawn itself
+	 * yet, such as as it shows again from under another, when whether that widget is drawn can't be told, so it's trusted. Null otherwise.
+	 */
+	UWidget* GetRememberedFocusTarget() const;
 
 	/** Whether an open Modular Activatable Widget around this one, such as the screen a page is on, takes input, and so returns focus for both. */
 	bool LeavesFocusToEnclosing() const;

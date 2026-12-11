@@ -99,4 +99,29 @@ namespace ModularUI
 	 * press whatever opened under the cursor. Seconds Since Opened is how long ago it opened.
 	 */
 	MODULARUI_API bool ShouldKeepDoubleClick(double SecondsSinceOpened, bool bLeftButton, bool bClosing);
+
+	/**
+	 * Whether an action bar shows what's bound now, having waited on changes to it: once nothing has changed for Settle Time, and at the
+	 * latest twice Settle Time after the first change it waited on, so changes that keep coming, each soon after the last, never keep it
+	 * waiting. Times are in seconds.
+	 */
+	MODULARUI_API bool HasActionBarSettled(double Now, double FirstChangeTime, double LastChangeTime, float SettleTime);
+
+	/**
+	 * How long an action bar goes on showing its screen's own actions once the screen is activated, should Common UI not route the screen's
+	 * input, such as for a screen opened under a dialog, in seconds.
+	 */
+	inline constexpr double ActionBarRoutingWaitTime = 1.0;
+
+	/** How long an action bar waits for the screen it's on to be activated, such as while its layer's own transition runs, in seconds. */
+	inline constexpr double ActionBarActivationWaitTime = 5.0;
+
+	/**
+	 * Whether an action bar built on a screen goes on showing that screen's own actions, rather than those Common UI lists. Common UI only
+	 * routes a screen's input once the screen is activated and has been drawn, so until then it still lists what was open before. The bar
+	 * waits until Common UI lists the screen's actions, bRouted, and no longer than Action Bar Routing Wait Time once the screen is activated,
+	 * nor once a screen that was activated no longer is, as it closed first, nor longer than Action Bar Activation Wait Time for a screen
+	 * that isn't activated. Times are in seconds.
+	 */
+	MODULARUI_API bool ShouldActionBarAwaitScreen(bool bRouted, bool bActivated, bool bWasActivated, double SecondsSinceBuilt, double SecondsSinceActivated);
 }

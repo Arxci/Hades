@@ -24,6 +24,18 @@ void UModularInputKeyWidget::SetShowOn(EModularInputKeyShowOn InShowOn)
 	Refresh();
 }
 
+void UModularInputKeyWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+#if WITH_EDITOR
+	if (IsDesignTime())
+	{
+		RefreshDesignerPreview();
+	}
+#endif
+}
+
 void UModularInputKeyWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -130,3 +142,36 @@ void UModularInputKeyWidget::Refresh()
 		OnKeyChanged(ShownKey);
 	}
 }
+
+#if WITH_EDITOR
+void UModularInputKeyWidget::RefreshDesignerPreview()
+{
+	if (!KeyIcon)
+	{
+		return;
+	}
+
+	// The designer runs this again whenever a setting changes, so Key Icon's own brush is kept, to show again once there's no key to draw.
+	if (!bHasLaidOutBrush)
+	{
+		LaidOutBrush = KeyIcon->GetBrush();
+		bHasLaidOutBrush = true;
+	}
+
+	// As a Common Action Widget draws its own Design Time Key: the key's brush for the kind of device the key belongs to, on the platform's
+	// default gamepad. Without a key, or a brush for it in the controller data, Key Icon shows as laid out.
+	FSlateBrush Brush;
+	bool bHasIcon = false;
+	if (DesignTimeKey.IsValid())
+	{
+		ECommonInputType DefaultInputType = ECommonInputType::MouseAndKeyboard;
+		FName DefaultGamepadName;
+		FCommonInputBase::GetCurrentPlatformDefaults(DefaultInputType, DefaultGamepadName);
+
+		const ECommonInputType KeyInputType = DesignTimeKey.IsGamepadKey() ? ECommonInputType::Gamepad
+			: DesignTimeKey.IsTouch() ? ECommonInputType::Touch : ECommonInputType::MouseAndKeyboard;
+		bHasIcon = UCommonInputPlatformSettings::Get()->TryGetInputBrush(Brush, DesignTimeKey, KeyInputType, DefaultGamepadName);
+	}
+	KeyIcon->SetBrush(bHasIcon ? Brush : LaidOutBrush);
+}
+#endif

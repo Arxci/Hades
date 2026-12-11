@@ -155,7 +155,7 @@ bool UHadesInventoryComponent::CombineItems(FInventoryItemHandle Item, FInventor
 	}
 
 	TArray<FInventoryItemHandle> Made;
-	EInventoryError Error;
+	EInventoryError Error = EInventoryError::None;
 	if (CraftFromItems(Recipe, Ingredients, FGameplayTagContainer(), Made, Error))
 	{
 		return true;

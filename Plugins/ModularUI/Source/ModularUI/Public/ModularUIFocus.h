@@ -147,6 +147,13 @@ namespace ModularUI
 	/** Where LocalPlayer's focus is, seen from Widget. */
 	MODULARUI_API EFocusPlace GetFocusPlace(const UWidget& Widget, const ULocalPlayer* LocalPlayer);
 
+	/**
+	 * Where LocalPlayer's focus will be once it has moved along Focus Path, the path a focus change is taking, seen from Widget. For a widget
+	 * asking from its own focus events, as Slate tells widgets of a focus change before it records the new focus. An empty path is focus going
+	 * to nothing.
+	 */
+	MODULARUI_API EFocusPlace GetFocusPlace(const UWidget& Widget, const ULocalPlayer* LocalPlayer, const FWidgetPath& FocusPath);
+
 	/** Whether the game's window is the active one, so the player is playing rather than using another window, such as the editor's. */
 	MODULARUI_API bool IsGameWindowActive(const ULocalPlayer* LocalPlayer);
 
@@ -156,6 +163,28 @@ namespace ModularUI
 	 * something else took, such as a dialog over the menu or another window, stays where it is.
 	 */
 	MODULARUI_API bool ShouldFocusReturn(EFocusPlace Place, bool bGameWindowActive);
+
+	/**
+	 * Whether a menu asked where focus should go, as Common UI asks through Get Desired Focus Target, answers with the widget on it that had
+	 * focus last rather than where its designer starts it: while that widget can still take focus, bRememberedUsable, and focus isn't on
+	 * something on the menu already, as Place says. So focus coming to the menu from outside, such as as a dialog over it closes, goes back
+	 * where it was, and a menu asked while focus is on it already still answers with its designer's start.
+	 */
+	MODULARUI_API bool DoesFocusComeBackToRemembered(bool bRememberedUsable, EFocusPlace Place);
+
+	/**
+	 * Whether a widget keeps its highlight through a focus change, rather than putting it out and lighting it again: it has focus, bFocused,
+	 * the change takes focus off it, so not bStaysInFocusPath, and its menu takes focus back from where the change puts it,
+	 * bMenuTakesFocusBack, such as from the game viewport after a press on a tab, which takes no focus. See FModularHighlightHold.
+	 */
+	MODULARUI_API bool ShouldHoldHighlight(bool bFocused, bool bStaysInFocusPath, bool bMenuTakesFocusBack);
+
+	/**
+	 * Whether a widget keeping its highlight through a focus change lets it go, as focus hasn't come back: it's no longer drawn; or its menu
+	 * is neither open nor closing; or its menu is open and has finished giving focus back, to somewhere else or to nothing. A menu that's
+	 * closing gives no focus back, and the highlight stays lit as the menu goes.
+	 */
+	MODULARUI_API bool ShouldReleaseHeldHighlight(bool bWidgetDrawn, bool bMenuOpen, bool bMenuClosing, bool bMenuReturningFocus);
 
 	/**
 	 * The navigation a widget answers for a press of an arrow key, Tab, Shift+Tab or a gamepad direction that would take focus out of it, as

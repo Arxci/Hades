@@ -12,7 +12,7 @@ class UWidget;
 
 /**
  * Hold to confirm, for a Common UI button with Requires Hold: a fill that shows the hold, and the button's own key held through the Modular UI
- * Hold Subsystem. Modular Button and Inventory Item Action Button share it.
+ * Hold Subsystem. Modular Button uses it, and so can any other Common UI button that takes a hold, in this plugin or another.
  *
  * Common UI times presses of the button itself: the mouse held on it, Accept held on it while it has focus, and a gamepad's Accept, which
  * Common UI turns into a press of the left mouse button at the focused button. It clicks the button once the hold completes, and refuses a

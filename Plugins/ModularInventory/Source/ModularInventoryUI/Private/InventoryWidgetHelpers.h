@@ -535,13 +535,16 @@ namespace InventoryWidgets
 
 	/**
 	 * Whether the item whose item menu closed stays selected until the highlight shows again, rather than being let go of at once: while focus
-	 * comes back to it, bFocusReturnsToItem, coming back shows the highlight there, as it does with Always Show Highlight on and while the
-	 * player steps with the keys or a gamepad, and the highlight doesn't show already, bHighlightShownNow. The item then stays lit, by its
-	 * selection and then by the highlight, rather than going dark for the frame or two before focus is back.
+	 * comes back to it, bFocusReturnsToItem, coming back shows the highlight there, and the highlight doesn't show already,
+	 * bHighlightShownNow. Coming back shows it with Always Show Highlight on, while the player steps with the keys or a gamepad, and while
+	 * the player points and the pointer rests on the item, bPointerRestsOnItem, as the still pointer then takes the highlight there. The item
+	 * then stays lit, by its selection and then by the highlight, rather than going dark for the frame or two before focus is back. Asked
+	 * again each frame while the selection is kept: once it answers no, such as as the pointer leaves the item, nothing is about to light
+	 * the item, and the selection is let go.
 	 */
-	inline bool KeepsSelectionUntilHighlightShows(bool bFocusReturnsToItem, bool bAlwaysShowHighlight, bool bStepping, bool bHighlightShownNow)
+	inline bool KeepsSelectionUntilHighlightShows(bool bFocusReturnsToItem, bool bAlwaysShowHighlight, bool bStepping, bool bPointerRestsOnItem, bool bHighlightShownNow)
 	{
-		return bFocusReturnsToItem && !bHighlightShownNow && (bAlwaysShowHighlight || bStepping);
+		return bFocusReturnsToItem && !bHighlightShownNow && (bAlwaysShowHighlight || bStepping || bPointerRestsOnItem);
 	}
 
 	/**

@@ -2,12 +2,19 @@
 
 #include "Algo/Sort.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "CommonActionWidget.h"
+#include "CommonActivatableWidget.h"
 #include "CommonButtonBase.h"
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
+#include "CommonUserWidget.h"
+#include "Components/PanelWidget.h"
+#include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformTime.h"
 #include "Input/CommonBoundActionButtonInterface.h"
 #include "Input/CommonUIActionRouterBase.h"
@@ -15,6 +22,7 @@
 #include "InputAction.h"
 
 #include "ModularUI.h"
+#include "ModularUIFocus.h"
 #include "ModularUIInput.h"
 
 #define LOCTEXT_NAMESPACE "ModularBoundActionBar"
@@ -48,10 +56,96 @@ namespace
 		}
 		return false;
 	}
+
+	/**
+	 * The screen Widget is on: the outermost activatable widget it's drawn in, whose actions, and those of everything on it, Common UI
+	 * routes together. Null for a widget outside any.
+	 */
+	UCommonActivatableWidget* FindScreenOf(const UWidget& Widget)
+	{
+		UCommonActivatableWidget* Screen = nullptr;
+		for (UWidget* Current = ModularUI::GetEnclosingWidget(Widget); Current; Current = ModularUI::GetEnclosingWidget(*Current))
+		{
+			if (UCommonActivatableWidget* Activatable = Cast<UCommonActivatableWidget>(Current))
+			{
+				Screen = Activatable;
+			}
+		}
+		return Screen;
+	}
+
+	/**
+	 * Adds the actions bound by Widget and the widgets inside it, in its own designer and theirs when they're user widgets: what Common UI
+	 * lists for a screen once it routes the screen's input. An activatable widget that isn't activated adds none, nor does anything inside
+	 * it, as Common UI leaves those out. Widgets made while the game runs, such as a list's entries, aren't in a designer, so aren't found.
+	 */
+	void AppendBindingsUnder(const UWidget* Widget, TArray<FUIActionBindingHandle>& OutBindings)
+	{
+		if (!Widget)
+		{
+			return;
+		}
+
+		if (const UUserWidget* UserWidget = Cast<UUserWidget>(Widget))
+		{
+			const UCommonActivatableWidget* Activatable = Cast<UCommonActivatableWidget>(UserWidget);
+			if (Activatable && !Activatable->IsActivated())
+			{
+				return;
+			}
+			if (const UCommonUserWidget* CommonWidget = Cast<UCommonUserWidget>(UserWidget))
+			{
+				for (const FUIActionBindingHandle& Handle : CommonWidget->GetActionBindings())
+				{
+					OutBindings.AddUnique(Handle);
+				}
+			}
+
+			// Its own designer, where whatever was put in its named slots is inside its Named Slot widgets.
+			AppendBindingsUnder(UserWidget->WidgetTree ? UserWidget->WidgetTree->RootWidget.Get() : nullptr, OutBindings);
+		}
+		else if (const UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
+		{
+			for (int32 Index = 0; Index < Panel->GetChildrenCount(); ++Index)
+			{
+				AppendBindingsUnder(Panel->GetChildAt(Index), OutBindings);
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	/**
+	 * A Common Action Widget's Design Time Key, the key whose icon it draws in the designer. The setting has no getter or setter, so it's
+	 * found by its name. Null in an engine version that renamed it, where preview buttons keep the key their own designer has.
+	 */
+	const FStructProperty* FindDesignTimeKeySetting()
+	{
+		const FStructProperty* KeySetting = FindFProperty<FStructProperty>(UCommonActionWidget::StaticClass(), TEXT("DesignTimeKey"));
+		return KeySetting && KeySetting->Struct == FKey::StaticStruct() ? KeySetting : nullptr;
+	}
+#endif
 }
 
 UModularBoundActionBar::UModularBoundActionBar(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
+#if WITH_EDITORONLY_DATA
+	DesignerPreviewEntries.SetNum(3);
+#endif
+}
+
+void UModularBoundActionBar::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Num Designer Preview Entries came before Designer Preview Entries. A bar saved with a count of its own draws that many buttons still,
+	// each as the button's own designer has it, and saves with the entries from then on.
+	if (NumDesignerPreviewEntries_DEPRECATED != INDEX_NONE)
+	{
+		DesignerPreviewEntries.SetNum(FMath::Clamp(NumDesignerPreviewEntries_DEPRECATED, 0, 8));
+		NumDesignerPreviewEntries_DEPRECATED = INDEX_NONE;
+	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -73,6 +167,7 @@ void UModularBoundActionBar::OnWidgetRebuilt()
 	// Built afresh, so its buttons are too, at once, so it's never drawn empty before its first refresh.
 	ResetButtons();
 	Listen();
+	AwaitScreen();
 	RefreshActions();
 }
 
@@ -92,6 +187,7 @@ void UModularBoundActionBar::ReleaseSlateResources(bool bReleaseChildren)
 {
 	CancelQueuedRefresh();
 	StopListening();
+	AwaitedScreen.Reset();
 	Shown.Reset();
 	ShownHandles.Reset();
 
@@ -99,7 +195,8 @@ void UModularBoundActionBar::ReleaseSlateResources(bool bReleaseChildren)
 }
 
 // Listening: the action router says when what's bound changes, Common Input when the device in use does, which changes which actions have a
-// key, and Enhanced Input when the player's keys change, such as after rebinding one.
+// key, and Enhanced Input when the player's keys change, such as after rebinding one. Slate says when it's about to lay a frame out, which
+// is when the bar shows what changed.
 void UModularBoundActionBar::Listen()
 {
 	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
@@ -126,6 +223,10 @@ void UModularBoundActionBar::Listen()
 	{
 		EnhancedInput->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::HandleControlMappingsRebuilt);
 	}
+	if (FSlateApplication::IsInitialized())
+	{
+		PreTickHandle = FSlateApplication::Get().OnPreTick().AddUObject(this, &ThisClass::HandleSlatePreTick);
+	}
 }
 
 void UModularBoundActionBar::StopListening()
@@ -147,6 +248,12 @@ void UModularBoundActionBar::StopListening()
 	{
 		EnhancedInput->ControlMappingsRebuiltDelegate.RemoveAll(this);
 	}
+
+	if (PreTickHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnPreTick().Remove(PreTickHandle);
+	}
+	PreTickHandle.Reset();
 }
 
 void UModularBoundActionBar::HandleBoundActionsUpdated()
@@ -156,7 +263,10 @@ void UModularBoundActionBar::HandleBoundActionsUpdated()
 
 void UModularBoundActionBar::HandleInputMethodChanged(ECommonInputType InputType)
 {
-	QueueRefresh();
+	// At once, in the call that changes the key icons, so an action without a key on the new device goes with its icon. Screens bind their
+	// actions anew for the device in this same frame, before or after this call: whatever that changes shows before the frame is drawn.
+	DeviceChangeFrame = GFrameCounter;
+	RefreshActionsFor(&InputType);
 }
 
 void UModularBoundActionBar::HandleControlMappingsRebuilt()
@@ -164,65 +274,143 @@ void UModularBoundActionBar::HandleControlMappingsRebuilt()
 	QueueRefresh();
 }
 
-// Refreshing: once nothing has changed for Settle Time, from the core ticker, so it works while the game is paused behind a menu, and before
-// Slate lays the frame out, so the buttons it adds are laid out with the frame they first show in.
+// Refreshing: before Slate lays a frame out, so the buttons that come and go do so with the frame they first show in, and it works while
+// the game is paused behind a menu. While the bar waits for Common UI to route its screen's input, every frame: the widgets on the screen
+// bind their actions as they're constructed, after the bar is built, and the screen binds more as it's activated. Otherwise only what's
+// queued, once it has settled, or at once for what a change of device brought.
+void UModularBoundActionBar::HandleSlatePreTick(float DeltaTime)
+{
+	const bool bQueuedReady = bRefreshQueued && (bRefreshBeforeDraw || ModularUI::HasActionBarSettled(FPlatformTime::Seconds(), FirstChangeTime, LastChangeTime, SettleTime));
+	if (AwaitedScreen.IsValid() || bQueuedReady)
+	{
+		RefreshActionsFor(nullptr);
+	}
+}
+
 void UModularBoundActionBar::QueueRefresh()
 {
-	LastChangeTime = FPlatformTime::Seconds();
-	if (RefreshHandle.IsValid())
+	const double Now = FPlatformTime::Seconds();
+	if (!bRefreshQueued)
 	{
-		return;
+		bRefreshQueued = true;
+		FirstChangeTime = Now;
 	}
+	LastChangeTime = Now;
 
-	RefreshHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
-	{
-		if (FPlatformTime::Seconds() - LastChangeTime < SettleTime)
-		{
-			return true;
-		}
-
-		// Cleared first, as showing the actions can run Blueprint that changes what's bound again, queuing a refresh of its own.
-		RefreshHandle = FTSTicker::FDelegateHandle();
-		ShowActions(GatherWantedActions());
-		return false;
-	}));
+	// What a change of input device makes screens bind anew, in the frame it changes in, is part of that change.
+	bRefreshBeforeDraw |= GFrameCounter == DeviceChangeFrame;
 }
 
 void UModularBoundActionBar::CancelQueuedRefresh()
 {
-	if (RefreshHandle.IsValid())
-	{
-		FTSTicker::GetCoreTicker().RemoveTicker(RefreshHandle);
-		RefreshHandle = FTSTicker::FDelegateHandle();
-	}
+	bRefreshQueued = false;
+	bRefreshBeforeDraw = false;
 }
 
 void UModularBoundActionBar::RefreshActions()
 {
-	CancelQueuedRefresh();
-	if (!IsDesignTime())
-	{
-		ShowActions(GatherWantedActions());
-	}
+	RefreshActionsFor(nullptr);
 }
 
-TArray<UModularBoundActionBar::FWantedAction> UModularBoundActionBar::GatherWantedActions() const
+void UModularBoundActionBar::RefreshActionsFor(const ECommonInputType* InputType)
 {
-	TArray<FWantedAction> Wanted;
+	if (IsDesignTime())
+	{
+		return;
+	}
+
+	// Asked for while the bar is changing its buttons, such as by Blueprint run from On Actions Changed: it runs before the next frame is
+	// laid out instead.
+	if (bShowingActions)
+	{
+		bRefreshQueued = true;
+		bRefreshBeforeDraw = true;
+		return;
+	}
+
+	// Cleared first, as showing the actions can run Blueprint that changes what's bound again, queuing a refresh of its own.
+	CancelQueuedRefresh();
+	TGuardValue<bool> ShowingGuard(bShowingActions, true);
+	ShowActions(GatherWantedActions(InputType));
+}
+
+// Waiting for the screen: Common UI only routes a screen's input once the screen is activated and has been drawn, so a bar built with its
+// screen is built while Common UI still lists what was open before. Until Common UI lists the screen's actions, the bar reads them from the
+// screen itself, so they're there in the first frame the screen is drawn in, and nothing around the bar moves as they'd otherwise arrive.
+void UModularBoundActionBar::AwaitScreen()
+{
+	AwaitedScreen = FindScreenOf(*this);
+	AwaitStartTime = FPlatformTime::Seconds();
+	ScreenActivatedTime = 0.0;
+}
+
+bool UModularBoundActionBar::IsAwaitingScreen(const UCommonActivatableWidget& Screen, const TArray<FUIActionBindingHandle>& ScreenBindings,
+	const TArray<FUIActionBindingHandle>& ActiveBindings)
+{
+	const double Now = FPlatformTime::Seconds();
+	const bool bActivated = Screen.IsActivated();
+	const bool bWasActivated = ScreenActivatedTime > 0.0;
+	if (bActivated && !bWasActivated)
+	{
+		ScreenActivatedTime = Now;
+	}
+
+	// Common UI routes the screen's input once it lists any action the screen binds.
+	const bool bRouted = ActiveBindings.ContainsByPredicate([&ScreenBindings](const FUIActionBindingHandle& Handle) { return ScreenBindings.Contains(Handle); });
+	if (ModularUI::ShouldActionBarAwaitScreen(bRouted, bActivated, bWasActivated, Now - AwaitStartTime, bActivated ? Now - ScreenActivatedTime : 0.0))
+	{
+		return true;
+	}
+	AwaitedScreen.Reset();
+	return false;
+}
+
+TArray<UModularBoundActionBar::FWantedAction> UModularBoundActionBar::GatherWantedActions(const ECommonInputType* InputType)
+{
 	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
 	UCommonUIActionRouterBase* Router = LocalPlayer ? LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>() : nullptr;
 	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(LocalPlayer);
 	if (!Router || !Input)
 	{
+		return TArray<FWantedAction>();
+	}
+
+	const ECommonInputType InputTypeNow = InputType ? *InputType : Input->GetCurrentInputType();
+	const TArray<FUIActionBindingHandle> ActiveBindings = Router->GatherActiveBindings();
+	if (const UCommonActivatableWidget* Screen = AwaitedScreen.Get())
+	{
+		TArray<FUIActionBindingHandle> ScreenBindings;
+		AppendBindingsUnder(Screen, ScreenBindings);
+		if (IsAwaitingScreen(*Screen, ScreenBindings, ActiveBindings))
+		{
+			// The screen's own actions. A screen that shows none of its actions in action bars shows none here either, once it's activated,
+			// rather than those of whatever was open before it. Before that, and for a screen that binds nothing at all, which Common UI
+			// can't be seen to route, the bar shows what Common UI lists, as it does when it isn't waiting.
+			TArray<FWantedAction> ScreenActions = MakeWantedActions(ScreenBindings, InputTypeNow);
+			if (ScreenActions.Num() > 0 || (Screen->IsActivated() && ScreenBindings.Num() > 0))
+			{
+				return ScreenActions;
+			}
+		}
+	}
+	return MakeWantedActions(ActiveBindings, InputTypeNow);
+}
+
+TArray<UModularBoundActionBar::FWantedAction> UModularBoundActionBar::MakeWantedActions(const TArray<FUIActionBindingHandle>& Bindings, ECommonInputType InputType) const
+{
+	TArray<FWantedAction> Wanted;
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(LocalPlayer);
+	if (!Input)
+	{
 		return Wanted;
 	}
 
-	const ECommonInputType InputType = Input->GetCurrentInputType();
 	const FName GamepadName = Input->GetCurrentGamepadName();
 	const bool bEnhancedInput = CommonUI::IsEnhancedInputSupportEnabled();
 
 	TSet<FActionKey> Accepted;
-	for (const FUIActionBindingHandle& Handle : Router->GatherActiveBindings())
+	for (const FUIActionBindingHandle& Handle : Bindings)
 	{
 		const TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle);
 		if (!Binding || !Binding->bDisplayInActionBar)
@@ -413,9 +601,53 @@ void UModularBoundActionBar::RefreshDesignerPreview()
 {
 	// Built afresh each time, as the designer runs this again whenever the widget changes.
 	ResetInternal();
-	for (int32 Index = 0; ActionButtonClass && Index < NumDesignerPreviewEntries; ++Index)
+	for (auto It = PreviewButtonDefaults.CreateIterator(); It; ++It)
 	{
-		CreateEntryInternal(ActionButtonClass.Get());
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (!ActionButtonClass)
+	{
+		return;
+	}
+
+	for (const FModularBoundActionPreviewEntry& PreviewEntry : DesignerPreviewEntries)
+	{
+		UUserWidget* Button = CreateEntryInternal(ActionButtonClass.Get());
+		if (!Button)
+		{
+			continue;
+		}
+
+		// By the names a Common Bound Action Button gives its text and its key widget. A button without them, or with other kinds of
+		// widget by those names, shows as its own designer has it.
+		UTextBlock* NameText = Cast<UTextBlock>(ModularUI::FindWidgetByName(*Button, TEXT("Text_ActionName")));
+		UCommonActionWidget* KeyWidget = Cast<UCommonActionWidget>(ModularUI::FindWidgetByName(*Button, TEXT("InputActionWidget")));
+		const FStructProperty* KeySetting = KeyWidget ? FindDesignTimeKeySetting() : nullptr;
+
+		// The bar reuses its buttons from one preview to the next, so what each showed as it was made is kept, and shown again for an entry
+		// left empty.
+		const TWeakObjectPtr<UUserWidget> ButtonKey(Button);
+		if (!PreviewButtonDefaults.Contains(ButtonKey))
+		{
+			FPreviewButtonDefaults& NewDefaults = PreviewButtonDefaults.Add(ButtonKey);
+			NewDefaults.Label = NameText ? NameText->GetText() : FText::GetEmpty();
+			NewDefaults.Key = KeySetting ? *KeySetting->ContainerPtrToValuePtr<FKey>(KeyWidget) : FKey();
+		}
+		const FPreviewButtonDefaults Defaults = PreviewButtonDefaults.FindChecked(ButtonKey);
+
+		if (NameText)
+		{
+			NameText->SetText(PreviewEntry.Label.IsEmpty() ? Defaults.Label : FText::FromString(PreviewEntry.Label));
+		}
+		if (KeySetting)
+		{
+			// Drawn as the key widget draws its own Design Time Key: its Synchronize Properties reads the setting again in the designer.
+			*KeySetting->ContainerPtrToValuePtr<FKey>(KeyWidget) = PreviewEntry.Key.IsValid() ? PreviewEntry.Key : Defaults.Key;
+			KeyWidget->SynchronizeProperties();
+		}
 	}
 }
 #endif

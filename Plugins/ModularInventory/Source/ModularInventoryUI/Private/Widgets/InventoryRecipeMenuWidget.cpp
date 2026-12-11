@@ -587,12 +587,14 @@ bool UInventoryRecipeMenuWidget::CraftRecipe(UInventoryRecipe* Recipe, int32 Tim
 		return false;
 	}
 
-	// Taken from the menu's item first, so the stack the player picked is the one used.
+	// Taken from the menu's item first, so the stack the player picked is the one used. Never more times than Max Craft Times, and what
+	// listens hears the times it was crafted, not the times asked for.
+	const int32 CraftedTimes = FMath::Clamp(Times, 1, MaxCraftTimes);
 	const FInventoryRecipeView Before = MakeView(Recipe);
 	const TArray<FInventoryItemHandle> Preferred = { GetItem() };
 	TArray<FInventoryItemHandle> Made;
 	EInventoryError Error = EInventoryError::None;
-	if (!Crafter->CraftPreferring(Recipe, Preferred, GetContextTags(), FMath::Clamp(Times, 1, MaxCraftTimes), Made, Error))
+	if (!Crafter->CraftPreferring(Recipe, Preferred, GetContextTags(), CraftedTimes, Made, Error))
 	{
 		FInventoryRecipeView Failed = Before;
 		Failed.Error = Error;
@@ -602,7 +604,7 @@ bool UInventoryRecipeMenuWidget::CraftRecipe(UInventoryRecipe* Recipe, int32 Tim
 		return false;
 	}
 
-	OnRecipeCrafted(Before, Times, Made);
+	OnRecipeCrafted(Before, CraftedTimes, Made);
 
 	// Crafting may have used up the item, and the menu goes with it then. Otherwise it shows the new counts, unless it closes.
 	if (IsActivated() && !IsClosing())

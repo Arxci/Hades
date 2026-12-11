@@ -506,22 +506,81 @@ void UInventoryScreenWidget::HandleItemMenuDeactivated(TWeakObjectPtr<UInventory
 		ReturnItem = ClosedItem;
 	}
 
-	// Common UI gives focus back a frame later. Where the highlight shows as focus comes back, with Always Show Highlight on or while the player
-	// steps, the item stays selected until then, so Highlight When Selected keeps it lit rather than it going dark for a frame in between.
-	// Otherwise it's let go now.
+	// Common UI gives focus back a frame later. Where the highlight shows as focus comes back, with Always Show Highlight on, while the player
+	// steps, or while the pointer rests on the item, the item stays selected until then, so Highlight When Selected keeps it lit rather than it
+	// going dark for a frame or two in between. Otherwise it's let go now.
 	if (bLetsItemGo)
 	{
-		const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
-		const bool bStepping = CursorSubsystem && CursorSubsystem->IsStepping();
-		if (InventoryWidgets::KeepsSelectionUntilHighlightShows(bFocusReturnsToItem, GetDefault<UModularUISettings>()->bAlwaysShowHighlight, bStepping,
-			Interaction->IsHoveredItemHighlighted()))
+		if (ShouldKeepSelectionOf(ClosedItem, bFocusReturnsToItem))
 		{
 			SelectionToClear = ClosedItem;
+			WatchKeptSelection();
 		}
 		else
 		{
 			Interaction->SetSelectedItem(FInventoryItemHandle());
 		}
+	}
+}
+
+bool UInventoryScreenWidget::ShouldKeepSelectionOf(FInventoryItemHandle Item, bool bFocusReturnsToItem) const
+{
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	if (!Interaction || !CursorSubsystem)
+	{
+		return false;
+	}
+
+	// The pointer rests on the item when the item widget drawn under it, where a press would reach it, shows the item.
+	const TOptional<FVector2D> CursorPosition = CursorSubsystem->IsPointing() ? CursorSubsystem->GetCursorPosition() : TOptional<FVector2D>();
+	const UInventoryItemWidget* UnderPointer = CursorPosition.IsSet() ? FindItemWidgetAt(CursorPosition.GetValue()) : nullptr;
+	const bool bPointerRestsOnItem = UnderPointer && UnderPointer->GetItem() == Item;
+	return InventoryWidgets::KeepsSelectionUntilHighlightShows(bFocusReturnsToItem, GetDefault<UModularUISettings>()->bAlwaysShowHighlight,
+		CursorSubsystem->IsStepping(), bPointerRestsOnItem, Interaction->IsHoveredItemHighlighted());
+}
+
+void UInventoryScreenWidget::WatchKeptSelection()
+{
+	StopWatchingKeptSelection();
+
+	// The highlight showing on a spot lets the kept selection go, as Handle Highlight Shown Changed hears. Should it never show, such as as the
+	// pointer leaves the item before focus is back, nothing is about to light the item, so what keeps the selection is asked again each
+	// frame, and the selection is let go once nothing does. From the core ticker, which runs while the game is paused too.
+	KeptSelectionHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		const UInventoryUISubsystem* Interaction = GetInteraction();
+		const bool bFocusReturnsToItem = Interaction && !Interaction->IsHolding() && IsInventoryShown();
+		if (SelectionToClear.IsSet() && ShouldKeepSelectionOf(SelectionToClear, bFocusReturnsToItem))
+		{
+			return true;
+		}
+
+		// Cleared first, as letting the selection go can run Blueprint that opens a menu, which may keep a selection of its own.
+		KeptSelectionHandle = FTSTicker::FDelegateHandle();
+		LetKeptSelectionGo();
+		return false;
+	}));
+}
+
+void UInventoryScreenWidget::StopWatchingKeptSelection()
+{
+	if (KeptSelectionHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(KeptSelectionHandle);
+	}
+	KeptSelectionHandle = FTSTicker::FDelegateHandle();
+}
+
+void UInventoryScreenWidget::LetKeptSelectionGo()
+{
+	// Unless the player has chosen the item for something since.
+	UInventoryUISubsystem* Interaction = GetInteraction();
+	const FInventoryItemHandle Kept = SelectionToClear;
+	SelectionToClear = FInventoryItemHandle();
+	if (Interaction && Kept.IsSet() && !Interaction->IsChoosingItem() && Interaction->GetSelectedItem() == Kept)
+	{
+		Interaction->SetSelectedItem(FInventoryItemHandle());
 	}
 }
 
@@ -1061,6 +1120,7 @@ void UInventoryScreenWidget::NativeOnDeactivated()
 	LastAimedPlacement = FInventoryPlacement();
 	ReturnItem = FInventoryItemHandle();
 	SelectionToClear = FInventoryItemHandle();
+	StopWatchingKeptSelection();
 	ShownItemsPage.Reset();
 	if (!bStartOnLastHighlight)
 	{
@@ -1108,14 +1168,19 @@ void UInventoryScreenWidget::NativeOnCloseStarted()
 
 UWidget* UInventoryScreenWidget::NativeGetDesiredFocusTarget() const
 {
-	if (UWidget* Target = Super::NativeGetDesiredFocusTarget())
+	// Pages without items start, and come back to where focus was on them, as any widget does.
+	if (!IsInventoryShown())
+	{
+		return Super::NativeGetDesiredFocusTarget();
+	}
+
+	// What the Blueprint says, then where the highlight is, or comes back to, so the focus Common UI gives as the screen opens or shows again,
+	// and the focus Modular UI gives back, land on the same spot. The item to come back to decides here, not the widget that had focus last.
+	if (UWidget* Target = GetBlueprintFocusTarget())
 	{
 		return Target;
 	}
-
-	// Where the highlight is, or comes back to, so the focus Common UI gives as the screen opens or shows again, and the focus Modular UI gives
-	// back, land on the same spot.
-	return IsInventoryShown() ? GetFocusReturnTarget() : nullptr;
+	return GetFocusReturnTarget();
 }
 
 UWidget* UInventoryScreenWidget::GetFocusReturnTarget() const
@@ -1577,14 +1642,8 @@ void UInventoryScreenWidget::HandleHighlightShownChanged()
 		return;
 	}
 
-	// The highlight shows again after an item menu closed, so the menu's item, kept selected until now, is let go, unless the player has
-	// chosen it for something since.
-	const FInventoryItemHandle Kept = SelectionToClear;
-	SelectionToClear = FInventoryItemHandle();
-	if (Kept.IsSet() && !Interaction->IsChoosingItem() && Interaction->GetSelectedItem() == Kept)
-	{
-		Interaction->SetSelectedItem(FInventoryItemHandle());
-	}
+	// The highlight shows again after an item menu closed, so the menu's item, kept selected until now, is let go.
+	LetKeptSelectionGo();
 }
 
 // Sounds

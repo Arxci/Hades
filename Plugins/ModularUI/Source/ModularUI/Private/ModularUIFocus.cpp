@@ -214,6 +214,27 @@ namespace ModularUI
 			TEXT("ModularUI.Focus.Watch"),
 			TEXT("ModularUI.Focus.Watch 1 logs each change of keyboard and gamepad focus, with its cause (the mouse, navigation, code setting it, or Slate itself) and the widgets it went from and to, each change of how a player moves the highlight (pointer, keys or gamepad), and the game's window becoming the active one or not. 0 stops; nothing turns it the other way."),
 			FConsoleCommandWithArgsDelegate::CreateStatic(&HandleFocusWatchCommand));
+
+		/**
+		 * Where focus at the end of Path is, for a widget that isn't on Path: on a widget whose nearest Modular Activatable Widget takes no input
+		 * now, it's under a menu or dialog that has the input, such as a cell of a screen Tab reached past a menu's last entry. Anywhere else is
+		 * simply elsewhere.
+		 */
+		EFocusPlace GetFocusPlaceOutside(const FWidgetPath& Path)
+		{
+			static const FName ObjectWidgetType(TEXT("SObjectWidget"));
+			for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+			{
+				const TSharedRef<SWidget>& SlateWidget = Path.Widgets[Index].Widget;
+				const UModularActivatableWidget* Owner = SlateWidget->GetType() == ObjectWidgetType
+					? Cast<UModularActivatableWidget>(StaticCastSharedRef<SObjectWidget>(SlateWidget)->GetWidgetObject()) : nullptr;
+				if (Owner)
+				{
+					return !Owner->IsActivated() || !Owner->IsTakingInput() ? EFocusPlace::UnderModal : EFocusPlace::Elsewhere;
+				}
+			}
+			return EFocusPlace::Elsewhere;
+		}
 	}
 }
 
@@ -524,25 +545,45 @@ ModularUI::EFocusPlace ModularUI::GetFocusPlace(const UWidget& Widget, const ULo
 		return EFocusPlace::InsideWidget;
 	}
 
-	// Focus elsewhere, on a widget whose nearest Modular Activatable Widget takes no input now, is under a menu or dialog that has the input,
-	// such as a cell of a screen Tab reached past a menu's last entry.
 	FWidgetPath Path;
 	if (!FSlateApplication::Get().FindPathToWidget(Focused.ToSharedRef(), Path))
 	{
 		return EFocusPlace::Elsewhere;
 	}
-	static const FName ObjectWidgetType(TEXT("SObjectWidget"));
-	for (int32 Index = Path.Widgets.Num() - 1; Index >= 0; --Index)
+	return GetFocusPlaceOutside(Path);
+}
+
+ModularUI::EFocusPlace ModularUI::GetFocusPlace(const UWidget& Widget, const ULocalPlayer* LocalPlayer, const FWidgetPath& FocusPath)
+{
+	// The same answers as from the focus Slate has recorded, read from the path instead: Slate tells widgets of a focus change before it
+	// records the new focus, and the path it hands them ends at the widget taking focus.
+	if (FocusPath.Widgets.Num() == 0)
 	{
-		const TSharedRef<SWidget>& SlateWidget = Path.Widgets[Index].Widget;
-		const UModularActivatableWidget* Owner = SlateWidget->GetType() == ObjectWidgetType
-			? Cast<UModularActivatableWidget>(StaticCastSharedRef<SObjectWidget>(SlateWidget)->GetWidgetObject()) : nullptr;
-		if (Owner)
-		{
-			return !Owner->IsActivated() || !Owner->IsTakingInput() ? EFocusPlace::UnderModal : EFocusPlace::Elsewhere;
-		}
+		return EFocusPlace::Nothing;
 	}
-	return EFocusPlace::Elsewhere;
+	const SWidget* Focused = &FocusPath.Widgets.Last().Widget.Get();
+
+	const UGameViewportClient* ViewportClient = LocalPlayer ? LocalPlayer->ViewportClient : nullptr;
+	const TSharedPtr<SViewport> Viewport = ViewportClient ? ViewportClient->GetGameViewportWidget() : TSharedPtr<SViewport>();
+	if (Viewport.IsValid() && Focused == Viewport.Get())
+	{
+		return EFocusPlace::GameViewport;
+	}
+
+	const TSharedPtr<SWidget> WidgetSlate = Widget.GetCachedWidget();
+	if (!WidgetSlate.IsValid())
+	{
+		return EFocusPlace::Elsewhere;
+	}
+	if (Focused == WidgetSlate.Get())
+	{
+		return EFocusPlace::WidgetItself;
+	}
+	if (FocusPath.ContainsWidget(WidgetSlate.Get()))
+	{
+		return EFocusPlace::InsideWidget;
+	}
+	return GetFocusPlaceOutside(FocusPath);
 }
 
 bool ModularUI::IsGameWindowActive(const ULocalPlayer* LocalPlayer)
@@ -571,6 +612,32 @@ bool ModularUI::ShouldFocusReturn(EFocusPlace Place, bool bGameWindowActive)
 		break;
 	}
 	return false;
+}
+
+bool ModularUI::DoesFocusComeBackToRemembered(bool bRememberedUsable, EFocusPlace Place)
+{
+	// With focus on the menu already, whoever asks wants where the menu starts, such as its Blueprint refreshing focus after it changed
+	// what it shows.
+	return bRememberedUsable && Place != EFocusPlace::InsideWidget;
+}
+
+bool ModularUI::ShouldHoldHighlight(bool bFocused, bool bStaysInFocusPath, bool bMenuTakesFocusBack)
+{
+	return bFocused && !bStaysInFocusPath && bMenuTakesFocusBack;
+}
+
+bool ModularUI::ShouldReleaseHeldHighlight(bool bWidgetDrawn, bool bMenuOpen, bool bMenuClosing, bool bMenuReturningFocus)
+{
+	if (!bWidgetDrawn)
+	{
+		return true;
+	}
+	if (bMenuClosing)
+	{
+		// A closing menu gives no focus back; what was lit stays lit as it goes, as it does when a key closes the menu.
+		return false;
+	}
+	return !bMenuOpen || !bMenuReturningFocus;
 }
 
 FNavigationReply ModularUI::MakeEdgeReply(EModularNavigationEdge Edge, EUINavigation Direction, const FNavigationReply& DefaultReply)

@@ -1147,16 +1147,21 @@ void FInventoryUISpec::Define()
 	{
 		It("keeps it while focus comes back to it and shows the highlight there", [this]()
 		{
-			TestTrue(TEXT("Always Show Highlight on"), InventoryWidgets::KeepsSelectionUntilHighlightShows(true, true, false, false));
-			TestTrue(TEXT("Stepping, Always Show Highlight off"), InventoryWidgets::KeepsSelectionUntilHighlightShows(true, false, true, false));
+			TestTrue(TEXT("Always Show Highlight on"), InventoryWidgets::KeepsSelectionUntilHighlightShows(true, true, false, false, false));
+			TestTrue(TEXT("Stepping, Always Show Highlight off"), InventoryWidgets::KeepsSelectionUntilHighlightShows(true, false, true, false, false));
+			TestTrue(TEXT("Pointing with the pointer resting on the item, Always Show Highlight off"),
+				InventoryWidgets::KeepsSelectionUntilHighlightShows(true, false, false, true, false));
 		});
 
 		It("lets it go at once where coming back may show the highlight nowhere, where it shows already, or where focus doesn't come back to it", [this]()
 		{
-			TestFalse(TEXT("Pointing, Always Show Highlight off"), InventoryWidgets::KeepsSelectionUntilHighlightShows(true, false, false, false));
-			TestFalse(TEXT("The highlight shown already"), InventoryWidgets::KeepsSelectionUntilHighlightShows(true, true, false, true));
+			TestFalse(TEXT("Pointing with the pointer off the item, Always Show Highlight off"),
+				InventoryWidgets::KeepsSelectionUntilHighlightShows(true, false, false, false, false));
+			TestFalse(TEXT("The highlight shown already"), InventoryWidgets::KeepsSelectionUntilHighlightShows(true, true, false, false, true));
+			TestFalse(TEXT("The highlight shown already, with the pointer resting on the item"),
+				InventoryWidgets::KeepsSelectionUntilHighlightShows(true, false, false, true, true));
 			TestFalse(TEXT("Focus not coming back to it, such as while an item is held"),
-				InventoryWidgets::KeepsSelectionUntilHighlightShows(false, true, true, false));
+				InventoryWidgets::KeepsSelectionUntilHighlightShows(false, true, true, true, false));
 		});
 	});
 

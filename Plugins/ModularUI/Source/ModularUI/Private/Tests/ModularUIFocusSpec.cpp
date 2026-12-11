@@ -176,6 +176,54 @@ void FModularUIFocusSpec::Define()
 			TestFalse(TEXT("Not returning, stepping"), ModularUI::DoesStillPointerTakeHighlight(false, false));
 		});
 	});
+
+	Describe("A menu asked where focus should go", [this]()
+	{
+		It("answers with where focus was, while focus comes to it from outside, such as when a dialog over it closes", [this]()
+		{
+			TestTrue(TEXT("Focus on a dialog over it, or another window"), ModularUI::DoesFocusComeBackToRemembered(true, ModularUI::EFocusPlace::Elsewhere));
+			TestTrue(TEXT("Focus on a widget under a menu"), ModularUI::DoesFocusComeBackToRemembered(true, ModularUI::EFocusPlace::UnderModal));
+			TestTrue(TEXT("Nothing focused"), ModularUI::DoesFocusComeBackToRemembered(true, ModularUI::EFocusPlace::Nothing));
+			TestTrue(TEXT("The game viewport"), ModularUI::DoesFocusComeBackToRemembered(true, ModularUI::EFocusPlace::GameViewport));
+			TestTrue(TEXT("The menu itself"), ModularUI::DoesFocusComeBackToRemembered(true, ModularUI::EFocusPlace::WidgetItself));
+		});
+
+		It("answers with its designer's start while focus is on it already, or while the widget that had focus can't take it", [this]()
+		{
+			TestFalse(TEXT("Focus on one of its buttons"), ModularUI::DoesFocusComeBackToRemembered(true, ModularUI::EFocusPlace::InsideWidget));
+			TestFalse(TEXT("Nothing remembered, focus on a dialog over it"), ModularUI::DoesFocusComeBackToRemembered(false, ModularUI::EFocusPlace::Elsewhere));
+			TestFalse(TEXT("Nothing remembered, nothing focused"), ModularUI::DoesFocusComeBackToRemembered(false, ModularUI::EFocusPlace::Nothing));
+		});
+	});
+
+	Describe("A widget's highlight through a focus change", [this]()
+	{
+		It("stays lit while the change takes focus off the widget and its menu takes focus back, such as after a press on a tab", [this]()
+		{
+			TestTrue(TEXT("Focused, focus leaving, the menu taking it back"), ModularUI::ShouldHoldHighlight(true, false, true));
+		});
+
+		It("goes out as it always did otherwise", [this]()
+		{
+			TestFalse(TEXT("Not focused"), ModularUI::ShouldHoldHighlight(false, false, true));
+			TestFalse(TEXT("Focus staying on the widget, or on something inside it"), ModularUI::ShouldHoldHighlight(true, true, true));
+			TestFalse(TEXT("Focus going where the menu leaves it, such as to another of its buttons, or a dialog"), ModularUI::ShouldHoldHighlight(true, false, false));
+		});
+
+		It("is let go once the widget is no longer drawn, or its menu has given focus back somewhere else, or to nothing", [this]()
+		{
+			TestTrue(TEXT("The widget no longer drawn"), ModularUI::ShouldReleaseHeldHighlight(false, true, false, true));
+			TestTrue(TEXT("The menu open, and done giving focus back"), ModularUI::ShouldReleaseHeldHighlight(true, true, false, false));
+			TestTrue(TEXT("The menu closed"), ModularUI::ShouldReleaseHeldHighlight(true, false, false, false));
+		});
+
+		It("is kept while its menu is still giving focus back, and as its menu closes", [this]()
+		{
+			TestFalse(TEXT("The menu open, giving focus back"), ModularUI::ShouldReleaseHeldHighlight(true, true, false, true));
+			TestFalse(TEXT("The menu closing"), ModularUI::ShouldReleaseHeldHighlight(true, true, true, false));
+			TestFalse(TEXT("The menu closing, deactivated already"), ModularUI::ShouldReleaseHeldHighlight(true, false, true, false));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

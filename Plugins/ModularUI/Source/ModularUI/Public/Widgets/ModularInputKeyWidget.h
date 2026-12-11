@@ -4,6 +4,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "InputCoreTypes.h"
+#include "Styling/SlateBrush.h"
 
 #include "ModularInputKeyWidget.generated.h"
 
@@ -34,7 +35,7 @@ enum class EModularInputKeyShowOn : uint8
  * in Project Settings > Plugins > Modular UI, has for the device in use instead, where the controller data has an icon for that key.
  * Collapsed, as Common Action Widget is, whenever there's no icon to show: without an action, on a touch screen, on a device Show On leaves
  * out, while no key is bound for the device, or for a key the controller data has no icon for. In the designer it stays as laid out, so it
- * can be seen and placed.
+ * can be seen and placed, and draws the icon of its Design Time Key when it has one.
  */
 UCLASS(Abstract)
 class MODULARUI_API UModularInputKeyWidget : public UUserWidget
@@ -60,6 +61,7 @@ public:
 
 protected:
 	//~ Begin UUserWidget Interface
+	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	//~ End UUserWidget Interface
@@ -83,6 +85,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input Key")
 	EModularInputKeyShowOn ShowOn = EModularInputKeyShowOn::AnyDevice;
 
+#if WITH_EDITORONLY_DATA
+	/**
+	 * The key whose icon the widget draws in the designer, such as Escape, or Gamepad Face Button Bottom: the key's brush from the platform's
+	 * Common Input controller data, as in the game, so it's laid out at its real size. Set it on the widget's own Blueprint for every one
+	 * placed, or on one placed in another widget's designer for that one alone. None leaves Key Icon as laid out. Never used while the game
+	 * runs, as a Common Action Widget's own Design Time Key isn't.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Input Key")
+	FKey DesignTimeKey;
+#endif
+
 private:
 	UFUNCTION()
 	void HandleControlMappingsRebuilt();
@@ -95,5 +108,17 @@ private:
 
 	void Refresh();
 
+#if WITH_EDITOR
+	void RefreshDesignerPreview();
+#endif
+
 	FKey ShownKey;
+
+#if WITH_EDITORONLY_DATA
+	/** Key Icon's brush as laid out, kept the first time the designer draws the widget, to show again once Design Time Key is None. */
+	UPROPERTY(Transient)
+	FSlateBrush LaidOutBrush;
+
+	bool bHasLaidOutBrush = false;
+#endif
 };

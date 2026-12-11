@@ -491,7 +491,9 @@ void UModularContextMenuWidget::NativeOnDeactivated()
 
 UWidget* UModularContextMenuWidget::NativeGetDesiredFocusTarget() const
 {
-	if (UWidget* Target = Super::NativeGetDesiredFocusTarget())
+	// What the Blueprint says, then the menu's own start. The menu keeps where its highlight was itself, below, so it doesn't ask the base
+	// class, which would answer with the widget that had focus last.
+	if (UWidget* Target = GetBlueprintFocusTarget())
 	{
 		return Target;
 	}
