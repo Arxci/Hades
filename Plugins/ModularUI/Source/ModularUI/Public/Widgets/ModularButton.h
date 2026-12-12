@@ -43,6 +43,8 @@ enum class EModularButtonJustify : uint8
  * Description shows in the Description Text of the screen it's on, such as what an option of an options menu does. It stays the highlight
  * through a focus change its menu is about to undo, such as a press on a tab or an entry of an action bar, which take no focus: nothing
  * goes out and comes back, and nothing is said or played again (see FModularHighlightHold).
+ * For a look a style can't draw, such as a glow that reaches past the button, or a pulse, a widget named Highlight shows only while the
+ * button is the highlight, and On Highlight Changed fires as that changes. Both work beside Highlight Style: neither replaces the other.
  * With Requires Hold, it has to be held to be pressed, such as for hold to confirm: Hold Fill shows the hold, and the button's own key holds
  * too, through the Modular UI Hold Subsystem. Buttons without Requires Hold behave as they always did.
  */
@@ -95,6 +97,7 @@ public:
 	virtual bool CanBeHighlighted() const { return true; }
 
 #if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 
@@ -143,6 +146,17 @@ protected:
 	/** Shows Get Highlight Style To Show while the button is the highlight, and its base style otherwise, such as after either changed. */
 	void RefreshHighlightStyle();
 
+	/** Before On Highlight Changed, for C++ subclasses. */
+	virtual void NativeOnHighlightChanged(bool bIsHighlighted) {}
+
+	/**
+	 * The button became, or stopped being, its menu's highlight, as Is Highlighted says. For whatever Highlight and Highlight Style can't
+	 * show, such as an animation: play it on true and stop it on false. It also fires with false as a button that is the highlight leaves
+	 * the screen, so nothing is left playing on a menu that's reused.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Modular Button")
+	void OnHighlightChanged(bool bIsHighlighted);
+
 	/**
 	 * The input action whose key Key Widget shows: by default the button's own, its Triggering Enhanced Input Action. Override it to show
 	 * another key, such as the key of a slot the button stands for, without that key pressing the button; call Refresh Key Widget as it
@@ -174,6 +188,17 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
 	TObjectPtr<UModularInputKeyWidget> KeyWidget;
 
+	/**
+	 * Optional. Shown while the button is its menu's highlight, as Is Highlighted says, and hidden otherwise. It's only a switch, and how it
+	 * looks is up to you: put in it whatever a style can't draw, such as a glow given a negative padding so it reaches past the button, or
+	 * a frame, and animate it from On Highlight Changed. It works beside Highlight Style, and neither replaces the other: the style changes
+	 * the button's own background and text, and this widget is drawn where you put it, so use either, or both. Hidden keeps its space, so
+	 * nothing moves, and it never takes the pointer. In the designer it shows as you left it. Give it an Image Size smaller than the
+	 * button, so it never sizes the button, and a cue beside color, such as an outline, so players who can't tell the colors apart see it.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Highlight;
+
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	TObjectPtr<UTexture2D> IconTexture;
 
@@ -194,8 +219,8 @@ protected:
 	 * in Normal Base and Normal Hovered alike, as the pointer is often on the highlight, and give Style a Normal Hovered equal to its Normal
 	 * Base, so a button under a still pointer doesn't look lit without being the highlight. Make the change easy to see, as WCAG 2.4.13 asks:
 	 * at least 3:1 contrast between the two looks, over at least a 2-pixel outline around the button or a fill of it. Empty, the button shows
-	 * the highlight only through Style's hovered look, while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on
-	 * it. Needs a Style, the look it goes back to.
+	 * the highlight through a widget named Highlight, if it has one, and otherwise only through Style's hovered look, while the pointer, or
+	 * the cursor hidden on it while the keys or a gamepad step, is on it. Needs a Style, the look it goes back to.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	TSubclassOf<UCommonButtonStyle> HighlightStyle;
@@ -274,6 +299,12 @@ private:
 	 * button of a focus change before it records it, and shows it.
 	 */
 	void RefreshHighlight();
+
+	/** Shows or hides Highlight, as the button is the highlight or not. */
+	void ShowHighlightWidget();
+
+	/** Tells C++ subclasses, then Blueprint, that the button became or stopped being the highlight. */
+	void ReportHighlightChanged();
 
 	/**
 	 * Refresh Highlight Style's work. With bAdoptStyleSetElsewhere, a style shown now that's neither the base look nor the highlight look, such as

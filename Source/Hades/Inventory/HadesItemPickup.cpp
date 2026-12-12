@@ -10,8 +10,6 @@
 #include "Hades/Hades.h"
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Interaction/HadesInteractableComponent.h"
-#include "Hades/Inventory/HadesInventoryComponent.h"
-#include "Hades/Inventory/HadesQuickSlotComponent.h"
 #include "Hades/Player/HadesPlayerController.h"
 
 #include "Data/InventoryItemCosmetics.h"
@@ -94,10 +92,8 @@ void AHadesItemPickup::HandleInteractionCompleted(AActor* Interactor)
 	}
 
 	// A pouch is a capacity upgrade the taker applies as it's taken: it grows the inventory and is used up, so it never needs room.
-	// New things to hold go on a free quick slot, as weapons do when they're found. A light source goes into its slot, as that container
-	// takes new items, or swaps with the one there, which is left here in its place.
-	UHadesQuickSlotComponent* QuickSlots = Interactor->FindComponentByClass<UHadesQuickSlotComponent>();
-	const UHadesInventoryComponent* HadesTaker = Cast<UHadesInventoryComponent>(Taker);
+	// A weapon takes a free quick slot by itself as it arrives, as the taker's Quick Slot Component says. A light source goes into its slot,
+	// as that container takes new items, or swaps with the one there, which is left here in its place.
 	UInventoryEquipmentComponent* TakerEquipment = UInventoryEquipmentComponent::FindEquipmentComponent(Interactor);
 	bool bSwapped = false;
 	for (const FInventoryItemHandle& Item : GetItems())
@@ -105,10 +101,6 @@ void AHadesItemPickup::HandleInteractionCompleted(AActor* Interactor)
 		EInventoryError Error;
 		if (Taker->TakeItem(Item, 0, true, Error))
 		{
-			if (QuickSlots && HadesTaker && HadesTaker->CanDraw(Item))
-			{
-				QuickSlots->AssignToFreeSlot(Item);
-			}
 			continue;
 		}
 

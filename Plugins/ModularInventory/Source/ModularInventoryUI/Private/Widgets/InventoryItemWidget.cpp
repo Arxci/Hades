@@ -165,11 +165,12 @@ void UInventoryItemWidget::SetItem(FInventoryItemHandle InItem)
 	RefreshInteraction();
 }
 
-void UInventoryItemWidget::SetCellLayout(float InCellSize, float InCellGap, bool bInRotated)
+void UInventoryItemWidget::SetCellLayout(float InCellSize, float InCellGap, bool bInRotated, FIntPoint InMaxCells)
 {
 	CellSize = InCellSize;
 	CellGap = FMath::Max(0.0f, InCellGap);
 	bRotated = bInRotated;
+	MaxCells = InMaxCells.ComponentMax(FIntPoint::ZeroValue);
 	ApplyCellLayout();
 }
 
@@ -638,22 +639,27 @@ void UInventoryItemWidget::RefreshTagTint()
 
 void UInventoryItemWidget::ApplyCellLayout()
 {
-	const UInventoryItemDefinition* Definition = GetDefinition();
-	if (!Icon || !Definition || CellSize <= 0.0f)
+	if (!Icon || CellSize <= 0.0f)
 	{
 		return;
 	}
 
-	// The icon has the shape of the item's cells, so it's never stretched. The widget covers the cells and the gaps between them, turned.
-	const FVector2D NumCells(Definition->Size);
-	const FVector2D Unturned = NumCells * CellSize;
-	const FVector2D Area = Unturned + (NumCells - FVector2D(1.0)).ComponentMax(FVector2D::ZeroVector) * CellGap;
-	const FVector2D TurnedArea = bRotated ? FVector2D(Area.Y, Area.X) : Area;
+	// The icon has the shape of the item's cells, so it's never stretched. The widget covers the cells and the gaps between them, turned, up to
+	// Max Cells. Without an item it's one cell, so a slot that empties goes back to a cell's size rather than keeping its last item's.
+	const UInventoryItemDefinition* Definition = GetDefinition();
+	const InventoryWidgets::FItemCellLayout Layout = InventoryWidgets::GetItemCellLayout(Definition ? Definition->Size : FIntPoint::ZeroValue, MaxCells,
+		CellSize, CellGap, bRotated);
 
 	// Laid out unturned in the middle of the widget, then turned around its center, so it covers the item's turned cells.
-	const FVector2f Overhang = FVector2f(TurnedArea - Unturned) * 0.5f;
-	Icon->SetDesiredSizeOverride(Unturned);
+	const FVector2f Overhang = FVector2f(Layout.Area - Layout.IconSize) * 0.5f;
+	Icon->SetDesiredSizeOverride(Layout.IconSize);
 	Icon->SetRenderTransformAngle(bRotated ? 90.0f : 0.0f);
+
+	// An icon with nothing to show keeps its space, so the widget still has the size of its cells.
+	if (Icon->GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		Icon->SetVisibility(ESlateVisibility::Hidden);
+	}
 
 	// The Overlay has the turned size and would squeeze the unturned icon into it, so the icon may hang over its edges; with gaps, the
 	// padding also centers it on the widget.

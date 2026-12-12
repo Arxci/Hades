@@ -72,15 +72,11 @@ void AHadesHeroCharacter::PostInitializeComponents()
 
 void AHadesHeroCharacter::BeginPlay()
 {
-	// Components begin play in here, so the inventory holds its starting items afterwards.
+	// Components begin play in here. The weapons the hero starts with take quick slots by themselves, as the Quick Slot Component's Auto Assign
+	// New Items says.
 	Super::BeginPlay();
 
 	SetEyeHeight(BaseEyeHeight);
-
-	for (const FInventoryItemHandle& Item : InventoryComponent->FindItems(FInventoryItemQuery()))
-	{
-		QuickSlotComponent->AssignToFreeSlot(Item);
-	}
 }
 
 void AHadesHeroCharacter::Tick(float DeltaSeconds)

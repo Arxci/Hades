@@ -104,6 +104,34 @@ bool FInventoryShortcutSlots::Assign(const FInventoryRegistry& Registry, TConstA
 	return true;
 }
 
+bool FInventoryShortcutSlots::WouldSwap(const FInventoryRegistry& Registry, TConstArrayView<FInventoryContainerHandle> Roots, const FInventoryShortcutRules& Rules,
+	int32 SlotIndex, FInventoryItemHandle Item) const
+{
+	// Only an item that leaves a slot has one to give to the item it finds on the slot it moves to.
+	const int32 From = Find(Item);
+	if (From == INDEX_NONE || From == SlotIndex || !Items.IsValidIndex(SlotIndex) || !Items[SlotIndex].IsSet())
+	{
+		return false;
+	}
+
+	// Each item has to suit the slot it moves to.
+	return CanAssign(Registry, Roots, Rules, Item, SlotIndex) && SlotTakes(Registry, Rules, From, Items[SlotIndex]);
+}
+
+bool FInventoryShortcutSlots::AssignOrSwap(const FInventoryRegistry& Registry, TConstArrayView<FInventoryContainerHandle> Roots, const FInventoryShortcutRules& Rules,
+	int32 SlotIndex, FInventoryItemHandle Item)
+{
+	if (!WouldSwap(Registry, Roots, Rules, SlotIndex, Item))
+	{
+		return Assign(Registry, Roots, Rules, SlotIndex, Item);
+	}
+
+	const int32 From = Find(Item);
+	Items.Swap(From, SlotIndex);
+	Kinds.Swap(From, SlotIndex);
+	return true;
+}
+
 int32 FInventoryShortcutSlots::AssignToFreeSlot(const FInventoryRegistry& Registry, TConstArrayView<FInventoryContainerHandle> Roots, const FInventoryShortcutRules& Rules,
 	FInventoryItemHandle Item)
 {
@@ -367,6 +395,23 @@ bool UInventoryShortcutComponent::AssignItem(int32 SlotIndex, FInventoryItemHand
 	}
 	OnShortcutsChanged.Broadcast();
 	return true;
+}
+
+bool UInventoryShortcutComponent::AssignOrSwapItem(int32 SlotIndex, FInventoryItemHandle Item)
+{
+	const FInventoryRegistry* Registry = GetRegistry();
+	if (!Registry || !Slots.AssignOrSwap(*Registry, GetRoots(), Rules, SlotIndex, Item))
+	{
+		return false;
+	}
+	OnShortcutsChanged.Broadcast();
+	return true;
+}
+
+bool UInventoryShortcutComponent::WouldSwapItem(int32 SlotIndex, FInventoryItemHandle Item) const
+{
+	const FInventoryRegistry* Registry = GetRegistry();
+	return Registry && Slots.WouldSwap(*Registry, GetRoots(), Rules, SlotIndex, Item);
 }
 
 int32 UInventoryShortcutComponent::AssignToFreeSlot(FInventoryItemHandle Item)

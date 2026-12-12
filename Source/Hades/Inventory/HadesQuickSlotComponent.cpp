@@ -21,6 +21,10 @@ UHadesQuickSlotComponent::UHadesQuickSlotComponent()
 		Slot.DisplayName = FText::AsNumber(Index + 1);
 	}
 
+	// A weapon the player gains takes the first free slot by itself, however it came: picked up, taken from the item box, crafted, or carried
+	// from the start. One of a kind already on a slot doesn't, and neither does one the player took off its slot by hand.
+	Rules.bAutoAssignNewItems = true;
+
 	// A slot empties when its item leaves, rather than moving on to another of the same kind.
 	Rules.bFollowSameKind = false;
 }
@@ -56,9 +60,15 @@ UHadesInventoryComponent* UHadesQuickSlotComponent::GetHadesInventory() const
 
 bool UHadesQuickSlotComponent::AcceptsItem_Implementation(int32 SlotIndex, FInventoryItemHandle Item) const
 {
-	// Something to hold or to use.
+	// A weapon: anything that goes in a hand. Things that are only used, such as healing items, don't go on slots.
 	const UHadesInventoryComponent* HadesInventory = GetHadesInventory();
-	return HadesInventory && (HadesInventory->CanDraw(Item) || HadesInventory->CanUseItem(Item));
+	return HadesInventory && HadesInventory->CanDraw(Item);
+}
+
+int32 UHadesQuickSlotComponent::GetSlotInHand() const
+{
+	const UHadesInventoryComponent* HadesInventory = GetHadesInventory();
+	return HadesInventory ? FindSlotOfItem(HadesInventory->GetItemInHand()) : INDEX_NONE;
 }
 
 void UHadesQuickSlotComponent::NativeOnShortcutActivated(int32 SlotIndex, FInventoryItemHandle Item)
@@ -69,17 +79,14 @@ void UHadesQuickSlotComponent::NativeOnShortcutActivated(int32 SlotIndex, FInven
 		return;
 	}
 
+	// The slot's weapon is drawn, or put away if it's the one in hand. An empty slot does nothing.
 	if (HadesInventory->IsInHand(Item))
 	{
 		HadesInventory->StowItem(Item);
 	}
-	else if (HadesInventory->CanDraw(Item))
-	{
-		HadesInventory->DrawItem(Item);
-	}
 	else
 	{
-		HadesInventory->UseItem(Item);
+		HadesInventory->DrawItem(Item);
 	}
 }
 
@@ -101,7 +108,10 @@ const UInputAction* UHadesQuickSlotComponent::GetSlotInputAction_Implementation(
 
 void UHadesQuickSlotComponent::HandleEquipmentChanged(FInventoryItemHandle Item, FGameplayTag Slot)
 {
-	OnShortcutsChanged.Broadcast();
+	if (Slot == HadesGameplayTags::Equipment_Slot_Hand_Right || Slot == HadesGameplayTags::Equipment_Slot_Hand_Left)
+	{
+		OnShortcutsChanged.Broadcast();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

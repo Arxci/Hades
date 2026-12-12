@@ -23,6 +23,8 @@ struct FInventoryChangeSet;
  * its name, number and key, whether it's the selected slot, and a way to fill it. While an item is held, clicking the slot or pressing
  * Accept on it puts the item on the slot and puts the held item back where it was, as the slot only points at it; dropping a dragged item
  * on the slot does the same. A right-click empties the slot, as Right Click Clears says. It's a Common UI button: style it like the cells.
+ * With Item Cell Size, its item is laid out on cells as in an inventory grid, so the slot is as big as the item's cells, up to Max Item
+ * Cells, and one cell while it's empty: the same three settings a shortcut menu's entry has.
  * Subclass it in C++ to show more of the slot's item, such as a gun's rounds, with Native On Refresh.
  */
 UCLASS(Abstract)
@@ -53,6 +55,10 @@ public:
 	 * screen answers the right-click then. The screen also asks it for a right-click during a mouse drag, which no widget gets from Slate.
 	 */
 	bool RightClick();
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+#endif
 
 protected:
 	//~ Begin UUserWidget Interface
@@ -104,13 +110,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut")
 	bool bRightClickClears = true;
 
-	/** The slot's item. Hidden while the slot is empty. It never takes clicks itself, so it can't be dragged out of the slot. */
+	/**
+	 * The slot's item, upright. Hidden, not collapsed, while the slot is empty, so it keeps its space. It never takes clicks itself, so it
+	 * can't be dragged out of the slot. With Item Cell Size, it's laid out on cells as in an inventory grid.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UInventoryItemWidget> ItemWidget;
 
-	/** The slot's Display Name. */
+	/** The slot's Display Name, such as Quick Use: the same name a shortcut menu's entry has for it. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> NameText;
+	TObjectPtr<UTextBlock> SlotNameText;
 
 	/** The slot's number, 1 for the first, such as the number key that activates it. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
@@ -127,6 +136,26 @@ protected:
 	/** Shown only while the slot is the selected one, such as a frame around a hotbar's slot. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> SelectedMarker;
+
+	/**
+	 * Lays Item Widget out as a grid does, on cells this size: a 2 x 1 item is two cells wide, its icon unstretched, and an empty slot is one
+	 * cell. Match the inventory grid's Cell Size. 0 leaves Item Widget at its icon's own size, for a slot of one fixed size: put it in a Scale
+	 * Box then.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut", meta = (ClampMin = "0"))
+	float ItemCellSize = 0.0f;
+
+	/** Space between those cells, for items bigger than one cell. Match the inventory grid's Cell Gap. Shown while Item Cell Size is set. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut", meta = (ClampMin = "0", EditCondition = "ItemCellSize > 0", EditConditionHides))
+	float ItemCellGap = 0.0f;
+
+	/**
+	 * The most cells Item Widget covers, across and down, such as 2 x 1 for a slot that's never more than two cells wide and one tall. An item
+	 * with more cells that way is drawn smaller, to fit, keeping its shape. 0 is no limit that way, so 0 x 0, the default, shows every item at
+	 * its full size. Shown while Item Cell Size is set.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut", meta = (ClampMin = "0", EditCondition = "ItemCellSize > 0", EditConditionHides))
+	FIntPoint MaxItemCells = FIntPoint::ZeroValue;
 
 private:
 	UFUNCTION()

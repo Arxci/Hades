@@ -1184,6 +1184,106 @@ void FInventoryUISpec::Define()
 			TestTrue(TEXT("A drag aimed at nothing, refused at the target"), InventoryWidgets::PressPlacesAtTarget(false, false, true));
 		});
 	});
+
+	Describe("An item laid out on cells", [this]()
+	{
+		// Cells 64 wide and 8 apart: one cell is 64 by 64, and two side by side are 136 by 64.
+		const FIntPoint NoCap = FIntPoint::ZeroValue;
+		const FIntPoint TwoByOne(2, 1);
+
+		It("covers its own cells and the gaps between them without a cap, whatever its size", [this, NoCap]()
+		{
+			const InventoryWidgets::FItemCellLayout Small = InventoryWidgets::GetItemCellLayout(FIntPoint(1, 1), NoCap, CellSize, CellGap, false);
+			TestVector(TEXT("1 x 1, its area"), Small.Area, FVector2D(64.0, 64.0));
+			TestVector(TEXT("1 x 1, its icon"), Small.IconSize, FVector2D(64.0, 64.0));
+
+			const InventoryWidgets::FItemCellLayout Big = InventoryWidgets::GetItemCellLayout(FIntPoint(3, 2), NoCap, CellSize, CellGap, false);
+			TestVector(TEXT("3 x 2, its area"), Big.Area, FVector2D(208.0, 136.0));
+			TestVector(TEXT("3 x 2, its icon, the cells without the gaps"), Big.IconSize, FVector2D(192.0, 128.0));
+		});
+
+		It("covers its turned cells while turned, with the icon sized as before the turn", [this, NoCap]()
+		{
+			const InventoryWidgets::FItemCellLayout Turned = InventoryWidgets::GetItemCellLayout(FIntPoint(1, 3), NoCap, CellSize, CellGap, true);
+			TestVector(TEXT("1 x 3 turned, its area"), Turned.Area, FVector2D(208.0, 64.0));
+			TestVector(TEXT("1 x 3 turned, its icon"), Turned.IconSize, FVector2D(64.0, 192.0));
+		});
+
+		It("keeps an item within the cap at its own size", [this, TwoByOne]()
+		{
+			const InventoryWidgets::FItemCellLayout OneByOne = InventoryWidgets::GetItemCellLayout(FIntPoint(1, 1), TwoByOne, CellSize, CellGap, false);
+			TestVector(TEXT("1 x 1, its area"), OneByOne.Area, FVector2D(64.0, 64.0));
+			TestVector(TEXT("1 x 1, its icon"), OneByOne.IconSize, FVector2D(64.0, 64.0));
+
+			const InventoryWidgets::FItemCellLayout Wide = InventoryWidgets::GetItemCellLayout(FIntPoint(2, 1), TwoByOne, CellSize, CellGap, false);
+			TestVector(TEXT("2 x 1, its area"), Wide.Area, FVector2D(136.0, 64.0));
+			TestVector(TEXT("2 x 1, its icon"), Wide.IconSize, FVector2D(128.0, 64.0));
+		});
+
+		It("covers at most the cap's cells, and scales a bigger icon down to fit them, keeping its shape", [this, TwoByOne]()
+		{
+			const InventoryWidgets::FItemCellLayout Long = InventoryWidgets::GetItemCellLayout(FIntPoint(3, 1), TwoByOne, CellSize, CellGap, false);
+			TestVector(TEXT("3 x 1, its area"), Long.Area, FVector2D(136.0, 64.0));
+			TestVector(TEXT("3 x 1, its icon, as wide as the area"), Long.IconSize, FVector2D(136.0, 64.0 * 136.0 / 192.0));
+
+			const InventoryWidgets::FItemCellLayout Square = InventoryWidgets::GetItemCellLayout(FIntPoint(2, 2), TwoByOne, CellSize, CellGap, false);
+			TestVector(TEXT("2 x 2, its area"), Square.Area, FVector2D(136.0, 64.0));
+			TestVector(TEXT("2 x 2, its icon, as tall as the area"), Square.IconSize, FVector2D(64.0, 64.0));
+
+			const InventoryWidgets::FItemCellLayout Tall = InventoryWidgets::GetItemCellLayout(FIntPoint(1, 2), TwoByOne, CellSize, CellGap, false);
+			TestVector(TEXT("1 x 2, its area, one cell"), Tall.Area, FVector2D(64.0, 64.0));
+			TestVector(TEXT("1 x 2, its icon"), Tall.IconSize, FVector2D(32.0, 64.0));
+		});
+
+		It("caps only the way that has a limit", [this]()
+		{
+			const InventoryWidgets::FItemCellLayout WidthOnly = InventoryWidgets::GetItemCellLayout(FIntPoint(3, 2), FIntPoint(2, 0), CellSize, CellGap, false);
+			TestVector(TEXT("3 x 2 capped at 2 wide, its area"), WidthOnly.Area, FVector2D(136.0, 136.0));
+			TestVector(TEXT("3 x 2 capped at 2 wide, its icon"), WidthOnly.IconSize, FVector2D(136.0, 128.0 * 136.0 / 192.0));
+		});
+
+		It("caps the cells as they're turned", [this, TwoByOne]()
+		{
+			const InventoryWidgets::FItemCellLayout Turned = InventoryWidgets::GetItemCellLayout(FIntPoint(1, 3), TwoByOne, CellSize, CellGap, true);
+			TestVector(TEXT("1 x 3 turned, its area"), Turned.Area, FVector2D(136.0, 64.0));
+			TestVector(TEXT("1 x 3 turned, its icon, sized as before the turn"), Turned.IconSize, FVector2D(64.0 * 136.0 / 192.0, 136.0));
+		});
+
+		It("is one cell without an item, with or without a cap", [this, NoCap, TwoByOne]()
+		{
+			const InventoryWidgets::FItemCellLayout Capped = InventoryWidgets::GetItemCellLayout(FIntPoint::ZeroValue, TwoByOne, CellSize, CellGap, false);
+			TestVector(TEXT("Capped, its area"), Capped.Area, FVector2D(64.0, 64.0));
+			TestVector(TEXT("Capped, its icon"), Capped.IconSize, FVector2D(64.0, 64.0));
+
+			const InventoryWidgets::FItemCellLayout Uncapped = InventoryWidgets::GetItemCellLayout(FIntPoint::ZeroValue, NoCap, CellSize, CellGap, false);
+			TestVector(TEXT("Uncapped, its area"), Uncapped.Area, FVector2D(64.0, 64.0));
+		});
+	});
+
+	Describe("What picking a slot of a shortcut menu does", [this]()
+	{
+		using InventoryWidgets::EInventoryShortcutPick;
+
+		It("takes the item off the slot it's on", [this]()
+		{
+			TestTrue(TEXT("Its own slot"), InventoryWidgets::GetShortcutPick(1, 1, false, false) == EInventoryShortcutPick::Clear);
+			TestTrue(TEXT("Its own slot, in a menu that trades"), InventoryWidgets::GetShortcutPick(1, 1, true, false) == EInventoryShortcutPick::Clear);
+		});
+
+		It("puts the item on any other slot, leaving an item there without one, unless the menu trades", [this]()
+		{
+			TestTrue(TEXT("An item on no slot"), InventoryWidgets::GetShortcutPick(0, INDEX_NONE, false, false) == EInventoryShortcutPick::Assign);
+			TestTrue(TEXT("An item on another slot, in a menu that doesn't trade"), InventoryWidgets::GetShortcutPick(0, 2, false, true) == EInventoryShortcutPick::Assign);
+			TestTrue(TEXT("No slot picked"), InventoryWidgets::GetShortcutPick(INDEX_NONE, INDEX_NONE, true, false) == EInventoryShortcutPick::Assign);
+		});
+
+		It("trades the two items in a menu that trades, only where the component says they would", [this]()
+		{
+			TestTrue(TEXT("Both on slots, and the trade allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, true) == EInventoryShortcutPick::Swap);
+			TestTrue(TEXT("An empty slot, or a trade that isn't allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, false) == EInventoryShortcutPick::Assign);
+			TestTrue(TEXT("An item on no slot"), InventoryWidgets::GetShortcutPick(0, INDEX_NONE, true, false) == EInventoryShortcutPick::Assign);
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

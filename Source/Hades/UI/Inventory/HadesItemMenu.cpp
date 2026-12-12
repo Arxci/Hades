@@ -21,7 +21,11 @@ UHadesItemMenu::UHadesItemMenu(const FObjectInitializer& ObjectInitializer) : Su
 	};
 
 	// The subobject names stay as they were when these were Hades actions, so menus that changed them keep their changes.
-	AddAction(CreateDefaultSubobject<UInventoryItemAction_AssignShortcut>(TEXT("AssignQuickSlot")), TEXT("QuickSlotButton"));
+	// Register Shortcut opens its Menu Class, the quick slots, to put a weapon on one. Only listed for what a quick slot takes: weapons.
+	UInventoryItemAction_AssignShortcut* RegisterShortcut = CreateDefaultSubobject<UInventoryItemAction_AssignShortcut>(TEXT("AssignQuickSlot"));
+	RegisterShortcut->DisplayName = LOCTEXT("RegisterShortcutName", "Register Shortcut");
+	RegisterShortcut->Description = LOCTEXT("RegisterShortcutDescription", "Put the weapon on a quick slot.");
+	AddAction(RegisterShortcut, TEXT("QuickSlotButton"));
 	AddAction(CreateDefaultSubobject<UInventoryItemAction_Use>(TEXT("Use")), TEXT("UseButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Equip>(TEXT("Equip")), TEXT("EquipButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Unequip>(TEXT("Unequip")), TEXT("UnequipButton"));
@@ -82,11 +86,6 @@ void UHadesItemMenu::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) co
 	GatherActions(Gathered);
 	for (const UInventoryItemAction* Action : Gathered)
 	{
-		const UInventoryItemAction_AssignShortcut* AssignShortcut = Cast<UInventoryItemAction_AssignShortcut>(Action);
-		if (AssignShortcut && !AssignShortcut->GetMenuClass())
-		{
-			CompileLog.Warning(LOCTEXT("NoQuickSlotMenu", "The Assign Shortcut action has no Menu Class, so the menu never offers it."));
-		}
 		const UHadesItemAction_Combine* Combine = Cast<UHadesItemAction_Combine>(Action);
 		if (Combine && Combine->GetStyle() == EHadesCombineStyle::RecipeList && !Combine->GetMenuClass())
 		{

@@ -12,8 +12,9 @@ class UInventoryEquipmentComponent;
 
 
 /**
- * Number-key shortcuts to items the player carries: the plugin's shortcut slots, with the Hades rules on top. A slot takes only things the
- * player can hold in hand or use, and activating it draws its item into a hand, puts it away if it's already in one, or uses it.
+ * Shortcuts to the weapons the player carries: the plugin's shortcut slots, with the Hades rules on top. A slot takes only a weapon, which
+ * is anything that goes in a hand, and the weapon stays where it is in the inventory. A weapon the player gains takes the first free slot by
+ * itself, through the plugin's Auto Assign New Items. Activating a slot draws its weapon, or puts it away if it's the one in hand.
  * Each slot's Tag is the input tag that activates it, such as Input.QuickSlot.1. The hero binds each slot to the input action its input
  * config has for that tag, and widgets show the key the player has bound to that action, so rebinding a slot's key changes both.
  */
@@ -24,6 +25,10 @@ class HADES_API UHadesQuickSlotComponent : public UInventoryShortcutComponent
 
 public:
 	UHadesQuickSlotComponent();
+
+	/** The slot whose weapon is in hand, 0 being the first. -1 while the hands are empty, and while the weapon in hand is on no slot. */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Shortcuts")
+	int32 GetSlotInHand() const;
 
 protected:
 	//~ Begin UActorComponent Interface
@@ -38,7 +43,10 @@ protected:
 	//~ End UInventoryShortcutComponent Interface
 
 private:
-	/** What's in hand changes without the inventory changing, as it stays in the inventory, so the slots show it changed. */
+	/**
+	 * What's in hand changes without the inventory changing, as it stays in the inventory, so the slots show it changed. Only the two hand
+	 * slots count: anything else equipped, such as the light, changes nothing a slot shows.
+	 */
 	UFUNCTION()
 	void HandleEquipmentChanged(FInventoryItemHandle Item, FGameplayTag Slot);
 

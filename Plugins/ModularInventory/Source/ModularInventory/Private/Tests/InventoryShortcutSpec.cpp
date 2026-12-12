@@ -154,6 +154,90 @@ void FInventoryShortcutSpec::Define()
 		TestFalse(TEXT("The stone doesn't suit the knife slot"), Slots.Swap(*Registry, Rules, 0, 1));
 		TestTrue(TEXT("With an empty slot"), Slots.Swap(*Registry, Rules, 0, 2));
 	});
+
+	// Assign Or Swap: an item put on a taken slot trades with the item there, when it has a slot to give and the trade is allowed.
+	It("trade places when an item with a slot is put on a taken slot", [this]()
+	{
+		const FInventoryItemHandle Knife = AddTestItem(*Registry, Data->Knife, Pockets);
+		const FInventoryItemHandle Stone = AddTestItem(*Registry, Data->Stone, Pockets);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 0, Knife);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 1, Stone);
+
+		TestTrue(TEXT("Would trade"), Slots.WouldSwap(*Registry, OwnerRoots(), Rules, 1, Knife));
+		TestTrue(TEXT("Put on the taken slot"), Slots.AssignOrSwap(*Registry, OwnerRoots(), Rules, 1, Knife));
+		TestTrue(TEXT("The two traded"), Slots.Get(0) == Stone && Slots.Get(1) == Knife);
+	});
+
+	It("take a taken slot from its item when the item put there has no slot to give", [this]()
+	{
+		const FInventoryItemHandle Knife = AddTestItem(*Registry, Data->Knife, Pockets);
+		const FInventoryItemHandle Stone = AddTestItem(*Registry, Data->Stone, Pockets);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 0, Knife);
+
+		TestFalse(TEXT("Nothing to trade"), Slots.WouldSwap(*Registry, OwnerRoots(), Rules, 0, Stone));
+		TestTrue(TEXT("Put on the taken slot"), Slots.AssignOrSwap(*Registry, OwnerRoots(), Rules, 0, Stone));
+		TestTrue(TEXT("The stone has the slot"), Slots.Get(0) == Stone);
+		TestEqual(TEXT("The knife has none"), Slots.Find(Knife), static_cast<int32>(INDEX_NONE));
+	});
+
+	It("move an item to an empty slot, or leave it on its own, without a trade", [this]()
+	{
+		const FInventoryItemHandle Knife = AddTestItem(*Registry, Data->Knife, Pockets);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 0, Knife);
+
+		TestFalse(TEXT("No trade with an empty slot"), Slots.WouldSwap(*Registry, OwnerRoots(), Rules, 2, Knife));
+		TestTrue(TEXT("Moved to the empty slot"), Slots.AssignOrSwap(*Registry, OwnerRoots(), Rules, 2, Knife));
+		TestTrue(TEXT("Off the first slot, on the third"), !Slots.Get(0).IsSet() && Slots.Get(2) == Knife);
+
+		TestFalse(TEXT("No trade with its own slot"), Slots.WouldSwap(*Registry, OwnerRoots(), Rules, 2, Knife));
+		TestTrue(TEXT("Put on its own slot"), Slots.AssignOrSwap(*Registry, OwnerRoots(), Rules, 2, Knife));
+		TestEqual(TEXT("Still there"), Slots.Find(Knife), 2);
+	});
+
+	It("leave the other item without a slot where it doesn't suit the slot it would move to", [this]()
+	{
+		// The first slot takes knives only, so the stone can't trade its way onto it.
+		Rules.Slots[0].Filter.Definitions.Add(Data->Knife);
+		const FInventoryItemHandle Knife = AddTestItem(*Registry, Data->Knife, Pockets);
+		const FInventoryItemHandle Stone = AddTestItem(*Registry, Data->Stone, Pockets);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 0, Knife);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 1, Stone);
+
+		TestFalse(TEXT("No trade"), Slots.WouldSwap(*Registry, OwnerRoots(), Rules, 1, Knife));
+		TestTrue(TEXT("Put on the taken slot all the same"), Slots.AssignOrSwap(*Registry, OwnerRoots(), Rules, 1, Knife));
+		TestTrue(TEXT("The knife moved, and its old slot emptied"), Slots.Get(1) == Knife && !Slots.Get(0).IsSet());
+		TestEqual(TEXT("The stone has no slot"), Slots.Find(Stone), static_cast<int32>(INDEX_NONE));
+	});
+
+	It("change nothing when the slot doesn't take the item put there", [this]()
+	{
+		// The second slot takes knives only.
+		Rules.Slots[1].Filter.Definitions.Add(Data->Knife);
+		const FInventoryItemHandle Knife = AddTestItem(*Registry, Data->Knife, Pockets);
+		const FInventoryItemHandle Stone = AddTestItem(*Registry, Data->Stone, Pockets);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 0, Stone);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 1, Knife);
+
+		TestFalse(TEXT("No trade"), Slots.WouldSwap(*Registry, OwnerRoots(), Rules, 1, Stone));
+		TestFalse(TEXT("Refused"), Slots.AssignOrSwap(*Registry, OwnerRoots(), Rules, 1, Stone));
+		TestTrue(TEXT("Both where they were"), Slots.Get(0) == Stone && Slots.Get(1) == Knife);
+	});
+
+	It("keep following each item's kind after a trade", [this]()
+	{
+		// Herbs stack to 5: a full stack, then a second one.
+		const FInventoryItemHandle Herbs = AddTestItem(*Registry, Data->Herb, Pockets, 5);
+		const FInventoryItemHandle MoreHerbs = AddTestItem(*Registry, Data->Herb, Pockets, 3);
+		const FInventoryItemHandle Knife = AddTestItem(*Registry, Data->Knife, Pockets);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 0, Herbs);
+		Slots.Assign(*Registry, OwnerRoots(), Rules, 1, Knife);
+		TestTrue(TEXT("Traded"), Slots.AssignOrSwap(*Registry, OwnerRoots(), Rules, 1, Herbs));
+
+		Registry->RemoveItem(Herbs);
+		TestTrue(TEXT("Changed"), RefreshSlots());
+		TestTrue(TEXT("The other stack, on the slot the herbs moved to"), Slots.Get(1) == MoreHerbs);
+		TestTrue(TEXT("The knife where the herbs were"), Slots.Get(0) == Knife);
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

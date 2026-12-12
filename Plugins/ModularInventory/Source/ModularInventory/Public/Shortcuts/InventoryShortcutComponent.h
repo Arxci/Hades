@@ -102,6 +102,20 @@ struct MODULARINVENTORY_API FInventoryShortcutSlots
 	bool Assign(const FInventoryRegistry& Registry, TConstArrayView<FInventoryContainerHandle> Roots, const FInventoryShortcutRules& Rules,
 		int32 SlotIndex, FInventoryItemHandle Item);
 
+	/**
+	 * Whether Assign Or Swap would trade the item with the one on the slot: the item is on another slot, the slot has another item and takes
+	 * this one, and the item there suits the slot this one would leave. False for an empty slot, the item's own slot, and an item on no slot.
+	 */
+	bool WouldSwap(const FInventoryRegistry& Registry, TConstArrayView<FInventoryContainerHandle> Roots, const FInventoryShortcutRules& Rules,
+		int32 SlotIndex, FInventoryItemHandle Item) const;
+
+	/**
+	 * Puts the item on the slot, as Assign does, except that the two items trade slots when Would Swap says so. Otherwise an item already on
+	 * the slot is left without one, as with Assign. False, changing nothing, when Can Assign says no.
+	 */
+	bool AssignOrSwap(const FInventoryRegistry& Registry, TConstArrayView<FInventoryContainerHandle> Roots, const FInventoryShortcutRules& Rules,
+		int32 SlotIndex, FInventoryItemHandle Item);
+
 	/** The slot the item is on already, or else the first empty slot that takes it, which it's put on. INDEX_NONE when none does. */
 	int32 AssignToFreeSlot(const FInventoryRegistry& Registry, TConstArrayView<FInventoryContainerHandle> Roots, const FInventoryShortcutRules& Rules,
 		FInventoryItemHandle Item);
@@ -163,9 +177,28 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory|Shortcuts", meta = (DefaultToSelf = "Actor"))
 	static UInventoryShortcutComponent* FindShortcutComponent(const AActor* Actor);
 
-	/** Puts the item on the slot, taking it off any other slot. False when the owner doesn't have the item, or the slot doesn't take it. */
+	/**
+	 * Puts the item on the slot, taking it off any other slot. An item already on the slot is left without one. False when the owner doesn't
+	 * have the item, or the slot doesn't take it.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Shortcuts")
 	bool AssignItem(int32 SlotIndex, FInventoryItemHandle Item);
+
+	/**
+	 * Puts the item on the slot, as Assign Item does, except that when the item is on another slot and this slot has an item, the two trade
+	 * slots, such as when the player moves a shortcut onto a taken slot of a bar. Where the item there doesn't suit the slot it would move
+	 * to, it's left without a slot, as with Assign Item. Would Swap Item says which. False when the owner doesn't have the item, or the slot
+	 * doesn't take it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Inventory|Shortcuts")
+	bool AssignOrSwapItem(int32 SlotIndex, FInventoryItemHandle Item);
+
+	/**
+	 * Whether Assign Or Swap Item would trade the item with the one on the slot, rather than leave that one without a slot, such as to tell
+	 * the player before they pick. False for an empty slot, the item's own slot, and an item that's on no slot.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Shortcuts")
+	bool WouldSwapItem(int32 SlotIndex, FInventoryItemHandle Item) const;
 
 	/** Puts the item on the first empty slot that takes it, unless it's on a slot already, such as for a new find. The slot it's on, or -1. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Shortcuts")

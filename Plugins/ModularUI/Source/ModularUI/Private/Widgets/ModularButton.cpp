@@ -1,5 +1,6 @@
 ﻿#include "Widgets/ModularButton.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "CommonInputSettings.h"
 #include "CommonTextBlock.h"
 #include "Components/BorderSlot.h"
@@ -70,6 +71,29 @@ UWidget* UModularButton::FindIconInRow() const
 }
 
 #if WITH_EDITOR
+void UModularButton::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// Highlight shows only while the button is the highlight, so on a button that never is, it would never show, without a word.
+	const bool bHasHighlightWidget = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularButton, Highlight)) != nullptr;
+	if (!CanBeHighlighted())
+	{
+		if (bHasHighlightWidget)
+		{
+			CompileLog.Warning(LOCTEXT("HighlightNeverShown", "The designer has a widget named Highlight, but this kind of button is never the highlight, as it takes no focus, so that widget never shows. Remove it, or give it another name and show it yourself."));
+		}
+		return;
+	}
+
+	// Something has to show the highlight: Highlight Style, a widget named Highlight, or both. Only where the Blueprint has a designer of its
+	// own: one made from another button's Blueprint shows that one's designer, which was checked as it compiled.
+	if (BlueprintWidgetTree.RootWidget && !HighlightStyle && !bHasHighlightWidget && GetDefault<UModularUISettings>()->bAlwaysShowHighlight)
+	{
+		CompileLog.Note(LOCTEXT("NoHighlightStyle", "Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight), but Highlight Style is empty and the designer has no widget named Highlight, so this button shows the highlight only through Style's hovered look, while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on it: a menu opening on it with the mouse shows nothing. Give it a Highlight Style, a widget named Highlight, or both."));
+	}
+}
+
 void UModularButton::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
 {
 	Super::ValidateCompiledDefaults(CompileLog);
@@ -109,10 +133,9 @@ void UModularButton::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) co
 			CompileLog.Note(LOCTEXT("StyleHoverLights", "Style's Normal Hovered differs from its Normal Base, so a button under a still pointer looks lit without being the highlight, beside the button Highlight Style lights. Set Style's Normal Hovered to its Normal Base, and leave the lit look to Highlight Style."));
 		}
 	}
-	else if (GetDefault<UModularUISettings>()->bAlwaysShowHighlight)
-	{
-		CompileLog.Note(LOCTEXT("NoHighlightStyle", "Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight), but Highlight Style is empty, so this button shows the highlight only through Style's hovered look, while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on it: a menu opening on it with the mouse shows nothing. Give it a Highlight Style."));
-	}
+
+	// A button with neither a Highlight Style nor a widget named Highlight is noted where its designer is checked, in Validate Compiled Widget
+	// Tree, as only there is it known whether the designer has that widget.
 }
 #endif
 
@@ -178,10 +201,16 @@ void UModularButton::NativeDestruct()
 	GameWindowHandle.Reset();
 	WatchedCursor.Reset();
 
-	// Off screen, it has no focus or pointer; the next construct starts from there.
+	// Off screen, it has no focus or pointer; the next construct starts from there. A button that leaves as the highlight says it stopped
+	// being it, so whatever On Highlight Changed started, such as a looping animation, isn't left running on a menu that's reused.
 	bInFocusPath = false;
 	bHovered = false;
-	bHighlighted = false;
+	if (bHighlighted)
+	{
+		bHighlighted = false;
+		ShowHighlightWidget();
+		ReportHighlightChanged();
+	}
 	RefreshHoverDescription();
 
 	Super::NativeDestruct();
@@ -439,13 +468,39 @@ void UModularButton::RefreshHighlight()
 	const bool bFocused = bInFocusPath && ModularUI::IsGameWindowActive(LocalPlayer);
 	const bool bNowHighlighted = CursorSubsystem && ModularUI::ShouldShowHighlight(bFocused, CursorSubsystem->IsStepping(), bHovered,
 		GetDefault<UModularUISettings>()->bAlwaysShowHighlight);
-	if (bNowHighlighted != bHighlighted)
+	const bool bChanged = bNowHighlighted != bHighlighted;
+	if (bChanged)
 	{
 		bHighlighted = bNowHighlighted;
 		SetHighlightedForDescription(bHighlighted);
 	}
 	RefreshHighlightStyle();
 	RefreshIconColor();
+
+	// Each time, so a button made lit in the designer starts unlit. In the designer it stays as it was left.
+	if (!IsDesignTime())
+	{
+		ShowHighlightWidget();
+	}
+	if (bChanged)
+	{
+		ReportHighlightChanged();
+	}
+}
+
+void UModularButton::ShowHighlightWidget()
+{
+	// Hidden, not collapsed, so nothing moves. It never takes the pointer from the button.
+	if (Highlight)
+	{
+		Highlight->SetVisibility(bHighlighted ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+}
+
+void UModularButton::ReportHighlightChanged()
+{
+	NativeOnHighlightChanged(bHighlighted);
+	OnHighlightChanged(bHighlighted);
 }
 
 void UModularButton::SetBaseStyle(TSubclassOf<UCommonButtonStyle> InStyle)

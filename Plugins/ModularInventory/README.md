@@ -776,21 +776,34 @@ Shortcut slots that point at items the owner carries, without moving them: quick
 
 | Field | Default | Description |
 | --- | --- | --- |
-| Slots | 4 | One entry per slot: an optional **Tag**, such as the input tag of the key that activates it, a **Display Name**, and a **Filter** on top of the component's. |
+| Slots | 4 | One entry per slot: an optional **Tag**, such as the input tag of the key that activates it, a **Display Name**, a **Filter** on top of the component's, and an optional **Input Action**, the slot's key (below). |
 | Filter | empty | What can go on any slot. Empty takes any item. |
 | Auto Assign New Items | off | Items the owner gains go on the first empty slot that takes them, unless an item of the same kind has a slot already. What the owner starts with counts too. |
 | Auto Assign Filter | empty | Only new items that match are put on a slot by themselves. |
-| Follow Same Kind | on | When a slot's item goes away, such as a stack used up, the slot points at another item of the same kind the owner has. Off, it empties. |
+| Follow Same Kind | on | When a slot's item goes away, such as a stack used up or merged into another, the slot points at another item of the same kind the owner has. Off, it empties. |
 
 | Function | Description |
 | --- | --- |
 | Find Shortcut Component (Actor) | Static. |
-| Assign Item (Slot, Item) | Puts the item on the slot, taking it off any other. False when the owner doesn't have it or the slot doesn't take it. |
+| Assign Item (Slot, Item) | Puts the item on the slot, taking it off any other. An item already on the slot is left without one. False when the owner doesn't have it or the slot doesn't take it. |
+| Assign Or Swap Item (Slot, Item) | As Assign Item, except that when the item is on another slot and this slot has an item, the two trade slots, such as when the player moves a shortcut onto a taken slot of a bar. Where the item there doesn't suit the slot it would move to, it's left without a slot, as with Assign Item. |
+| Would Swap Item (Slot, Item) | Whether Assign Or Swap Item would trade the two, such as to tell the player before they pick. False for an empty slot, the item's own slot, and an item on no slot. |
 | Assign To Free Slot (Item) | Puts the item on the first empty slot that takes it, unless it has one already. Returns the slot, or -1. |
-| Clear Slot, Clear All Slots, Swap Slots | |
-| Activate Slot (Slot) / Activate Slot With Tag (Tag) | Reports the slot as activated, with its item, through **On Shortcut Activated**, or a C++ subclass's Native On Shortcut Activated. |
+| Clear Slot (Slot), Clear All Slots | Empties one slot, or all of them. The items stay where they are. |
+| Swap Slots (Slot A, Slot B) | Trades two slots' items, when each slot takes the other's. An empty slot can be swapped with. |
+| Activate Slot (Slot) / Activate Slot With Tag (Tag) | Reports the slot as activated, an empty one too, with its item, through **On Shortcut Activated**, or a C++ subclass's Native On Shortcut Activated. |
+| Bind Slot Inputs (Input Component, Trigger Event) | Binds each slot's input action, so it activates the slot: once as it's pressed, by default. Slots without one are left out. Call it once per input component. |
+| Get Slot Input Action (Slot) | The input action that activates the slot: its **Input Action** by default. Override it to find the action another way, such as by the slot's Tag in an input config of your own. |
+| Select Slot (Slot), Get Selected Slot | One slot can be the selected one, such as a hotbar's. -1 selects none. |
+| Cycle Selected Slot (Step, Skip Empty) | Moves the selection Step slots on, such as 1 for the mouse wheel down and -1 for up, wrapping around the ends. With Skip Empty, empty slots are passed over, unless every slot is empty. |
+| Activate Selected Slot | Activate Slot for the selected slot, such as with a hotbar's Use key. Nothing while no slot is selected. |
+| Accepts Item (Slot, Item) | Override it to say whether a slot takes an item, on top of Filter and the slot's own, such as only what the owner can hold. True by default. It's asked for items put on slots by hand, by Auto Assign New Items and by Follow Same Kind alike. |
 | Get Slot Item, Get Slot Items, Find Slot Of Item, Find Slot With Tag, Get Num Slots, Get Slot Tag, Get Slot Display Name, Can Assign | |
-| **On Shortcuts Changed** / **On Shortcut Activated** (events) | A slot's item changed; a slot was activated. |
+| **On Shortcuts Changed** / **On Shortcut Activated** / **On Shortcut Selected** (events) | A slot's item changed; a slot was activated; another slot was selected, or none. |
+
+**A slot's key.** Give the slot an **Input Action**, map a key to that action in an Input Mapping Context the player has, and call **Bind Slot Inputs** once with the pawn's Enhanced Input Component, such as from its Setup Player Input Component: pressing the key then calls Activate Slot. Shortcut widgets show the key the player has mapped to the action, so rebinding the key changes both ([11.12](#1112-shortcut-widgets)). Bind the action yourself instead, and call Activate Slot or Activate Slot With Tag, to activate a slot on something other than its own key.
+
+**The selected slot** is for bars where one key acts on whichever slot is selected, such as a hotbar stepped through with the mouse wheel: Cycle Selected Slot moves it and Activate Selected Slot activates it. A game whose slots each have a key of their own never needs it.
 
 Show the slots with Inventory Shortcut Widgets ([11.12](#1112-shortcut-widgets)).
 
@@ -1068,7 +1081,7 @@ The screen, item menu, shortcut, recipe menu and equipped item widgets are cover
 
 **1. Item widget.** A Widget Blueprint with parent **Inventory Item Widget**, named `W_InventoryItem`.
 - Root: an **Overlay**.
-- Add an **Image** named `Icon`, straight inside the Overlay. Set both alignments to **Center**, not Fill: the grid sizes the icon to the item's cells and turns it with the item. Anywhere else, the icon takes its texture's size, so long items stay long. Put the item widget in a **Scale Box** set to **Scale to Fit** to fit it into a slot.
+- Add an **Image** named `Icon`, straight inside the Overlay. Set both alignments to **Center**, not Fill: the grid sizes the icon to the item's cells and turns it with the item. Anywhere else, the icon takes its texture's size, so long items stay long. Put the item widget in a **Scale Box** set to **Scale to Fit** to fit it into a slot. A shortcut slot or a shortcut menu's entry can size it to the item's cells instead, with Item Cell Size ([11.12](#1112-shortcut-widgets)): leave the Scale Box out there.
 - Add a **Text Block** named `CountText`, aligned bottom right. It shows a stack's count, a count of one included, and is hidden for items that don't stack; a Stack Count display in Value Displays changes how it reads, such as x2 ([11.9](#119-numbers-on-items-value-displays)).
 - Optionally a `Highlight` widget, such as a lit frame, shown while the item is the one the highlight is on, or the one acted on. In a grid, it's how the highlight shows on items, so give it a cue beside color, such as an outline ([11.4](#114-input-and-interaction-style)).
 - Optionally a `SelectedMarker`, such as a corner badge: it shows the item acted on in a look of its own, while its item menu is open or another item is being chosen to combine with it. Untick **Highlight When Selected** then.
@@ -1331,7 +1344,7 @@ The menu closes by itself when its item leaves the inventory, and when its scree
 
 **Action Button Class** is a child of **Inventory Item Action Button**, a Modular Button, so it shows the highlight with its **Highlight Style**, as every Modular Button does: the action's name in `Label` (a Common Text), its icon in `Icon`, its key in `KeyWidget`, and `ReasonText` for why it can't run. A button made before it was a Modular Button, with its name in a `NameText`, still gets it there. **Unavailable Style** is its look while its action can't run, and **Unavailable Highlight Style**, optional, while it can't run and is the highlight, such as Unavailable Style's greyed-out look with the highlight's outline; empty uses Highlight Style. For actions held to confirm, it can have a `HoldFill`, an Image or a Progress Bar that fills as the button is held, with **Hold Progress Parameter**, **Completed Fill Time**, **Hold Fill Covers Padding** and **On Hold Progress**, Modular Button's, under Modular Button › Hold, and its action's key holds too. With Hold Fill Covers Padding, the fill reaches the button's edges under Unavailable Style's Button Padding as well. Whether an action confirms by a hold is checked again as the input method changes, as each has its own hold time: where the one in use has none, it asks with its prompt instead.
 
-**Entry Button Class** is only for entries Add Entry makes: the actions go on buttons placed by their Button Name, or else on Action Button Class buttons made in `ActionPanel`, and compiling the menu notes an Entry Button Class on a menu with actions. It warns about an action that can't be listed at all, with no button placed for it and no Action Button Class or Action Panel, and a Button Name that names no button in the designer, as the action then goes on a made button.
+**Entry Button Class** is only for entries Add Entry makes: the actions go on buttons placed by their Button Name, or else on Action Button Class buttons made in `ActionPanel`, and compiling the menu notes an Entry Button Class on a menu with actions. It warns about an action that can't be listed at all, with no button placed for it and no Action Button Class or Action Panel, a Button Name that names no button in the designer, as the action then goes on a made button, and an Assign Shortcut action without a Menu Class, as it's then never offered.
 
 With **Show Description On Screen**, on by default, what the highlighted action does shows in the screen's description line too, such as along the bottom of the screen, as console inventories say it; turn it off when the menu's own `DescriptionText` says it instead. Write each action's **Description** as what it does, such as "Use the item.", not what the item is.
 
@@ -1388,24 +1401,58 @@ An **Inventory Shortcut Widget** shows one slot of the owning player's Inventory
 
 | Part | Details |
 | --- | --- |
-| Named widgets | `ItemWidget` (your item widget), `NameText` (the slot's Display Name), `NumberText` (1 for the first slot), `EmptyMarker` (shown while empty), `KeyWidget` (a Modular Input Key Widget: the key the player has mapped to the slot's input action, which follows rebinding), `SelectedMarker` (shown while the slot is the selected one, such as a frame on a hotbar) |
-| Settings | **Slot Index**, or **Slot Tag** to follow a slot by its tag. **Right Click Clears** empties a slot that has an item; on an empty slot the right-click goes on, such as to Back with Right Mouse Button in Modular UI's Extra Back Keys. While an item is held, the inventory screen's Held Right Click decides, unless it's As Usual: its Put Back and Rotate answer a right-click on a slot on the screen, during a mouse drag too, and leave the slot as it is, on the screen or off it, so a slot drawn outside the inventory screen, such as on a HUD beside it, does nothing on a right-click while an item is held then ([11.4](#114-input-and-interaction-style)) |
+| Named widgets | `ItemWidget` (your item widget), `SlotNameText` (the slot's Display Name, under the same name a shortcut menu's entry has for it), `NumberText` (1 for the first slot), `EmptyMarker` (shown while empty), `KeyWidget` (a Modular Input Key Widget: the key the player has mapped to the slot's input action, which follows rebinding), `SelectedMarker` (shown while the slot is the selected one, such as a frame on a hotbar) |
+| Settings | **Slot Index**, or **Slot Tag** to follow a slot by its tag. **Right Click Clears** empties a slot that has an item; on an empty slot the right-click goes on, such as to Back with Right Mouse Button in Modular UI's Extra Back Keys. While an item is held, the inventory screen's Held Right Click decides, unless it's As Usual: its Put Back and Rotate answer a right-click on a slot on the screen, during a mouse drag too, and leave the slot as it is, on the screen or off it, so a slot drawn outside the inventory screen, such as on a HUD beside it, does nothing on a right-click while an item is held then ([11.4](#114-input-and-interaction-style)). **Item Cell Size**, **Item Cell Gap** and **Max Item Cells** size the slot to its item's cells (below) |
 | Events | On Shortcut Changed, On Shortcut Activated (to flash it), On Assign Refused (the held item doesn't suit the slot), On Selected Changed (the slot became the selected one, or stopped being it) |
 | Functions | Set Slot Index, Get Slot Index, Get Slot Item, Get Shortcuts. In C++, `RightClick` does what a right-click on the slot does, which the inventory screen asks it for during a mouse drag, as Slate gives no widget a press then |
+| Compile checks | A warning when Item Cell Size is set while the designer has no Inventory Item Widget named `ItemWidget`, as it then does nothing; and when the designer has a widget named `NameText` but none named `SlotNameText`: the slot's Display Name was shown in `NameText` before, so rename that widget `SlotNameText`. Checked where the Blueprint has a designer of its own |
 
 While an item is held, clicking a shortcut, pressing Accept on it or dropping a dragged item on it puts the item on the slot and puts the held item back where it was, as the slot only points at it. A drag dropped on a slot that refuses it, with On Assign Refused, puts the held item back too.
 
 **A shortcut slot and the highlight.** An Inventory Shortcut Widget is a plain Common UI button: it has no Highlight Style, and doesn't follow Modular UI's highlight rule as cells and Modular Buttons do. On a menu where the keys or a gamepad can step onto it, it takes focus, but shows only what its Style's Hovered look shows while the cursor is on it, says nothing in the description line, and with Always Show Highlight on stays unlit while the pointer is elsewhere. So it suits a HUD bar, and a slot the player fills with a click or a drop. For slots the player steps through on a menu, use a shortcut menu, below, whose entries are Modular Buttons.
 
-**Shortcut menus.** The built-in **Assign Shortcut** item action opens its **Menu Class**, a Widget Blueprint with parent **Inventory Shortcut Menu Widget**, where the screen opens item menus, replacing the item menu. It lists the player's shortcut slots: picking one puts the item on it, moving it from any other slot, and picking the slot it's on already takes it off. It's an item menu ([11.8](#118-item-menus-and-item-actions)), so beside the item it's a context menu like any other; for a modal picker, set Placement to As Designed, lay Menu Panel out in the middle of the screen, and give the root a dim full-screen backdrop. Its entries are made from **Slot Entry Class** in `EntryPanel`, one per slot in order, which is emptied each time it opens, or placed in its designer, each with its own **Slot Index**, such as a cross laid out like the D-pad. **Close On Pick**, on by default, closes it once a slot is picked; off, it stays open showing the slots as they are now. **Assign Hint**, **Clear Hint** and **Refused Hint** say in Description Text what picking the highlighted slot does, or that a slot refused the item, as **On Assign Refused** fires and the menu stays open.
+**A slot as big as its item.** An Inventory Shortcut Widget and a shortcut menu's entry, below, have the same three settings, with the same meaning, so a bar and a menu built side by side show an item the same way:
 
-An entry, a Widget Blueprint with parent **Inventory Shortcut Menu Entry**, is a Modular Button, so it shows the highlight with its **Highlight Style**, as every Modular Button does:
+| Setting | Default | Description |
+| --- | --- | --- |
+| Item Cell Size | 0 | Lays `ItemWidget` out on cells this size, as a grid does, upright however the item lies in its container: a 2 × 1 item is two cells wide, its icon unstretched, and the slot is one cell while it's empty. Match the grid's Cell Size. At 0, Item Widget has its icon's own size instead, for a slot of one fixed size: put it in a Scale Box set to Scale to Fit then. |
+| Item Cell Gap | 0 | The space between those cells, for items bigger than one cell. Match the grid's Cell Gap. Shown while Item Cell Size is set. |
+| Max Item Cells | 0 × 0 | The most cells the item covers, across and down, such as 2 × 1 for a slot that's never more than two cells wide and one tall. An item with more cells that way is drawn smaller, to fit, keeping its shape. 0 is no limit that way, so 0 × 0 shows every item at its full size. Shown while Item Cell Size is set. |
+
+With Item Cell Size set, the slot takes its size from the item, so leave the Scale Box out: use an item widget whose `Icon` sits straight inside its Overlay, as a grid's does ([11.3](#113-building-an-inventory-screen)), and let the slot size to its content. Lay the slots out so that one changing size doesn't move the others, such as each in a Canvas Panel with Size To Content, or in a Size Box as big as the biggest item shown.
+
+**Shortcut menus.** The built-in **Assign Shortcut** item action opens its **Menu Class**, a Widget Blueprint with parent **Inventory Shortcut Menu Widget**, where the screen opens item menus, replacing the item menu. Without a Menu Class the action is never offered, and compiling an item menu that lists it warns about that ([11.8](#118-item-menus-and-item-actions)). The menu lists the player's shortcut slots: picking one puts the item on it, moving it from any other slot, and picking the slot it's on already takes it off. It's an item menu, so beside the item it's a context menu like any other; for a modal picker, set Placement to As Designed, lay Menu Panel out in the middle of the screen, and give the root a dim full-screen backdrop. **Close On Pick**, on by default, closes it once a slot is picked; off, it stays open showing the slots as they are now. **Assign Hint**, **Clear Hint** and **Refused Hint** say in Description Text what picking the highlighted slot does, or that a slot refused the item, as **On Assign Refused** fires and the menu stays open.
+
+**A slot that's taken.** **Taken Slot** decides what picking a slot that holds another item does, while the menu's item is on a slot of its own:
+
+| Taken Slot | What happens |
+| --- | --- |
+| Replace (default) | The menu's item takes the slot, and the item that was on it is left on no slot. |
+| Swap | The two items trade slots, as a hotbar does when one entry is dropped on another. Where the other item doesn't suit the slot it would move to, such as one its Filter refuses, the menu's item takes the slot as Replace does. |
+
+An item on no slot always takes the slot, with either, as it has none to give in trade. **Swap Hint**, shown while Taken Slot is Swap, is what Description Text says while picking the highlighted slot would trade the two items; left empty, Assign Hint is said. The trade itself is the component's Assign Or Swap Item ([6.3](#63-inventory-shortcut-component)).
+
+**The menu's entries** are made one of two ways, never both:
+
+| Way | Set up | For |
+| --- | --- | --- |
+| Listed | Set **Slot Entry Class**, and name a panel `EntryPanel`, such as a Vertical Box. The menu makes one entry per slot in it, in order. Entry Panel is emptied each time the menu opens, so put no entries of your own in it. | Slots in a row or a column, however many the component has. |
+| Placed | Put an entry for each slot in the designer, anywhere inside Menu Panel but Entry Panel, give each its own **Slot Index**, and leave Slot Entry Class empty. A placed entry for a slot the component doesn't have is hidden, not collapsed, so the layout keeps its shape. | A layout of your own, such as the spokes of a wheel. |
+
+Compiling the menu warns about each way this goes wrong without a word: placed entries together with a Slot Entry Class (every slot would show twice, or, without an Entry Panel, the class does nothing); a Slot Entry Class without a panel named `EntryPanel`, or a menu with neither, as it then shows no slots; two placed entries with the same Slot Index; and a placed entry outside Menu Panel, which the menu doesn't count as one of its entries. **Get Slot Entry (Slot Index)** returns the entry showing a slot while the menu is open, such as to send a direction key straight to the entry on that side in a layout of your own.
+
+An entry, a Widget Blueprint with parent **Inventory Shortcut Menu Entry**, is a Modular Button, so it shows the highlight with its **Highlight Style** and with a widget named `Highlight`, as every Modular Button does:
 
 | Part | Details |
 | --- | --- |
-| Named widgets | `NumberText` (Slot Index + 1), `SlotNameText` (the slot's Display Name), `ItemWidget` (the item on the slot, hidden while it's empty), `NameText` (the item's name, or Empty Text), and `KeyWidget`, Modular Button's: the key the player has mapped to the slot, which follows rebinding. That key doesn't press the entry, which is picked with Accept or a click |
-| Settings | **Slot Index**, for entries placed in the menu's designer. **Empty Text**. **Item Cell Size** lays Item Widget out on cells as a grid does, so a 2 × 1 item is two cells wide: match the grid's Cell Size, or leave 0 for the item's icon size. **Item Cell Gap**, shown while Item Cell Size is set: match the grid's Cell Gap |
-| Events | On Shortcut Slot Shown (Shown Slot Index, Item), such as to mark the slot the item is on already |
+| Named widgets | `NumberText` (Slot Index + 1), `SlotNameText` (the slot's Display Name), `ItemWidget` (the item on the slot, hidden while it's empty), `NameText` (the item's name, or Empty Text), `EmptyMarker` (shown only while the slot is empty, as on an Inventory Shortcut Widget), and Modular Button's `Highlight` and `KeyWidget`: the key the player has mapped to the slot, which follows rebinding. That key doesn't press the entry, which is picked with Accept or a click |
+| Settings | **Slot Index**, for entries placed in the menu's designer. **Empty Text**, what `NameText` says while the slot is empty. **Item Cell Size**, **Item Cell Gap** and **Max Item Cells**, as on an Inventory Shortcut Widget (above) |
+| Events | On Shortcut Slot Shown (Shown Slot Index, Item), such as to mark the slot the item is on already. Modular Button's On Highlight Changed |
+| Compile checks | A warning when Item Cell Size is set while the designer has no Inventory Item Widget named `ItemWidget`, as it then does nothing. Checked where the Blueprint has a designer of its own |
+
+**An empty slot** can be shown two ways, and each works without the other: **Empty Text** is only what `NameText` says meanwhile, such as Empty, and `EmptyMarker` is a widget of your own shown meanwhile, such as a dimmed outline. Use both, either or neither.
+
+**The highlighted entry is drawn over the others** while the entry sits straight in a Canvas Panel: its ZOrder there is one higher while it's the highlight, so a look that reaches past the entry, such as a glow in its `Highlight` widget, isn't covered by the entries beside it. Other panels draw their children in the designer's order, whichever is the highlight.
 
 ### 11.13 The description line
 

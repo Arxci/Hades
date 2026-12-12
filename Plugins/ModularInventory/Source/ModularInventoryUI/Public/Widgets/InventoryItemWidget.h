@@ -54,9 +54,11 @@ public:
 
 	/**
 	 * Sizes the icon to the item's cells and turns it with the item. The widget itself also covers the gaps between its cells, and the
-	 * icon is centered on it, so the icon keeps its shape.
+	 * icon is centered on it, so the icon keeps its shape. Max Cells caps the cells the widget covers each way, 0 for no limit that way, such
+	 * as 2 x 1 on a slot that shows any item in at most two cells side by side: an icon bigger than them is scaled down to fit, keeping its
+	 * shape. While it shows no item, the widget covers one cell.
 	 */
-	void SetCellLayout(float InCellSize, float InCellGap, bool bInRotated);
+	void SetCellLayout(float InCellSize, float InCellGap, bool bInRotated, FIntPoint InMaxCells = FIntPoint::ZeroValue);
 
 	/**
 	 * Makes this widget stand in for the held item: it shows the held item, count and turn, and is never held or hovered itself. Each
@@ -459,6 +461,9 @@ private:
 	FInventoryItemHandle Item;
 	float CellSize = 0.0f;
 	float CellGap = 0.0f;
+
+	/** The most cells it covers each way while laid out on cells, 0 for no limit that way. */
+	FIntPoint MaxCells = FIntPoint::ZeroValue;
 	bool bRotated = false;
 	bool bHeld = false;
 	bool bPartlyHeld = false;

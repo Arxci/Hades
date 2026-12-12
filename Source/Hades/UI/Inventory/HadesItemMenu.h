@@ -22,7 +22,7 @@ class HADES_API UHadesItemMenu : public UInventoryItemMenuWidget
 public:
 	UHadesItemMenu(const FObjectInitializer& ObjectInitializer);
 
-	/** The open transition every Hades item menu shares, the quick slot menu's included. */
+	/** The item menu's open transition: a short slide and fade. */
 	static FModularUITransition MakeTransition();
 
 #if WITH_EDITOR

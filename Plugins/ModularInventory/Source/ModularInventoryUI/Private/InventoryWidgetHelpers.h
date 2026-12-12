@@ -557,4 +557,67 @@ namespace InventoryWidgets
 	{
 		return bHeldByDrag || (bSnapped && bHasTarget);
 	}
+
+	/** How an item widget laid out on cells is sized. See Get Item Cell Layout. */
+	struct FItemCellLayout
+	{
+		/** The widget's size: the cells it covers and the gaps between them, turned with the item. */
+		FVector2D Area = FVector2D::ZeroVector;
+
+		/** The icon's size before it's turned: the shape of the item's cells, so it's never stretched. */
+		FVector2D IconSize = FVector2D::ZeroVector;
+	};
+
+	/**
+	 * How an item Item Cells big, before any turn, is laid out on cells Cell Size wide and Cell Gap apart. The widget covers the item's cells,
+	 * turned with bRotated, and the gaps between them; the icon has the shape of the item's cells without the gaps, as in a grid. Max Cells
+	 * caps the cells covered each way, 0 for no limit that way, such as 2 x 1 for a slot that shows any item in at most two cells side by side:
+	 * an icon bigger than the cells covered is scaled down to fit them, keeping its shape, and never scaled up. No item, Item Cells below
+	 * 1 x 1, is one cell. With no cap, the layout is the item's own cells, whatever its size.
+	 */
+	inline FItemCellLayout GetItemCellLayout(const FIntPoint& ItemCells, const FIntPoint& MaxCells, float CellSize, float CellGap, bool bRotated)
+	{
+		const FIntPoint Cells = ItemCells.ComponentMax(FIntPoint(1, 1));
+		const FIntPoint Turned = bRotated ? FIntPoint(Cells.Y, Cells.X) : Cells;
+		const FIntPoint Covered(MaxCells.X > 0 ? FMath::Min(Turned.X, MaxCells.X) : Turned.X, MaxCells.Y > 0 ? FMath::Min(Turned.Y, MaxCells.Y) : Turned.Y);
+
+		FItemCellLayout Layout;
+		Layout.Area = FVector2D(Covered) * double(CellSize) + FVector2D(Covered - FIntPoint(1, 1)) * double(FMath::Max(0.0f, CellGap));
+
+		// At its own size the icon always fits the item's own cells, so only a cap ever scales it.
+		const FVector2D OwnSize = FVector2D(Cells) * double(CellSize);
+		const FVector2D TurnedOwnSize = bRotated ? FVector2D(OwnSize.Y, OwnSize.X) : OwnSize;
+		double Scale = 1.0;
+		if (TurnedOwnSize.X > 0.0 && TurnedOwnSize.Y > 0.0)
+		{
+			Scale = FMath::Min(1.0, FMath::Min(Layout.Area.X / TurnedOwnSize.X, Layout.Area.Y / TurnedOwnSize.Y));
+		}
+		Layout.IconSize = OwnSize * Scale;
+		return Layout;
+	}
+
+	/** What picking a slot of a shortcut menu does for the menu's item. See Get Shortcut Pick. */
+	enum class EInventoryShortcutPick : uint8
+	{
+		/** The item goes on the slot. An item already there is left without a slot. */
+		Assign,
+		/** The item is on that slot already, and comes off it. */
+		Clear,
+		/** The item and the slot's item trade slots. */
+		Swap
+	};
+
+	/**
+	 * What picking a slot of a shortcut menu does, so the menu's description and the pick itself always agree: Clear for the slot the item is
+	 * on, Item Slot; else Swap while the menu trades on a taken slot, bSwapsTakenSlot, and the Inventory Shortcut Component says the two items
+	 * would trade, bWouldSwap; else Assign.
+	 */
+	inline EInventoryShortcutPick GetShortcutPick(int32 PickedSlot, int32 ItemSlot, bool bSwapsTakenSlot, bool bWouldSwap)
+	{
+		if (PickedSlot != INDEX_NONE && PickedSlot == ItemSlot)
+		{
+			return EInventoryShortcutPick::Clear;
+		}
+		return bSwapsTakenSlot && bWouldSwap ? EInventoryShortcutPick::Swap : EInventoryShortcutPick::Assign;
+	}
 }

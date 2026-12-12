@@ -14,6 +14,7 @@
 #include "Editor/WidgetCompilerLog.h"
 #endif
 
+#include "Actions/InventoryItemActions.h"
 #include "Data/InventoryItemDefinition.h"
 #include "InputAction.h"
 #include "InventorySubsystem.h"
@@ -25,6 +26,7 @@
 #include "Widgets/InventoryItemActionButton.h"
 #include "Widgets/InventoryItemWidget.h"
 #include "Widgets/InventoryScreenWidget.h"
+#include "Widgets/InventoryShortcutMenuWidget.h"
 #include "Widgets/ModularButton.h"
 
 void UInventoryItemMenuWidget::PostLoad()
@@ -81,6 +83,15 @@ void UInventoryItemMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& Comp
 	bool bAnyInputAction = false;
 	for (const UInventoryItemAction* Action : Gathered)
 	{
+		// An Assign Shortcut action opens its Menu Class, so without one it's never offered, for any item, without a word.
+		const UInventoryItemAction_AssignShortcut* AssignShortcut = Cast<UInventoryItemAction_AssignShortcut>(Action);
+		if (AssignShortcut && !AssignShortcut->GetMenuClass())
+		{
+			const FText ShortcutActionName = Action->DisplayName.IsEmpty() ? FText::FromString(Action->GetName()) : Action->DisplayName;
+			CompileLog.Warning(FText::Format(LOCTEXT("AssignShortcutWithoutMenu", "{0}, an Assign Shortcut action, has no Menu Class, the menu that lists the shortcut slots, so it's never offered. Set its Menu Class to a shortcut menu, or remove the action."),
+				ShortcutActionName));
+		}
+
 		if (!Action || !Action->InputAction)
 		{
 			continue;

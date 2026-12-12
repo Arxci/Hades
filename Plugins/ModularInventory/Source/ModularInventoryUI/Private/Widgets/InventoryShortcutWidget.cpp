@@ -1,9 +1,14 @@
 ﻿#include "Widgets/InventoryShortcutWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
 
 #include "InventoryRegistry.h"
 #include "InventoryUISubsystem.h"
@@ -12,6 +17,36 @@
 #include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventoryItemWidget.h"
 #include "Widgets/ModularInputKeyWidget.h"
+
+#if WITH_EDITOR
+void UInventoryShortcutWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// Only where the Blueprint has a designer of its own: one made from another slot's Blueprint shows that one's designer, which was checked
+	// as it compiled.
+	if (!BlueprintWidgetTree.RootWidget)
+	{
+		return;
+	}
+
+	// Item Cell Size lays Item Widget out, so without one it would do nothing, without a word.
+	const UWidget* ItemWidgetInDesigner = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, ItemWidget));
+	if (ItemCellSize > 0.0f && !(ItemWidgetInDesigner && ItemWidgetInDesigner->IsA<UInventoryItemWidget>()))
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryShortcutWidget", "CellSizeWithoutItemWidget", "Item Cell Size is set, but the designer has no Inventory Item Widget named ItemWidget to lay out on cells, so it does nothing. Add one, or set Item Cell Size to 0."));
+	}
+
+	// The slot's name was shown in a Text Block named NameText, the name a shortcut menu's entry has for the item's name. It's SlotNameText on
+	// both now, so a widget made before that says so, rather than just showing no name.
+	const bool bHasOldName = BlueprintWidgetTree.FindWidget(FName(TEXT("NameText"))) != nullptr;
+	const bool bHasNewName = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, SlotNameText)) != nullptr;
+	if (bHasOldName && !bHasNewName)
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryShortcutWidget", "OldSlotNameText", "The designer has a widget named NameText, which no longer shows the slot's Display Name. Rename it SlotNameText, the name a shortcut menu's entry has for it too, to show the Display Name again."));
+	}
+}
+#endif
 
 void UInventoryShortcutWidget::NativeOnInitialized()
 {
@@ -137,14 +172,19 @@ void UInventoryShortcutWidget::Refresh()
 
 	if (ItemWidget)
 	{
-		// Hidden, not collapsed, so a Size Box around it keeps its size while the slot is empty. It never takes clicks itself: an item
-		// widget would start dragging the item out of its real container.
+		// Hidden, not collapsed, so it keeps its space while the slot is empty: one cell with Item Cell Size, or whatever a Size Box around it
+		// gives it. It never takes clicks itself: an item widget would start dragging the item out of its real container.
 		ItemWidget->SetItem(Item);
+		if (ItemCellSize > 0.0f)
+		{
+			// Upright, however the item lies in its container.
+			ItemWidget->SetCellLayout(ItemCellSize, ItemCellGap, /*bInRotated*/ false, MaxItemCells);
+		}
 		ItemWidget->SetVisibility(Item.IsSet() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
-	if (NameText)
+	if (SlotNameText)
 	{
-		NameText->SetText(Component ? Component->GetSlotDisplayName(ShownSlot) : FText::GetEmpty());
+		SlotNameText->SetText(Component ? Component->GetSlotDisplayName(ShownSlot) : FText::GetEmpty());
 	}
 	if (NumberText)
 	{
