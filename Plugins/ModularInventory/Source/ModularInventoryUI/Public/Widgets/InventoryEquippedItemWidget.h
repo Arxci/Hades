@@ -22,8 +22,8 @@ struct FInventoryChangeSet;
  * and whether it's active, such as a light that's on. Slots lists the equipment slots it shows, in order: the first one with an item equipped
  * is shown, such as a right hand then a left hand for whatever is in hand. It follows equipping, unequipping and the item's own changes, and
  * finds the owning player's Inventory Equipment Component again when the player's pawn changes.
- * Numbers on the item, such as a gun's rounds or a light's charge, are Item Widget's Value Displays. Subclass it in C++ to show more, such as
- * spare ammo, with Native On Refresh.
+ * A number of the item, such as the charge a light has left, shows in an Inventory Stat Widget placed in the designer, which is given the
+ * equipped item. Subclass it in C++ to show more, with Native On Refresh.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryEquippedItemWidget : public UUserWidget
@@ -50,6 +50,10 @@ public:
 	/** The owning player's equipment component, found on its pawn. */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Equipped Item")
 	UInventoryEquipmentComponent* GetEquipmentComponent() const { return Equipment.Get(); }
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+#endif
 
 protected:
 	//~ Begin UUserWidget Interface
@@ -90,8 +94,8 @@ protected:
 	FText EmptyText;
 
 	/**
-	 * The item, with its Value Displays, such as rounds or charge. Hidden, not collapsed, while nothing is equipped, so a Size Box around it
-	 * keeps its size. It never takes clicks itself, so it can't be dragged out of its slot.
+	 * The item, as its item widget draws it. Hidden, not collapsed, while nothing is equipped, so a Size Box around it keeps its size. It
+	 * never takes clicks itself, so it can't be dragged out of its slot.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Equipped Item", meta = (BindWidgetOptional))
 	TObjectPtr<UInventoryItemWidget> ItemWidget;
@@ -100,9 +104,21 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Equipped Item", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> NameText;
 
-	/** Shown only while nothing is equipped, such as a line across the empty box. */
+	/**
+	 * Shown only while nothing is equipped, such as a line across the empty box. Collapsed while an item is shown, and it never takes the
+	 * pointer. Filled Marker is its opposite.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Equipped Item", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> EmptyMarker;
+
+	/**
+	 * Optional. Shown only while an item is shown, the opposite of Empty Marker, such as the background a filled box has: the same named
+	 * widget an Inventory Shortcut Widget has. With one background in each, only one is ever drawn, so a fade never shows one through the
+	 * other. Collapsed while nothing is equipped, and it never takes the pointer. Place it beside Empty Marker, not inside it, and keep
+	 * Item Widget outside both. Without one, nothing changes.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Equipped Item", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> FilledMarker;
 
 	/** Shown only while the item is active, as Active Tag says, such as a lit dot beside a light that's on. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Equipped Item", meta = (BindWidgetOptional))

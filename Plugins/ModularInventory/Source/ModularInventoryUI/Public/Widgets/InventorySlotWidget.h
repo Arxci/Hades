@@ -23,6 +23,7 @@ struct FInventoryChangeSet;
  * one, and its Item Widget's own Highlight then only shows the item being acted on, such as while its item menu is open.
  * While the held item is aimed at the slot, Held Item Widget shows it there, where it would land, and On Placement Preview Changed says what
  * putting it down there would do.
+ * An Inventory Stat Widget placed in the designer shows a stat of the slot's item by itself, such as its count in a column of a list's rows.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventorySlotWidget : public UInventoryCellWidget
@@ -30,6 +31,10 @@ class MODULARINVENTORYUI_API UInventorySlotWidget : public UInventoryCellWidget
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+#endif
+
 	/** Points the slot at a container yourself, instead of finding Container Tag on the player. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Slot")
 	void SetContainer(FInventoryContainerHandle InContainer);
@@ -108,6 +113,12 @@ private:
 
 	/** Shows the held item in Held Item Widget while it's aimed here and drawn where it would land, and hides it otherwise. */
 	void RefreshHeldItem();
+
+	/**
+	 * Gives the slot's item to the stat widgets in the designer, counted as Item Widget counts it: what's left here while part of its stack
+	 * is held.
+	 */
+	void RefreshStatWidgets();
 
 	void HandleRegistryChanged(const FInventoryChangeSet& Changes);
 	void Refresh();

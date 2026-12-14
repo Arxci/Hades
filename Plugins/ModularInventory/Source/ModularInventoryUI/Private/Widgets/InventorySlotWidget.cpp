@@ -3,6 +3,10 @@
 #include "Components/TextBlock.h"
 #include "GameFramework/PlayerController.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 #include "Data/InventoryContainerLayout.h"
 #include "Data/InventoryItemDefinition.h"
 #include "InventorySubsystem.h"
@@ -11,6 +15,17 @@
 #include "ModularInventory.h"
 #include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventoryItemWidget.h"
+#include "Widgets/InventoryStatWidget.h"
+
+#if WITH_EDITOR
+void UInventorySlotWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// A stat widget placed in the designer shows a stat of the slot's item by itself, so one that could show nothing is named here.
+	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
+}
+#endif
 
 void UInventorySlotWidget::NativeConstruct()
 {
@@ -110,6 +125,7 @@ void UInventorySlotWidget::Refresh()
 		const UInventoryItemDefinition* Definition = Inventory ? Inventory->GetItemDefinition(Item) : nullptr;
 		NameText->SetText(Definition ? Definition->DisplayName : FText::GetEmpty());
 	}
+	RefreshStatWidgets();
 
 	if (Item != ShownItem)
 	{
@@ -146,6 +162,18 @@ void UInventorySlotWidget::HandleSlotHeldItemChanged()
 {
 	// Picked up, put down, turned, split, or taken over by a mouse drag, which may draw it under the cursor instead.
 	HandleSlotTargetChanged();
+
+	// Part of the slot's own stack being picked up, or put back, changes how many are left here.
+	RefreshStatWidgets();
+}
+
+void UInventorySlotWidget::RefreshStatWidgets()
+{
+	const FInventoryItemHandle Item = GetItem();
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	const UInventoryUISubsystem* Interaction = GetInteraction();
+	const int32 HeldCount = Interaction && Item.IsSet() && Interaction->GetHeldItem() == Item ? Interaction->GetHeldCount() : 0;
+	UInventoryStatWidget::ShowItemIn(*this, Item, InventoryWidgets::GetCountLeftInSpot(Inventory ? Inventory->GetItemCount(Item) : 0, HeldCount));
 }
 
 void UInventorySlotWidget::RefreshHeldItem()

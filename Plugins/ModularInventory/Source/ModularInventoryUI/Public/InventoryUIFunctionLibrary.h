@@ -9,8 +9,10 @@
 
 #include "InventoryUIFunctionLibrary.generated.h"
 
+class UUserWidget;
 
-/** The item widget's ways of showing numbers, for any other widget: a HUD's ammo counter, a quick slot, a crafting list. */
+
+/** Ways of showing an item's numbers from a graph, for a widget of your own, such as a counter on a HUD or a row of a crafting list. */
 UCLASS()
 class MODULARINVENTORYUI_API UInventoryUIFunctionLibrary : public UBlueprintFunctionLibrary
 {
@@ -18,16 +20,14 @@ class MODULARINVENTORYUI_API UInventoryUIFunctionLibrary : public UBlueprintFunc
 
 public:
 	/**
-	 * Works out a Value Display for an item, as an item widget would: whether it applies to the item and isn't hidden, its number, what's
-	 * full, Max 0 for no maximum, and how full it is, from 0 to 1, or 0 without a maximum. Custom sources need an item widget, so they're
-	 * always false here.
+	 * Gives an item to every Inventory Stat Widget in a widget's designer, and in the user widgets placed there, at any depth: each then
+	 * shows the first of its Stats that applies to the item, and keeps it up to date as the item changes. For a widget of your own that shows
+	 * an item, such as one on a HUD. An item widget, a slot, a shortcut widget, a shortcut menu's entry, an equipped item widget and a details
+	 * panel do this themselves, and the stat widgets inside one of those are left to it. Given a stat widget, it's Set Item. An unset item
+	 * shows nothing.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Inventory|UI", meta = (WorldContext = "WorldContextObject"))
-	static bool ResolveValueDisplay(const UObject* WorldContextObject, FInventoryItemHandle Item, const FInventoryValueDisplay& Display, float& OutValue, float& OutMax, float& OutFraction);
-
-	/** What the Value Display's Text Block would say for a number: its Format with {Value}, {Max} and {Percent} filled in. */
-	UFUNCTION(BlueprintPure, Category = "Inventory|UI")
-	static FText FormatValueDisplay(const FInventoryValueDisplay& Display, float Value, float Max);
+	UFUNCTION(BlueprintCallable, Category = "Inventory|UI", meta = (DefaultToSelf = "Widget"))
+	static void ShowItemOnStatWidgets(UUserWidget* Widget, FInventoryItemHandle Item);
 
 	/** The color for how full something is, from 0 to 1, as the colors say, such as for a bar or a number of your own. */
 	UFUNCTION(BlueprintPure, Category = "Inventory|UI")

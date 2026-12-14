@@ -899,8 +899,8 @@ FReply UModularContextMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeo
 		return FReply::Handled();
 	}
 
-	// A press that leaves the menu open, such as one it blocks or ignores, keeps focus on the highlighted entry; one that closes the menu keeps
-	// nothing.
+	// A press that leaves the menu open, such as one it blocks or ignores, keeps focus on the highlighted entry, and so does one that closes
+	// the menu, so the entry stays lit until the menu has gone, as it does when a key closes it.
 	const FKey Button = InMouseEvent.GetEffectingButton();
 	const bool bOnMenu = IsOnMenu(InMouseEvent.GetScreenSpacePosition());
 	const bool bOverlayAsks = bPromptShown && ShownPresentation == EModularPromptPresentation::Overlay;
@@ -965,8 +965,10 @@ FReply UModularContextMenuWidget::PressOutside(const FGeometry& InGeometry, cons
 	{
 		return KeepFocusThroughPress(Reply, InMouseEvent);
 	}
+
+	// The press that closes the menu keeps focus on the highlighted entry too, while the menu goes.
 	CloseMenu();
-	return FReply::Handled();
+	return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
 }
 
 bool UModularContextMenuWidget::PassPressThrough(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, FReply& OutReply)

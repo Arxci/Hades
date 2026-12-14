@@ -973,11 +973,17 @@ void UModularActivatableWidget::GiveFocusTo(UWidget& Target)
 
 bool UModularActivatableWidget::ShouldKeepFocusNow() const
 {
+	// A closing widget takes no focus back.
+	return ModularUI::ShouldMenuKeepFocus(KeepsFocusWhileOpen(), bClosing, /*bThroughPress*/ false);
+}
+
+bool UModularActivatableWidget::KeepsFocusWhileOpen() const
+{
 	// With Always Show Highlight on, every menu keeps its focus, so one highlight always shows, whatever Keep Focus says. Never while the game
 	// takes input too, so focus isn't taken from the game viewport during play. Only while this takes input, so a widget under a dialog leaves
 	// focus to the dialog, and only for the outermost of widgets placed one inside another, which keeps it for both.
 	const bool bKeeps = bKeepFocus || GetDefault<UModularUISettings>()->bAlwaysShowHighlight;
-	return bKeeps && IsActivated() && !bClosing && IsMenuNow() && IsTakingInput() && !LeavesFocusToEnclosing();
+	return bKeeps && IsActivated() && IsMenuNow() && IsTakingInput() && !LeavesFocusToEnclosing();
 }
 
 bool UModularActivatableWidget::LeavesFocusToEnclosing() const
@@ -1367,7 +1373,12 @@ FReply UModularActivatableWidget::NativeOnPreviewMouseButtonDown(const FGeometry
 {
 	// It sees a press before anything on it does, so while it's closing, nothing on it can be pressed, nor anything it keeps presses from now.
 	// Double-clicks have no preview: the input guard keeps those from it.
-	if (bClosing || KeepsPressFromContent(InMouseEvent))
+	if (bClosing)
+	{
+		// The press moves no focus either, so what was lit stays lit until the widget has gone.
+		return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
+	}
+	if (KeepsPressFromContent(InMouseEvent))
 	{
 		return FReply::Handled();
 	}
@@ -1540,7 +1551,8 @@ void UModularActivatableWidget::HandleGameWindowActiveChanged(bool bActive)
 
 // Extra Back Keys: a press reaches here, after whatever is under the cursor or has focus, only when nothing on this widget used it, so a
 // widget's own use of the key, such as a quick slot clearing on a right-click, wins, and only a press nothing used goes Back. A press that
-// stays here keeps focus where it is, as Keep Focus would give it back anyway.
+// stays here keeps focus where it is, as Keep Focus would give it back anyway, and so does one that goes Back and starts the widget's close,
+// so what was lit stays lit as the widget goes.
 FReply UModularActivatableWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	const FReply Reply = GoBackForUnusedPress(Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent), InMouseEvent.GetEffectingButton());
@@ -1571,9 +1583,11 @@ FReply UModularActivatableWidget::GoBackForUnusedPress(const FReply& Reply, cons
 
 FReply UModularActivatableWidget::KeepFocusThroughPress(const FReply& Reply, const FPointerEvent& Press) const
 {
-	// A press that gives focus to something, such as a text box, moves it there, and one that clears focus clears it. Going Back or closing,
-	// nothing is kept.
-	if (Reply.GetUserFocusRecepient().IsValid() || Reply.ShouldReleaseUserFocus() || !ShouldKeepFocusNow())
+	// A press that gives focus to something, such as a text box, moves it there, and one that clears focus clears it. While the widget
+	// closes, the press that closes it included, focus stays where it is, as it does when a key closes the widget; once it has closed, as it
+	// has after a close with nothing to play, it's no longer open and nothing is kept.
+	if (Reply.GetUserFocusRecepient().IsValid() || Reply.ShouldReleaseUserFocus()
+		|| !ModularUI::ShouldMenuKeepFocus(KeepsFocusWhileOpen(), bClosing, /*bThroughPress*/ true))
 	{
 		return Reply;
 	}

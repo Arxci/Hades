@@ -16,8 +16,9 @@ class UTextBlock;
 
 /**
  * One shortcut slot in a shortcut menu, a Modular Button: its key, its number and name, and the item on it now. It shows the highlight as every
- * Modular Button does, with Highlight Style and a widget named Highlight. Key Widget, Modular Button's, shows the slot's key, which follows
- * rebinding, without that key pressing the entry: the entry is picked with Accept or a click.
+ * Modular Button does, with Highlight Style and a widget named Highlight, and, for an empty slot that should light differently, a widget
+ * named EmptyHighlight in Highlight's place. Key Widget, Modular Button's, shows the slot's key, which follows rebinding, without that key
+ * pressing the entry: the entry is picked with Accept or a click.
  * With Item Cell Size, its item is laid out on cells as in an inventory grid, so the entry is as big as the item's cells, up to Max Item Cells,
  * and one cell while the slot is empty: the same three settings an Inventory Shortcut Widget has.
  * Placed straight in a Canvas Panel, it's drawn over the entries beside it while it's the highlight, so a look that reaches past it, such as a
@@ -41,13 +42,17 @@ public:
 protected:
 	//~ Begin UUserWidget Interface
 	virtual void NativePreConstruct() override;
+	virtual void NativeConstruct() override;
 	//~ End UUserWidget Interface
 
 	//~ Begin UModularButton Interface
 	/** The slot's input action, whose key the player has mapped to the slot, for Key Widget. */
 	virtual const UInputAction* GetKeyWidgetInputAction() const override;
 
-	/** Draws the entry over the ones beside it while it's the highlight. */
+	/** Highlight shows while the entry is the highlight, except on an empty slot of an entry with an Empty Highlight, which shows then. */
+	virtual bool ShouldShowHighlightWidget() const override;
+
+	/** Draws the entry over the ones beside it while it's the highlight, and shows Empty Highlight on an empty slot. */
 	virtual void NativeOnHighlightChanged(bool bIsHighlighted) override;
 	//~ End UModularButton Interface
 
@@ -83,10 +88,30 @@ protected:
 
 	/**
 	 * Shown only while the slot is empty, such as a dimmed outline: the same named widget an Inventory Shortcut Widget has. It's a widget of
-	 * your own, where Empty Text is only what Name Text says meanwhile, so either works without the other, and both can be used.
+	 * your own, where Empty Text is only what Name Text says meanwhile, so either works without the other, and both can be used. Collapsed
+	 * while the slot holds an item, and it never takes the pointer. Filled Marker is its opposite.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> EmptyMarker;
+
+	/**
+	 * Optional. Shown only while the slot holds an item, the opposite of Empty Marker, such as the background a filled slot has: the same
+	 * named widget an Inventory Shortcut Widget has. With one background in each, only one is ever drawn, so a fade of the menu never shows
+	 * one through the other. Collapsed while the slot is empty, and it never takes the pointer. Place it beside Empty Marker, not inside it,
+	 * and keep Item Widget outside both. Without one, nothing changes.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> FilledMarker;
+
+	/**
+	 * Optional. The lit look of an empty slot, where it should differ from a filled one's: while the entry is the highlight and its slot is
+	 * empty, this shows and Modular Button's Highlight stays hidden; on a filled slot, Highlight shows and this stays hidden. Without one,
+	 * Highlight shows for both. Hidden keeps its space, so nothing moves, and it never takes the pointer. In the designer it shows as you
+	 * left it. Empty Marker and Filled Marker say what the slot holds; Highlight and Empty Highlight say the entry is the highlight, so keep
+	 * it outside Filled Marker and Highlight. Highlight Style, if the entry has one, shows on both.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> EmptyHighlight;
 
 	/** What Name Text says while the slot is empty. For a picture or an outline instead, name a widget EmptyMarker. */
 	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry")
@@ -113,9 +138,15 @@ protected:
 	FIntPoint MaxItemCells = FIntPoint::ZeroValue;
 
 private:
+	/** Shows Empty Highlight while the entry is the highlight and its slot is empty, and hides it otherwise. */
+	void RefreshEmptyHighlight();
+
 	/** The slot's input action, whose key Key Widget shows. It isn't the entry's own, so the key doesn't press the entry. */
 	UPROPERTY(Transient)
 	TObjectPtr<const UInputAction> SlotInputAction;
+
+	/** The slot shown last holds an item, which says whether Highlight or Empty Highlight lights. */
+	bool bSlotFilled = false;
 
 	/** Its ZOrder in a Canvas Panel is one higher than in the designer, while it's the highlight. */
 	bool bDrawnOnTop = false;

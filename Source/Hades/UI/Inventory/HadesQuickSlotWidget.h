@@ -2,17 +2,16 @@
 
 #include "CoreMinimal.h"
 
-#include "InventoryUITypes.h"
 #include "Widgets/InventoryShortcutWidget.h"
 
 #include "HadesQuickSlotWidget.generated.h"
 
-class UTextBlock;
 class UWidgetAnimation;
 
 
 /**
- * One of the player's quick slots, such as in the HUD: the plugin's shortcut slot, with a gun's rounds and whether its weapon is in hand.
+ * One of the player's quick slots, such as in the HUD: the plugin's shortcut slot, with whether its weapon is in hand. It shows the weapon
+ * and no numbers: the rounds of the gun in hand belong beside the slots, not on them.
  * Its tile is as big as the weapon's cells, up to two cells wide and one tall, with Item Cell Size set, and one cell while it's empty.
  * While its weapon is in hand, a widget named InHandMarker shows, an animation named InHandAnimation loops, and the slot is drawn over the
  * slots beside it in a Canvas Panel, so the lit look needs no graph.
@@ -38,11 +37,12 @@ protected:
 	//~ Begin UInventoryShortcutWidget Interface
 	virtual void NativeOnRefresh(FInventoryItemHandle Item) override;
 	virtual void NativeOnAssignRefused(FInventoryItemHandle Item) override;
-	virtual bool ShouldRefreshFor(const FInventoryChangeSet& Changes) const override;
 	//~ End UInventoryShortcutWidget Interface
 
 	/**
-	 * The slot's weapon was taken in hand, or put away. For anything In Hand Marker and In Hand Animation can't do: both work without it.
+	 * The slot's weapon was taken in hand, or put away. For anything In Hand Marker and In Hand Animation can't do, such as hiding the unlit
+	 * tile while the lit one shows: both work without it. It also fires with false as a slot whose weapon is in hand leaves the screen, so
+	 * whatever it changed on true is put back on a HUD that's shown again.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Quick Slot")
 	void OnInHandChanged(bool bIsInHand);
@@ -61,17 +61,6 @@ protected:
 	 */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Quick Slot", meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> InHandAnimation;
-
-	/** The rounds in a gun on the slot, colored by how full it is. Collapsed for anything else. */
-	UPROPERTY(BlueprintReadOnly, Category = "Quick Slot", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> AmmoText;
-
-	/** The rounds for that gun in the inventory, such as "/30". */
-	UPROPERTY(BlueprintReadOnly, Category = "Quick Slot", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> SpareAmmoText;
-
-	UPROPERTY(EditAnywhere, Category = "Quick Slot")
-	FInventoryMeterColors AmmoColors;
 
 private:
 	/** Shows In Hand Marker, plays In Hand Animation and draws the slot over the ones beside it, or undoes all three, as In Hand says. */

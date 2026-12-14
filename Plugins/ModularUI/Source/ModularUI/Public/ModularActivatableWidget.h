@@ -125,7 +125,8 @@ public:
 	/**
 	 * Whether it takes back focus it loses now: Keep Focus is on, or Always Show Highlight is (Project Settings > Plugins > Modular UI >
 	 * Highlight); its Input Config is Menu or Default; it's open, not closing and taking input; only the UI takes input; and no open Modular
-	 * Activatable Widget around it takes input, which keeps focus for both.
+	 * Activatable Widget around it takes input, which keeps focus for both. While it closes it takes no focus back, but a mouse press it
+	 * answers still leaves focus where it is: see Keep Focus Through Press.
 	 */
 	bool ShouldKeepFocusNow() const;
 
@@ -395,6 +396,9 @@ protected:
 	 * give it to this widget itself or to something outside it; one inside it that takes focus, such as a focusable list or scroll box, still
 	 * takes it. The reply keeping focus is handled, as Slate reads a focus request only from the reply that ends a press. Native On Mouse
 	 * Button Down uses it; call it in a subclass that answers presses itself.
+	 * A press that starts the widget's close, such as a right-click going Back or a click off a menu, keeps focus where it is too, and so
+	 * does a press while it closes, so what was lit stays lit until the widget has gone, as it does when a key closes it: call this after
+	 * the close has started. A widget that closed at once is no longer open, and keeps nothing.
 	 */
 	FReply KeepFocusThroughPress(const FReply& Reply, const FPointerEvent& Press) const;
 
@@ -666,6 +670,13 @@ private:
 
 	/** Whether an open Modular Activatable Widget around this one, such as the screen a page is on, takes input, and so returns focus for both. */
 	bool LeavesFocusToEnclosing() const;
+
+	/**
+	 * Everything Should Keep Focus Now asks but whether it's closing: Keep Focus or Always Show Highlight is on, it's open, a menu now and
+	 * taking input, and no open Modular Activatable Widget around it takes input. Keep Focus Through Press asks it too, for a press that
+	 * closes the widget or comes while it closes.
+	 */
+	bool KeepsFocusWhileOpen() const;
 
 	// Input: the player's bound actions are watched while it's open, so focus comes back where it was as it takes input again, such as once a
 	// dialog over it closes.

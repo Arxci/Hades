@@ -11,6 +11,7 @@ class UInventoryItemDefinition;
 class UInventorySubsystem;
 class USoundBase;
 class UTexture2D;
+struct FInventoryItemPreview;
 
 
 UENUM(BlueprintType)
@@ -384,118 +385,32 @@ struct MODULARINVENTORYUI_API FInventoryMeterColors
 };
 
 
-/** Where a value display's number comes from. */
+/** Where a stat's number comes from. */
 UENUM(BlueprintType)
 enum class EInventoryValueSource : uint8
 {
-	/** A tag value, such as ammo, charges or durability. Shown only for items that have it, their definition's included. */
+	/** A number stored on the item under a tag, such as charges or durability. Shown only for items that have it, their definition's included. */
 	TagValue,
-	/** How many are in the stack. Shown only for items that stack. */
+	/** How many are in the stack. The stat's Count says which items show it. */
 	StackCount,
 	/**
-	 * A number the item widget works out itself, in Resolve Custom Value, such as from a fragment, or from other items like the spare ammo
-	 * held for a weapon. Tag says which number it is, so one function can serve several displays.
+	 * A number the stat widget works out itself, in its Resolve Custom Value, such as from a fragment, or from other items in the inventory. Tag
+	 * says which number it is, so one function can serve several.
 	 */
 	Custom
 };
 
 
-/**
- * A number an item widget shows, such as ammo, charges, durability or a stack's count, in Text Blocks and a Progress Bar you name in its
- * designer. Each is shown only for the items it applies to. Displays in the same Group take turns, so one spot can show whichever number an
- * item has, each in its own widgets. Displays naming the same widget share it: the first that applies shows there. A named widget no shown
- * display claims is collapsed.
- */
-USTRUCT(BlueprintType)
-struct MODULARINVENTORYUI_API FInventoryValueDisplay
+/** Which items a stat whose Source is Stack Count shows a count for. */
+UENUM(BlueprintType)
+enum class EInventoryStatCount : uint8
 {
-	GENERATED_BODY()
-
-	/**
-	 * Whether it applies to a real item, and if so, its number and what's full, Max 0 for no maximum. False for an item it doesn't apply
-	 * to, or while it's hidden by Hide Single or Hide When Full. Count is the stack count to show, such as part of a stack being moved.
-	 * Custom numbers need the item widget, so they're always false here.
-	 */
-	bool Resolve(const UInventorySubsystem& Inventory, FInventoryItemHandle Item, int32 Count, float& OutValue, float& OutMax) const;
-
-	/** Whether Hide When Full hides it at this number. */
-	bool IsHiddenAt(float Value, float Max) const { return bHideWhenFull && Max > 0.0f && Value >= Max; }
-
-	/** What its Text Block says for a number: Format with {Value}, {Max} and {Percent} filled in. */
-	FText FormatText(float Value, float Max) const;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	EInventoryValueSource Source = EInventoryValueSource::TagValue;
-
-	/** The tag value shown, such as Item.Stat.Durability. With a Custom source, it names the number for Resolve Custom Value. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "Source != EInventoryValueSource::StackCount", EditConditionHides))
-	FGameplayTag Tag;
-
-	/**
-	 * The tag value that's full, such as Item.Stat.Capacity, for the meter, the tint, {Max} and {Percent}, with the bonuses of attachments and
-	 * sockets, such as an extended magazine's. Without it, or for items without it, the value the definition starts Tag at is full.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "Source == EInventoryValueSource::TagValue", EditConditionHides))
-	FGameplayTag MaxTag;
-
-	/**
-	 * Adds attachments' and sockets' bonuses to the value, as for a stat such as damage. Off, it's the item's own, as for ammo or durability.
-	 * Stats in a details panel always include them: tick it for a number also listed as a stat, such as damage, so the two match.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "Source == EInventoryValueSource::TagValue", EditConditionHides))
-	bool bIncludeBonuses = false;
-
-	/** Only items that match show it, such as only weapons, by their tags. Empty shows it for every item with the value. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	FInventoryItemQuery ItemFilter;
-
-	/**
-	 * Displays with the same Group take turns: only the first in the list that applies to the item shows, and every other in the group
-	 * hides all its widgets. For one spot that shows whichever number an item has, each in its own widgets, such as a corner showing a
-	 * weapon's ammo in one Text Block, else a tool's charge as a bar, else a stack's count in another Text Block. None never takes turns.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	FName Group;
-
-	/**
-	 * The name of a Text Block in the item widget's designer that shows the number. CountText, the default, takes the item widget's Count Text
-	 * over: from then on, Count Text shows only what Value Displays show there, so give it a Stack Count display too for stacks to show their
-	 * count. Set None, or another Text Block, for a display that only fills a bar. None shows no number.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	FName TextWidget = TEXT("CountText");
-
-	/** What the Text Block says. {Value} is the number, {Max} what's full, and {Percent} how full it is, out of 100. Such as x{Value}, or {Value}/{Max}. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	FText Format = INVTEXT("{Value}");
-
-	/** Decimal places {Value} and {Max} show at most, such as 1 for a weight of 2.5. 0 rounds them to whole numbers. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0", ClampMax = "3"))
-	int32 FractionalDigits = 0;
-
-	/** The name of a Progress Bar in the designer, filled to how full the value is, such as a durability bar. None shows no bar. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	FName MeterWidget;
-
-	/** The name of any widget in the designer shown only while this value is, such as a darker patch behind the number. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	FName FrameWidget;
-
-	/** A stack of one shows no count, so only real stacks show a number. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "Source == EInventoryValueSource::StackCount", EditConditionHides))
-	bool bHideSingle = false;
-
-	/** Not shown while full, so only spent or worn items show it, such as a knife's durability. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bHideWhenFull = false;
-
-	/** Colors the Text Block and the bar by how full the value is, such as green when full and red when empty. Off, they keep the designer's colors. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bTintByFullness = false;
-
-	/** The colors Tint By Fullness picks from, by how full the value is. Shown while Tint By Fullness is on. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bTintByFullness", EditConditionHides))
-	FInventoryMeterColors Colors;
+	/** Only a stack of two or more. A single item shows no count. */
+	StacksAboveOne UMETA(DisplayName = "Stacks above one"),
+	/** Every item that can stack, so a single one reads 1. An item that can't stack shows no count. */
+	ItemsThatStack UMETA(DisplayName = "Items that can stack"),
+	/** Every item, so one that can't stack reads 1 too, such as in a list with a count on every row. */
+	EveryItem UMETA(DisplayName = "Every item")
 };
 
 
@@ -514,52 +429,74 @@ struct MODULARINVENTORYUI_API FInventoryTagColor
 };
 
 
-/** A tag value listed in an item's details, such as Damage from Item.Damage. */
+/**
+ * A number of an item that an Inventory Stat Widget shows, as text, as a bar, or both: a tag value such as durability, a stack's count, or a
+ * number the game works out. A stat widget's Stats lists what may show in one spot, in order, and a details panel's Stats lists an item's
+ * stats as rows. Each is shown only for the items it applies to.
+ */
 USTRUCT(BlueprintType)
 struct MODULARINVENTORYUI_API FInventoryStatDisplay
 {
 	GENERATED_BODY()
 
 	/**
-	 * The tag value listed, such as Item.Stat.Damage, with the bonuses of the item's attachments and sockets, such as a scope's. Items without
-	 * this tag value leave the stat out.
+	 * Whether the stat shows for a real item, and if so its number and what's full, Max 0 for no maximum: the item matches Item Filter and has
+	 * the number, and neither Hide When Zero nor Hide When Full hides it. Shown Count is how many of the item to count, such as what's left of
+	 * a stack while part of it is held. A Custom number needs a stat widget, so it's always false here.
 	 */
+	bool Resolve(const UInventorySubsystem& Inventory, FInventoryItemHandle Item, int32 ShownCount, float& OutValue, float& OutMax) const;
+
+	/** As Resolve, for a preview, which has no item: its definition, its count and its tag values stand in for one. */
+	bool ResolvePreview(const FInventoryItemPreview& Preview, float& OutValue, float& OutMax) const;
+
+	/**
+	 * Whether a Stack Count stat shows a count for Shown Count of an item whose stack holds Max Stack Size at most, as Count says: Stacks Above
+	 * One only from two up, Items That Can Stack for every item that can stack, a single one included, and Every Item always.
+	 */
+	bool ShowsCount(int32 ShownCount, int32 MaxStackSize) const;
+
+	/** Whether Hide When Zero or Hide When Full hides the stat at this number. Max 0 is no maximum, which is never full. */
+	bool IsHiddenAt(float Value, float Max) const;
+
+	/**
+	 * Whether the stat shows for every item there is, so one listed after it in a stat widget's Stats can never show: a Stack Count with Count
+	 * set to Every Item, no Item Filter, and no Hide When Full.
+	 */
+	bool ShowsForEveryItem() const;
+
+	/**
+	 * Whether the stat's number can move without its item changing, so whatever shows it works it out again on every change to any item: a
+	 * Custom number, which a game may work out from other items.
+	 */
+	bool MayChangeWithOtherItems() const;
+
+	/**
+	 * What the stat's Value Text says for a number: Format with {Value}, {Max} and {Percent} filled in, or with Format empty, the number, or
+	 * the stat widget's Max Format with a maximum.
+	 */
+	FText FormatText(float Value, float Max, const FText& MaxFormat) const;
+
+	/** Where the number comes from. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	EInventoryValueSource Source = EInventoryValueSource::TagValue;
+
+	/**
+	 * The tag value shown, such as Item.Stat.Durability, with the bonuses of the item's attachments and sockets. Items without this tag value
+	 * leave the stat out. With a Custom source, it names the number for the stat widget's Resolve Custom Value.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "Source != EInventoryValueSource::StackCount", EditConditionHides))
 	FGameplayTag Tag;
+
+	/**
+	 * Which items show a count: only a stack of two or more, every item that can stack, so a single one reads 1, or every item, so one that
+	 * can't stack reads 1 too. Shown while Source is Stack Count.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (DisplayName = "Count", EditCondition = "Source == EInventoryValueSource::StackCount", EditConditionHides))
+	EInventoryStatCount CountRule = EInventoryStatCount::ItemsThatStack;
 
 	/** The stat's name, in the stat widget's Label Text, such as Damage. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FText Label;
-
-	/** Only items that match list it, such as Fire Rate only for weapons, by their tags. Empty lists it for every item with the value. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	FInventoryItemQuery ItemFilter;
-
-	/** Left out while the value is 0, such as a resistance the item doesn't give. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bHideWhenZero = false;
-
-	/** Shows the value out of its maximum, such as durability: Max Tag's value, or else the value the definition starts Tag at. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bShowMax = false;
-
-	/**
-	 * The tag value that's the maximum, such as Item.Stat.MaxDurability, with the bonuses of attachments and sockets. Without it, or for items
-	 * without it, the value the definition starts Tag at is the maximum. Shown while Show Max is on.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bShowMax", EditConditionHides))
-	FGameplayTag MaxTag;
-
-	/** Less is better, such as weight or reload time, so a comparison colors the difference the other way. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
-	bool bLowerIsBetter = false;
-
-	/**
-	 * Decimal places the value, its maximum and a comparison's difference show at most, such as 1 for a weight of 2.5. 0 rounds them to whole
-	 * numbers. Halves round away from zero, as value displays round them, so one value reads the same on an item and in its details.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0", ClampMax = "3"))
-	int32 FractionalDigits = 0;
 
 	/**
 	 * What the stat's Value Text says, such as {Value}% or {Value} kg. {Value} is the value, and with Show Max, {Max} is its maximum and
@@ -567,6 +504,55 @@ struct MODULARINVENTORYUI_API FInventoryStatDisplay
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FText Format;
+
+	/**
+	 * Reads what's full as well as the value, such as durability out of its maximum: it fills the stat widget's Bar, and gives {Max} and
+	 * {Percent}. For a tag value, that's Max Tag's value, or else the value the definition starts Tag at; for a stack's count, the most the
+	 * stack holds where it is.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
+	bool bShowMax = false;
+
+	/**
+	 * The tag value that's the maximum, such as Item.Stat.MaxDurability, with the bonuses of attachments and sockets. Without it, or for items
+	 * without it, the value the definition starts Tag at is the maximum. Shown while Show Max is on and Source is Tag Value.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bShowMax && Source == EInventoryValueSource::TagValue", EditConditionHides))
+	FGameplayTag MaxTag;
+
+	/** Left out while the value is full, so only a spent or worn item shows it, such as durability once it's used. Shown while Show Max is on. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bShowMax", EditConditionHides))
+	bool bHideWhenFull = false;
+
+	/**
+	 * Colors the stat widget's Value Text and Bar by how full the value is, such as green when full and red when empty. Off, they keep the
+	 * designer's colors. Shown while Show Max is on.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bShowMax", EditConditionHides))
+	bool bTintByFullness = false;
+
+	/** The colors Tint By Fullness picks from, by how full the value is. Shown while Show Max and Tint By Fullness are on. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "bShowMax && bTintByFullness", EditConditionHides))
+	FInventoryMeterColors Colors;
+
+	/** Only items that match show it, by their tags, such as a freshness only for items tagged as food. Empty shows it for every item with the number. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Inventory UI")
+	FInventoryItemQuery ItemFilter;
+
+	/**
+	 * Decimal places the value, its maximum and a comparison's difference show at most, such as 1 for a weight of 2.5. 0 rounds them to whole
+	 * numbers. Halves round away from zero.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Inventory UI", meta = (ClampMin = "0", ClampMax = "3"))
+	int32 FractionalDigits = 0;
+
+	/** Left out while the value is 0, such as a resistance the item doesn't give. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Inventory UI")
+	bool bHideWhenZero = false;
+
+	/** Less is better, such as weight or a cooldown, so a details panel's comparison colors the difference the other way. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Inventory UI")
+	bool bLowerIsBetter = false;
 };
 
 
@@ -613,6 +599,12 @@ struct MODULARINVENTORYUI_API FInventoryItemPreview
 
 	/** The value of Tag, from Tag Values or else the definition's. False when neither has it. */
 	bool FindTagValue(const FGameplayTag& Tag, float& OutValue) const;
+
+	/**
+	 * Whether the preview matches Filter, as an item made from it would: by its definition, its definition's tags and its tag values. A
+	 * preview has no item, so those stand in for one. An empty filter matches every preview.
+	 */
+	bool Matches(const FInventoryItemQuery& Filter) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<UInventoryItemDefinition> Definition;

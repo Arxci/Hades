@@ -16,6 +16,7 @@
 #include "Shortcuts/InventoryShortcutComponent.h"
 #include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventoryItemWidget.h"
+#include "Widgets/InventoryStatWidget.h"
 #include "Widgets/ModularInputKeyWidget.h"
 
 #if WITH_EDITOR
@@ -36,6 +37,13 @@ void UInventoryShortcutWidget::ValidateCompiledWidgetTree(const UWidgetTree& Blu
 	{
 		CompileLog.Warning(NSLOCTEXT("InventoryShortcutWidget", "CellSizeWithoutItemWidget", "Item Cell Size is set, but the designer has no Inventory Item Widget named ItemWidget to lay out on cells, so it does nothing. Add one, or set Item Cell Size to 0."));
 	}
+
+	// A marker placed inside the other one never shows, without a word.
+	InventoryWidgets::WarnOfSlotMarkerPlacement(BlueprintWidgetTree, CompileLog, GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, FilledMarker),
+		GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, EmptyMarker), GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, ItemWidget));
+
+	// A stat widget placed in the designer shows a stat of the slot's item by itself, so one that could show nothing is named here.
+	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
 
 	// The slot's name was shown in a Text Block named NameText, the name a shortcut menu's entry has for the item's name. It's SlotNameText on
 	// both now, so a widget made before that says so, rather than just showing no name.
@@ -194,6 +202,10 @@ void UInventoryShortcutWidget::Refresh()
 	{
 		EmptyMarker->SetVisibility(Item.IsSet() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+	if (FilledMarker)
+	{
+		FilledMarker->SetVisibility(Item.IsSet() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 	if (KeyWidget)
 	{
 		KeyWidget->SetInputAction(Component && ShownSlot != INDEX_NONE ? Component->GetSlotInputAction(ShownSlot) : nullptr);
@@ -204,6 +216,9 @@ void UInventoryShortcutWidget::Refresh()
 	{
 		SelectedMarker->SetVisibility(bShouldSelect ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
+
+	// Stat widgets in the designer show the slot's item by themselves.
+	UInventoryStatWidget::ShowItemIn(*this, Item);
 
 	NativeOnRefresh(Item);
 	if (Item != ShownItem || !bShownOnce)

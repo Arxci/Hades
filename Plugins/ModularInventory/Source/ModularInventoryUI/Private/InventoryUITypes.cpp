@@ -1,5 +1,7 @@
 #include "InventoryUITypes.h"
 
+#include "Algo/AllOf.h"
+
 #include "Data/InventoryItemDefinition.h"
 #include "InventorySubsystem.h"
 
@@ -23,7 +25,7 @@ FLinearColor FInventoryMeterColors::Pick(float Fraction) const
 	return Alpha < 0.5f ? FMath::Lerp(Low, Partly, Alpha * 2.0f) : FMath::Lerp(Partly, Full, (Alpha - 0.5f) * 2.0f);
 }
 
-bool FInventoryValueDisplay::Resolve(const UInventorySubsystem& Inventory, FInventoryItemHandle Item, int32 Count, float& OutValue, float& OutMax) const
+bool FInventoryStatDisplay::Resolve(const UInventorySubsystem& Inventory, FInventoryItemHandle Item, int32 ShownCount, float& OutValue, float& OutMax) const
 {
 	OutValue = 0.0f;
 	OutMax = 0.0f;
@@ -35,26 +37,27 @@ bool FInventoryValueDisplay::Resolve(const UInventorySubsystem& Inventory, FInve
 
 	switch (Source)
 	{
-	case EInventoryValueSource::StackCount:
-	{
-		// As high as it stacks where it is, its container's stack bonuses counted.
-		const int32 MaxStackSize = Inventory.GetMaxStackSize(Item);
-		if (MaxStackSize <= 1 || (bHideSingle && Count <= 1))
-		{
-			return false;
-		}
-		OutValue = static_cast<float>(Count);
-		OutMax = static_cast<float>(MaxStackSize);
-		break;
-	}
 	case EInventoryValueSource::TagValue:
+		// With the bonuses of attachments and sockets, so a stat reads the same wherever it's shown.
 		if (!Tag.IsValid() || !Inventory.HasTagValue(Item, Tag))
 		{
 			return false;
 		}
-		OutValue = bIncludeBonuses ? Inventory.GetEffectiveTagValue(Item, Tag) : Inventory.GetTagValue(Item, Tag);
-		OutMax = Inventory.GetTagValueMax(Item, Tag, MaxTag);
+		OutValue = Inventory.GetEffectiveTagValue(Item, Tag);
+		OutMax = bShowMax ? Inventory.GetTagValueMax(Item, Tag, MaxTag) : 0.0f;
 		break;
+	case EInventoryValueSource::StackCount:
+	{
+		// As high as it stacks where it is, its container's stack bonuses counted.
+		const int32 MaxStackSize = Inventory.GetMaxStackSize(Item);
+		if (!ShowsCount(ShownCount, MaxStackSize))
+		{
+			return false;
+		}
+		OutValue = static_cast<float>(ShownCount);
+		OutMax = bShowMax ? static_cast<float>(MaxStackSize) : 0.0f;
+		break;
+	}
 	case EInventoryValueSource::Custom:
 		return false;
 	}
@@ -62,16 +65,89 @@ bool FInventoryValueDisplay::Resolve(const UInventorySubsystem& Inventory, FInve
 	return !IsHiddenAt(OutValue, OutMax);
 }
 
-FText FInventoryValueDisplay::FormatText(float Value, float Max) const
+bool FInventoryStatDisplay::ResolvePreview(const FInventoryItemPreview& Preview, float& OutValue, float& OutMax) const
 {
-	// Halves round away from zero, as whole numbers always have here.
+	OutValue = 0.0f;
+	OutMax = 0.0f;
+	const UInventoryItemDefinition* Definition = Preview.Definition;
+	if (!Definition || !Preview.Matches(ItemFilter))
+	{
+		return false;
+	}
+
+	switch (Source)
+	{
+	case EInventoryValueSource::TagValue:
+		// Filled the way the registry fills an item's: the maximum is Max Tag's value, or else the value the definition starts Tag at.
+		if (!Tag.IsValid() || !Preview.FindTagValue(Tag, OutValue))
+		{
+			return false;
+		}
+		if (bShowMax && (!MaxTag.IsValid() || !Preview.FindTagValue(MaxTag, OutMax)))
+		{
+			const FInventoryTagValue* Starting = Definition->FindTagValue(Tag);
+			OutMax = Starting ? Starting->Value : 0.0f;
+		}
+		break;
+	case EInventoryValueSource::StackCount:
+	{
+		const int32 MaxStackSize = Definition->GetMaxStackSize();
+		if (!ShowsCount(Preview.Count, MaxStackSize))
+		{
+			return false;
+		}
+		OutValue = static_cast<float>(Preview.Count);
+		OutMax = bShowMax ? static_cast<float>(MaxStackSize) : 0.0f;
+		break;
+	}
+	case EInventoryValueSource::Custom:
+		return false;
+	}
+
+	return !IsHiddenAt(OutValue, OutMax);
+}
+
+bool FInventoryStatDisplay::ShowsCount(int32 ShownCount, int32 MaxStackSize) const
+{
+	if (CountRule == EInventoryStatCount::EveryItem)
+	{
+		return true;
+	}
+
+	// An item that can't stack has no count to show, and Stacks Above One leaves a single item out as well.
+	return MaxStackSize > 1 && (CountRule == EInventoryStatCount::ItemsThatStack || ShownCount > 1);
+}
+
+bool FInventoryStatDisplay::IsHiddenAt(float Value, float Max) const
+{
+	return (bHideWhenZero && FMath::IsNearlyZero(Value)) || (bHideWhenFull && Max > 0.0f && Value >= Max);
+}
+
+bool FInventoryStatDisplay::ShowsForEveryItem() const
+{
+	return Source == EInventoryValueSource::StackCount && CountRule == EInventoryStatCount::EveryItem && ItemFilter.IsEmpty() && !(bShowMax && bHideWhenFull);
+}
+
+bool FInventoryStatDisplay::MayChangeWithOtherItems() const
+{
+	return Source == EInventoryValueSource::Custom;
+}
+
+FText FInventoryStatDisplay::FormatText(float Value, float Max, const FText& MaxFormat) const
+{
+	// Halves round away from zero, so one value reads the same wherever it's shown.
 	FNumberFormattingOptions NumberFormat;
 	NumberFormat.SetMinimumFractionalDigits(0).SetMaximumFractionalDigits(FMath::Clamp(FractionalDigits, 0, 3)).SetRoundingMode(ERoundingMode::HalfFromZero);
-	const float Fraction = Max > 0.0f ? FMath::Clamp(Value / Max, 0.0f, 1.0f) : 0.0f;
-	return FText::FormatNamed(Format,
-		TEXT("Value"), FText::AsNumber(Value, &NumberFormat),
-		TEXT("Max"), FText::AsNumber(Max, &NumberFormat),
-		TEXT("Percent"), FText::AsNumber(FMath::RoundToInt(Fraction * 100.0f)));
+	const FText ValueAsText = FText::AsNumber(Value, &NumberFormat);
+	const FText MaxAsText = FText::AsNumber(Max, &NumberFormat);
+
+	// The stat's own Format, such as {Value}%, or else the stat widget's: the value, or Max Format with a maximum.
+	if (!Format.IsEmpty())
+	{
+		const int32 Percent = Max > 0.0f ? FMath::RoundToInt(FMath::Clamp(Value / Max, 0.0f, 1.0f) * 100.0f) : 0;
+		return FText::FormatNamed(Format, TEXT("Value"), ValueAsText, TEXT("Max"), MaxAsText, TEXT("Percent"), FText::AsNumber(Percent));
+	}
+	return Max > 0.0f ? FText::FormatNamed(MaxFormat, TEXT("Value"), ValueAsText, TEXT("Max"), MaxAsText) : ValueAsText;
 }
 
 bool FInventoryItemPreview::FindTagValue(const FGameplayTag& Tag, float& OutValue) const
@@ -83,6 +159,32 @@ bool FInventoryItemPreview::FindTagValue(const FGameplayTag& Tag, float& OutValu
 	}
 	OutValue = Found ? Found->Value : 0.0f;
 	return Found != nullptr;
+}
+
+bool FInventoryItemPreview::Matches(const FInventoryItemQuery& Filter) const
+{
+	if (Filter.IsEmpty())
+	{
+		return true;
+	}
+
+	const UInventoryItemDefinition* Shown = Definition;
+	if (!Shown)
+	{
+		return false;
+	}
+	const bool bDefinitionMatches = Filter.Definitions.IsEmpty() || Filter.Definitions.ContainsByPredicate([Shown](const TObjectPtr<UInventoryItemDefinition>& Each)
+	{
+		return Each.Get() == Shown;
+	});
+	return bDefinitionMatches
+		&& InventoryTags::PassesQuery(Filter.TagQuery, Shown->Tags)
+		&& Algo::AllOf(Filter.ValueConditions, [this](const FInventoryTagValueCondition& Condition)
+		{
+			float Value = 0.0f;
+			FindTagValue(Condition.Tag, Value);
+			return Condition.Test(Value);
+		});
 }
 
 void FInventoryRegistryListener::Bind(const UObject* WorldContextObject, FOnInventoryRegistryChanged::FDelegate&& Delegate)

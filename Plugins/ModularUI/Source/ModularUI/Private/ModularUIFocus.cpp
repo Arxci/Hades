@@ -640,6 +640,13 @@ bool ModularUI::ShouldReleaseHeldHighlight(bool bWidgetDrawn, bool bMenuOpen, bo
 	return !bMenuOpen || !bMenuReturningFocus;
 }
 
+bool ModularUI::ShouldMenuKeepFocus(bool bMenuKeepsFocus, bool bMenuClosing, bool bThroughPress)
+{
+	// Slate gives a press's focus to whatever takes focus under the pointer, so a press on a closing menu, the press that closes it included,
+	// would put out what was lit before the menu has gone. Focus lost some other way while it closes stays lost: the menu is about to go.
+	return bMenuKeepsFocus && (bThroughPress || !bMenuClosing);
+}
+
 FNavigationReply ModularUI::MakeEdgeReply(EModularNavigationEdge Edge, EUINavigation Direction, const FNavigationReply& DefaultReply)
 {
 	// What the designer set on the widget stands. Tab and Shift+Tab are bounded as the directions are, so they can't reach what's under a

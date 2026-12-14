@@ -3,7 +3,6 @@
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanelSlot.h"
-#include "Components/TextBlock.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
@@ -53,48 +52,26 @@ void UHadesQuickSlotWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepr
 
 void UHadesQuickSlotWidget::NativeDestruct()
 {
-	// Unlit as it goes, without a word to the Blueprint, so it lights afresh if it's shown again.
+	// Unlit as it goes, so it lights afresh if it's shown again. The Blueprint hears of it, as a Modular Button's does of its highlight, so
+	// whatever On In Hand Changed did on true, such as hiding the unlit tile, isn't left that way on a HUD that's reused.
 	if (bInHand)
 	{
 		bInHand = false;
 		ShowInHand();
+		OnInHandChanged(false);
 	}
 
 	Super::NativeDestruct();
-}
-
-bool UHadesQuickSlotWidget::ShouldRefreshFor(const FInventoryChangeSet& Changes) const
-{
-	// A gun's spare rounds are in other items, so any change can change them.
-	return true;
 }
 
 void UHadesQuickSlotWidget::NativeOnRefresh(FInventoryItemHandle Item)
 {
 	Super::NativeOnRefresh(Item);
 
+	// The slot shows the weapon alone. It's shown again as the weapon is drawn or put away, which the quick slot component reports as a
+	// change of the shortcuts.
 	const UInventoryShortcutComponent* Component = GetShortcuts();
 	const UHadesInventoryComponent* Inventory = Component ? Cast<UHadesInventoryComponent>(UInventoryComponent::FindInventoryComponent(Component->GetOwner())) : nullptr;
-	const int32 Capacity = Inventory ? Inventory->GetCapacity(Item) : 0;
-	const ESlateVisibility AmmoVisibility = Capacity > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
-	if (AmmoText)
-	{
-		AmmoText->SetVisibility(AmmoVisibility);
-		if (Capacity > 0)
-		{
-			const int32 Rounds = Inventory->GetLoadedRounds(Item);
-			AmmoText->SetText(FText::AsNumber(Rounds));
-			AmmoText->SetColorAndOpacity(FSlateColor(AmmoColors.Pick(static_cast<float>(Rounds) / Capacity)));
-		}
-	}
-	if (SpareAmmoText)
-	{
-		SpareAmmoText->SetVisibility(AmmoVisibility);
-		if (Capacity > 0)
-		{
-			SpareAmmoText->SetText(FText::Format(LOCTEXT("SpareRounds", "/{0}"), Inventory->GetSpareRounds(Item)));
-		}
-	}
 
 	// The marker is set each time, so one left visible in the designer starts hidden.
 	const bool bNowInHand = Inventory && Inventory->IsInHand(Item);

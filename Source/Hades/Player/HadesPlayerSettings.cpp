@@ -8,25 +8,39 @@
 #include "Hades/Hades.h"
 #include "Hades/Player/HadesPlayerSettingsSubsystem.h"
 
-// A console command, to try the setting before a settings screen offers it.
+// Console commands, to try the settings before a settings screen offers them.
 #if !UE_BUILD_SHIPPING
 namespace
 {
+	/** Turns one of the local player's on-or-off settings on or off from the console: 1 turns it on, 0 turns it off, nothing toggles it. */
+	void RunPlayerSettingCommand(const TArray<FString>& Args, UWorld* World, const TCHAR* SettingName, bool (UHadesPlayerSettings::*Getter)() const, void (UHadesPlayerSettings::*Setter)(bool))
+	{
+		APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+		UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(Player ? Player->GetLocalPlayer() : nullptr);
+		if (!Settings)
+		{
+			UE_LOG(LogHadesUI, Warning, TEXT("[Settings] There is no local player whose %s setting could be changed."), SettingName);
+			return;
+		}
+
+		(Settings->*Setter)(Args.IsEmpty() ? !(Settings->*Getter)() : FCString::Atoi(*Args[0]) != 0);
+		UE_LOG(LogHadesUI, Log, TEXT("[Settings] %s is %s."), SettingName, (Settings->*Getter)() ? TEXT("on") : TEXT("off"));
+	}
+
 	FAutoConsoleCommandWithWorldAndArgs AlwaysShowQuickSlotsCommand(
 		TEXT("Hades.QuickSlots.AlwaysShow"),
 		TEXT("Keeps the quick slots on the HUD all the time: the local player's Always Show Quick Slots setting. 1 turns it on, 0 turns it off, nothing toggles it."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
-			APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
-			UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(Player ? Player->GetLocalPlayer() : nullptr);
-			if (!Settings)
-			{
-				UE_LOG(LogHadesUI, Warning, TEXT("[Settings] There is no local player whose Always Show Quick Slots setting could be changed."));
-				return;
-			}
+			RunPlayerSettingCommand(Args, World, TEXT("Always Show Quick Slots"), &UHadesPlayerSettings::GetAlwaysShowQuickSlots, &UHadesPlayerSettings::SetAlwaysShowQuickSlots);
+		}));
 
-			Settings->SetAlwaysShowQuickSlots(Args.IsEmpty() ? !Settings->GetAlwaysShowQuickSlots() : FCString::Atoi(*Args[0]) != 0);
-			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Always Show Quick Slots is %s."), Settings->GetAlwaysShowQuickSlots() ? TEXT("on") : TEXT("off"));
+	FAutoConsoleCommandWithWorldAndArgs AlwaysShowAmmoCounterCommand(
+		TEXT("Hades.AmmoCounter.AlwaysShow"),
+		TEXT("Keeps the ammo counter on the HUD while a gun is in hand: the local player's Always Show Ammo Counter setting. 1 turns it on, 0 turns it off, nothing toggles it."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			RunPlayerSettingCommand(Args, World, TEXT("Always Show Ammo Counter"), &UHadesPlayerSettings::GetAlwaysShowAmmoCounter, &UHadesPlayerSettings::SetAlwaysShowAmmoCounter);
 		}));
 }
 #endif // !UE_BUILD_SHIPPING
@@ -55,5 +69,14 @@ void UHadesPlayerSettings::SetAlwaysShowQuickSlots(bool bAlwaysShow)
 	{
 		bAlwaysShowQuickSlots = bAlwaysShow;
 		OnAlwaysShowQuickSlotsChanged.Broadcast(bAlwaysShow);
+	}
+}
+
+void UHadesPlayerSettings::SetAlwaysShowAmmoCounter(bool bAlwaysShow)
+{
+	if (bAlwaysShowAmmoCounter != bAlwaysShow)
+	{
+		bAlwaysShowAmmoCounter = bAlwaysShow;
+		OnAlwaysShowAmmoCounterChanged.Broadcast(bAlwaysShow);
 	}
 }

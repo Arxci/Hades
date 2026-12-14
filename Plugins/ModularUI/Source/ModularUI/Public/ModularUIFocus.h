@@ -187,6 +187,14 @@ namespace ModularUI
 	MODULARUI_API bool ShouldReleaseHeldHighlight(bool bWidgetDrawn, bool bMenuOpen, bool bMenuClosing, bool bMenuReturningFocus);
 
 	/**
+	 * Whether a menu keeps its focus now, for one of two askers. bMenuKeepsFocus is everything but closing: the menu keeps its focus, with
+	 * Keep Focus or Always Show Highlight, and is open and taking input. Focus the menu has lost comes back only while it isn't closing, as a
+	 * closing menu gives no focus back. A mouse press the menu answers, bThroughPress, leaves focus where it is while the menu closes too, the
+	 * press that starts the close included, so what was lit stays lit as the menu goes, as it does when a key closes the menu.
+	 */
+	MODULARUI_API bool ShouldMenuKeepFocus(bool bMenuKeepsFocus, bool bMenuClosing, bool bThroughPress);
+
+	/**
 	 * The navigation a widget answers for a press of an arrow key, Tab, Shift+Tab or a gamepad direction that would take focus out of it, as
 	 * Edge says, when nothing else set one: Default Reply, as Slate found it, unless that's Escape; then Escape for Leave, Stop for Stop, and
 	 * Wrap for Wrap. Anything else, such as Accept, keeps Default Reply.

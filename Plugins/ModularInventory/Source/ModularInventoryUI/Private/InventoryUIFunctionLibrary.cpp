@@ -1,25 +1,17 @@
 ﻿#include "InventoryUIFunctionLibrary.h"
 
-#include "InventorySubsystem.h"
+#include "Widgets/InventoryStatWidget.h"
 
-bool UInventoryUIFunctionLibrary::ResolveValueDisplay(const UObject* WorldContextObject, FInventoryItemHandle Item, const FInventoryValueDisplay& Display, float& OutValue, float& OutMax, float& OutFraction)
+void UInventoryUIFunctionLibrary::ShowItemOnStatWidgets(UUserWidget* Widget, FInventoryItemHandle Item)
 {
-	OutValue = 0.0f;
-	OutMax = 0.0f;
-	OutFraction = 0.0f;
-	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(WorldContextObject);
-	if (!Inventory || !Display.Resolve(*Inventory, Item, Inventory->GetItemCount(Item), OutValue, OutMax))
+	if (UInventoryStatWidget* StatWidget = Cast<UInventoryStatWidget>(Widget))
 	{
-		return false;
+		StatWidget->SetItem(Item);
 	}
-
-	OutFraction = OutMax > 0.0f ? FMath::Clamp(OutValue / OutMax, 0.0f, 1.0f) : 0.0f;
-	return true;
-}
-
-FText UInventoryUIFunctionLibrary::FormatValueDisplay(const FInventoryValueDisplay& Display, float Value, float Max)
-{
-	return Display.FormatText(Value, Max);
+	else if (Widget)
+	{
+		UInventoryStatWidget::ShowItemIn(*Widget, Item);
+	}
 }
 
 FLinearColor UInventoryUIFunctionLibrary::PickMeterColor(const FInventoryMeterColors& Colors, float Fraction)

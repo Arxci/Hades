@@ -11,6 +11,7 @@
 class ULocalPlayer;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FHadesAlwaysShowQuickSlotsSignature, bool /*bAlwaysShow*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FHadesAlwaysShowAmmoCounterSignature, bool /*bAlwaysShow*/);
 
 
 /** A local player's preferences. They last the whole session; save them with Async Save Game To Slot For Local Player to keep them for the next one. */
@@ -43,10 +44,28 @@ public:
 	/** Always Show Quick Slots changed, for whatever shows them, such as the HUD. */
 	FHadesAlwaysShowQuickSlotsSignature OnAlwaysShowQuickSlotsChanged;
 
+	/**
+	 * Whether the ammo counter stays on the HUD for as long as a gun is in hand, rather than showing for a few seconds when the gun's rounds
+	 * change: for players who need longer to read it than the counter's stay time gives. Without a gun in hand there's nothing to count, so
+	 * the counter is hidden whatever this says. Off by default.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Settings|HUD")
+	bool GetAlwaysShowAmmoCounter() const { return bAlwaysShowAmmoCounter; }
+
+	/** Takes effect at once. The console command Hades.AmmoCounter.AlwaysShow does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|HUD")
+	void SetAlwaysShowAmmoCounter(bool bAlwaysShow);
+
+	/** Always Show Ammo Counter changed, for whatever shows it, such as the HUD's ammo counter. */
+	FHadesAlwaysShowAmmoCounterSignature OnAlwaysShowAmmoCounterChanged;
+
 private:
 	UPROPERTY()
 	FGameplayTagContainer ToggleInputTags;
 
 	UPROPERTY()
 	bool bAlwaysShowQuickSlots = false;
+
+	UPROPERTY()
+	bool bAlwaysShowAmmoCounter = false;
 };

@@ -1,14 +1,42 @@
 ﻿#include "Widgets/InventoryEquippedItemWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
 
 #include "Data/InventoryItemDefinition.h"
 #include "Equipment/InventoryEquipmentComponent.h"
 #include "InventoryRegistry.h"
 #include "InventorySubsystem.h"
+#include "InventoryWidgetHelpers.h"
 #include "Widgets/InventoryItemWidget.h"
+#include "Widgets/InventoryStatWidget.h"
+
+#if WITH_EDITOR
+void UInventoryEquippedItemWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// Only where the Blueprint has a designer of its own: one made from another widget's Blueprint shows that one's designer, which was
+	// checked as it compiled.
+	if (!BlueprintWidgetTree.RootWidget)
+	{
+		return;
+	}
+
+	// A marker placed inside the other one never shows, without a word.
+	InventoryWidgets::WarnOfSlotMarkerPlacement(BlueprintWidgetTree, CompileLog, GET_MEMBER_NAME_CHECKED(UInventoryEquippedItemWidget, FilledMarker),
+		GET_MEMBER_NAME_CHECKED(UInventoryEquippedItemWidget, EmptyMarker), GET_MEMBER_NAME_CHECKED(UInventoryEquippedItemWidget, ItemWidget));
+
+	// A stat widget placed in the designer shows a stat of the equipped item by itself, so one that could show nothing is named here.
+	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
+}
+#endif
 
 void UInventoryEquippedItemWidget::NativeConstruct()
 {
@@ -145,10 +173,17 @@ void UInventoryEquippedItemWidget::Refresh()
 	{
 		EmptyMarker->SetVisibility(Item.IsSet() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+	if (FilledMarker)
+	{
+		FilledMarker->SetVisibility(Item.IsSet() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 	if (ActiveMarker)
 	{
 		ActiveMarker->SetVisibility(bActive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
+
+	// Stat widgets in the designer show the equipped item by themselves.
+	UInventoryStatWidget::ShowItemIn(*this, Item);
 
 	NativeOnRefresh(Item);
 

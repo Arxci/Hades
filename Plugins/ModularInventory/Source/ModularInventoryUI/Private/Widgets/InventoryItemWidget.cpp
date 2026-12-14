@@ -1,10 +1,8 @@
 #include "Widgets/InventoryItemWidget.h"
 
-#include "Algo/AllOf.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Components/OverlaySlot.h"
-#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "InputCoreTypes.h"
@@ -19,49 +17,11 @@
 #include "Widgets/InventoryGridWidget.h"
 #include "Widgets/InventoryItemDetailsWidget.h"
 #include "Widgets/InventorySlotWidget.h"
+#include "Widgets/InventoryStatWidget.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
 #endif
-
-void UInventoryItemWidget::PostLoad()
-{
-	Super::PostLoad();
-
-	// The single meter came before Value Displays, which do all it did. A widget set up with it gets an entry that shows the same tag value
-	// in the same Meter and Meter Text, and saves with it from then on, so nothing needs setting up again.
-	if (MeterTag_DEPRECATED.IsValid())
-	{
-		FInventoryValueDisplay& Display = ValueDisplays.AddDefaulted_GetRef();
-		Display.Source = EInventoryValueSource::TagValue;
-		Display.Tag = MeterTag_DEPRECATED;
-		Display.MaxTag = MeterMaxTag_DEPRECATED;
-		Display.TextWidget = TEXT("MeterText");
-		Display.Format = MeterFormat_DEPRECATED;
-		Display.MeterWidget = TEXT("Meter");
-		Display.bHideWhenFull = bHideFullMeter_DEPRECATED;
-		Display.bTintByFullness = bTintMeter_DEPRECATED;
-		Display.Colors = MeterColors_DEPRECATED;
-		MeterTag_DEPRECATED = FGameplayTag();
-	}
-
-	// Count Format and Hide Count Of One came before Count Text followed Value Displays. A widget that changed them gets a Stack Count display
-	// in Count Text that shows the count the same way, and saves with it from then on. One whose displays name Count Text already drops them,
-	// as they did nothing there.
-	const FName CountTextName = GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, CountText);
-	const bool bDisplaysNameCountText = ValueDisplays.ContainsByPredicate([&CountTextName](const FInventoryValueDisplay& Display)
-	{
-		return Display.TextWidget == CountTextName;
-	});
-	const TOptional<FInventoryValueDisplay> CountDisplay = InventoryWidgets::MakeCountDisplay(CountFormat_DEPRECATED.ToString(), bHideCountOfOne_DEPRECATED,
-		bDisplaysNameCountText);
-	if (CountDisplay.IsSet())
-	{
-		ValueDisplays.Add(CountDisplay.GetValue());
-	}
-	CountFormat_DEPRECATED = INVTEXT("{Count}");
-	bHideCountOfOne_DEPRECATED = false;
-}
 
 void UInventoryItemWidget::NativeOnInitialized()
 {
@@ -72,33 +32,6 @@ void UInventoryItemWidget::NativeOnInitialized()
 		DefaultTagTint = TagTint->GetColorAndOpacity();
 	}
 	DefaultRenderOpacity = GetRenderOpacity();
-	FindValueDisplayWidgets();
-}
-
-void UInventoryItemWidget::FindValueDisplayWidgets()
-{
-	// Each display's widgets are found once, with the colors the designer gave them, which a display that doesn't tint goes back to.
-	ValueDisplayWidgets.Reset();
-	bValueDisplaysShowCount = false;
-	bReportsValueDisplays = GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UInventoryItemWidget, OnValueDisplayChanged));
-	for (const FInventoryValueDisplay& Display : ValueDisplays)
-	{
-		FValueDisplayWidgets& Widgets = ValueDisplayWidgets.AddDefaulted_GetRef();
-		UTextBlock* Text = Display.TextWidget.IsNone() ? nullptr : Cast<UTextBlock>(GetWidgetFromName(Display.TextWidget));
-		UProgressBar* DisplayMeter = Display.MeterWidget.IsNone() ? nullptr : Cast<UProgressBar>(GetWidgetFromName(Display.MeterWidget));
-		Widgets.Text = Text;
-		Widgets.Meter = DisplayMeter;
-		Widgets.Frame = Display.FrameWidget.IsNone() ? nullptr : GetWidgetFromName(Display.FrameWidget);
-		if (Text)
-		{
-			Widgets.DefaultTextColor = Text->GetColorAndOpacity();
-			bValueDisplaysShowCount |= Text == CountText;
-		}
-		if (DisplayMeter)
-		{
-			Widgets.DefaultMeterColor = DisplayMeter->GetFillColorAndOpacity();
-		}
-	}
 }
 
 void UInventoryItemWidget::NativeConstruct()
@@ -267,12 +200,6 @@ int32 UInventoryItemWidget::GetHeldCount() const
 
 void UInventoryItemWidget::Refresh()
 {
-	// Widgets made in the designer, such as a grid's preview, aren't initialized as in game, so they find them here.
-	if (ValueDisplayWidgets.Num() != ValueDisplays.Num())
-	{
-		FindValueDisplayWidgets();
-	}
-
 	const UInventoryItemDefinition* Definition = GetDefinition();
 	UTexture2D* PreviewIcon = bPreview ? Preview.Icon.Get() : nullptr;
 	if (Definition != ShownDefinition.Get() || PreviewIcon != ShownPreviewIcon.Get())
@@ -297,20 +224,21 @@ void UInventoryItemWidget::Refresh()
 	{
 		NameText->SetText(Definition ? Definition->DisplayName : FText::GetEmpty());
 	}
-	if (CountText && !bValueDisplaysShowCount)
-	{
-		// While no Value Display names it, it shows a stack's count, a count of one included, with no setup. A Stack Count display in it
-		// changes how.
-		const int32 Count = GetCount();
-		const bool bShowCount = Definition && Definition->GetMaxStackSize() > 1;
-		CountText->SetText(FText::AsNumber(Count));
-		CountText->SetVisibility(bShowCount ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
 	if (DetailsTooltip)
 	{
 		DetailsTooltip->SetItem(Item);
 	}
-	RefreshValueDisplays();
+
+	// Stat widgets in the designer show this widget's item, or its preview, with the count it shows: what's left in its spot while part of
+	// the stack is held.
+	if (bPreview)
+	{
+		UInventoryStatWidget::ShowPreviewIn(*this, Preview);
+	}
+	else
+	{
+		UInventoryStatWidget::ShowItemIn(*this, Item, GetCount());
+	}
 	RefreshTagTint();
 	RefreshHighlight();
 
@@ -318,287 +246,18 @@ void UInventoryItemWidget::Refresh()
 	OnItemChanged();
 }
 
-void UInventoryItemWidget::RefreshValueDisplays()
-{
-	if (ValueDisplays.IsEmpty())
-	{
-		return;
-	}
-
-	// A pooled widget may now show another item, whose displays report afresh.
-	const UInventoryItemDefinition* ShownDefinitionNow = GetDefinition();
-	if (Item != ReportedItem || ShownDefinitionNow != ReportedDefinition.Get())
-	{
-		ReportedItem = Item;
-		ReportedDefinition = ShownDefinitionNow;
-		for (FValueDisplayWidgets& Widgets : ValueDisplayWidgets)
-		{
-			Widgets.bReported = false;
-		}
-	}
-
-	// Each named widget shows the first display that applies to the item, and each group only its first display that applies. A widget
-	// no shown display claims is collapsed.
-	struct FValueReport
-	{
-		int32 Index;
-		bool bShown;
-		float Value;
-		float Max;
-	};
-	TArray<FValueReport, TInlineAllocator<8>> Reports;
-	TSet<const UWidget*> Claimed;
-	TSet<UWidget*> Named;
-	TSet<FName> ShownGroups;
-	for (int32 Index = 0; Index < ValueDisplays.Num() && ValueDisplayWidgets.IsValidIndex(Index); ++Index)
-	{
-		const FInventoryValueDisplay& Display = ValueDisplays[Index];
-		const FValueDisplayWidgets& Widgets = ValueDisplayWidgets[Index];
-		UTextBlock* Text = Widgets.Text.Get();
-		UProgressBar* DisplayMeter = Widgets.Meter.Get();
-		UWidget* Frame = Widgets.Frame.Get();
-		for (UWidget* Widget : { static_cast<UWidget*>(Text), static_cast<UWidget*>(DisplayMeter), Frame })
-		{
-			if (Widget)
-			{
-				Named.Add(Widget);
-			}
-		}
-
-		float Value = 0.0f;
-		float Max = 0.0f;
-		const bool bGroupTaken = !Display.Group.IsNone() && ShownGroups.Contains(Display.Group);
-		const bool bShown = !bGroupTaken && ResolveValueDisplay(Display, Value, Max);
-		Reports.Add({ Index, bShown, bShown ? Value : 0.0f, bShown ? Max : 0.0f });
-		if (!bShown)
-		{
-			continue;
-		}
-		if (!Display.Group.IsNone())
-		{
-			ShownGroups.Add(Display.Group);
-		}
-
-		// Without a maximum, nothing says how full it is, so it's neither tinted nor filled.
-		const bool bHasMax = Max > 0.0f;
-		const float Fraction = bHasMax ? FMath::Clamp(Value / Max, 0.0f, 1.0f) : 0.0f;
-		const bool bTint = Display.bTintByFullness && bHasMax;
-		if (Text && !Claimed.Contains(Text))
-		{
-			Claimed.Add(Text);
-			Text->SetText(Display.FormatText(Value, Max));
-			Text->SetColorAndOpacity(bTint ? FSlateColor(Display.Colors.Pick(Fraction)) : Widgets.DefaultTextColor);
-			Text->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-		if (DisplayMeter && !Claimed.Contains(DisplayMeter))
-		{
-			Claimed.Add(DisplayMeter);
-			DisplayMeter->SetPercent(bHasMax ? Fraction : 1.0f);
-			DisplayMeter->SetFillColorAndOpacity(bTint ? Display.Colors.Pick(Fraction) : Widgets.DefaultMeterColor);
-			DisplayMeter->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-		if (Frame && !Claimed.Contains(Frame))
-		{
-			Claimed.Add(Frame);
-			Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-	}
-
-	for (UWidget* Widget : Named)
-	{
-		if (!Claimed.Contains(Widget))
-		{
-			Widget->SetVisibility(ESlateVisibility::Collapsed);
-		}
-	}
-
-	// Once every widget shows what it will, so what the event does goes on top.
-	for (const FValueReport& Report : Reports)
-	{
-		ReportValueDisplay(Report.Index, Report.bShown, Report.Value, Report.Max);
-	}
-}
-
-void UInventoryItemWidget::ReportValueDisplay(int32 Index, bool bShown, float Value, float Max)
-{
-	if (!ValueDisplays.IsValidIndex(Index) || !ValueDisplayWidgets.IsValidIndex(Index))
-	{
-		return;
-	}
-
-	FValueDisplayWidgets& Widgets = ValueDisplayWidgets[Index];
-	const bool bChanged = !Widgets.bReported || Widgets.bReportedShown != bShown || Widgets.ReportedValue != Value || Widgets.ReportedMax != Max;
-	if (!bChanged)
-	{
-		return;
-	}
-	Widgets.bReported = true;
-	Widgets.bReportedShown = bShown;
-	Widgets.ReportedValue = Value;
-	Widgets.ReportedMax = Max;
-
-	const float Fraction = Max > 0.0f ? FMath::Clamp(Value / Max, 0.0f, 1.0f) : 0.0f;
-	NativeOnValueDisplayChanged(Index, ValueDisplays[Index], bShown, Value, Max, Fraction);
-	if (bReportsValueDisplays)
-	{
-		OnValueDisplayChanged(Index, ValueDisplays[Index], bShown, Value, Max, Fraction);
-	}
-}
-
-bool UInventoryItemWidget::ResolveValueDisplay(const FInventoryValueDisplay& Display, float& OutValue, float& OutMax) const
-{
-	OutValue = 0.0f;
-	OutMax = 0.0f;
-	const UInventoryItemDefinition* Definition = GetDefinition();
-	if (!Definition)
-	{
-		return false;
-	}
-
-	// A real item's numbers come from the inventory, the same way as anywhere else they're shown.
-	const FInventoryItemPreview* Shown = GetPreview();
-	if (!Shown && Display.Source != EInventoryValueSource::Custom)
-	{
-		const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
-		return Inventory && Display.Resolve(*Inventory, Item, GetCount(), OutValue, OutMax);
-	}
-	if (!MatchesShownItem(Display.ItemFilter))
-	{
-		return false;
-	}
-
-	switch (Display.Source)
-	{
-	case EInventoryValueSource::Custom:
-		if (!ResolveCustomValue(Display, OutValue, OutMax))
-		{
-			return false;
-		}
-		break;
-	case EInventoryValueSource::StackCount:
-	{
-		// A preview has no item, so its numbers come from the preview and its definition, filled the way the registry fills an item's.
-		const int32 Count = GetCount();
-		const int32 MaxStackSize = Definition->GetMaxStackSize();
-		if (MaxStackSize <= 1 || (Display.bHideSingle && Count <= 1))
-		{
-			return false;
-		}
-		OutValue = static_cast<float>(Count);
-		OutMax = static_cast<float>(MaxStackSize);
-		break;
-	}
-	case EInventoryValueSource::TagValue:
-		if (!Shown || !Display.Tag.IsValid() || !Shown->FindTagValue(Display.Tag, OutValue))
-		{
-			return false;
-		}
-		if (!Display.MaxTag.IsValid() || !Shown->FindTagValue(Display.MaxTag, OutMax))
-		{
-			const FInventoryTagValue* Starting = Definition->FindTagValue(Display.Tag);
-			OutMax = Starting ? Starting->Value : 0.0f;
-		}
-		break;
-	}
-
-	return !Display.IsHiddenAt(OutValue, OutMax);
-}
-
-bool UInventoryItemWidget::ResolveCustomValue_Implementation(const FInventoryValueDisplay& Display, float& OutValue, float& OutMax) const
-{
-	OutValue = 0.0f;
-	OutMax = 0.0f;
-	return false;
-}
-
-bool UInventoryItemWidget::MatchesShownItem(const FInventoryItemQuery& Filter) const
-{
-	if (Filter.IsEmpty())
-	{
-		return true;
-	}
-
-	const FInventoryItemPreview* Shown = GetPreview();
-	if (!Shown)
-	{
-		const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
-		return Inventory && Inventory->MatchesQuery(Item, Filter);
-	}
-
-	const UInventoryItemDefinition* Definition = Shown->Definition;
-	if (!Definition)
-	{
-		return false;
-	}
-	const bool bDefinitionMatches = Filter.Definitions.IsEmpty() || Filter.Definitions.ContainsByPredicate([Definition](const TObjectPtr<UInventoryItemDefinition>& Each)
-	{
-		return Each.Get() == Definition;
-	});
-	return bDefinitionMatches
-		&& InventoryTags::PassesQuery(Filter.TagQuery, Definition->Tags)
-		&& Algo::AllOf(Filter.ValueConditions, [Shown](const FInventoryTagValueCondition& Condition)
-		{
-			float Value = 0.0f;
-			Shown->FindTagValue(Condition.Tag, Value);
-			return Condition.Test(Value);
-		});
-}
-
 #if WITH_EDITOR
 void UInventoryItemWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
 {
 	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
 
-	// A name that's misspelt, or names the wrong kind of widget, would otherwise just show nothing.
-	auto CheckNamed = [&BlueprintWidgetTree, &CompileLog](int32 Index, FName Name, const UClass* Expected, const TCHAR* Field)
-	{
-		if (Name.IsNone())
-		{
-			return;
-		}
-		const UWidget* Found = BlueprintWidgetTree.FindWidget(Name);
-		if (!Found)
-		{
-			CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryItemWidget", "MissingValueWidget", "Value Displays {0}: {1} names {2}, but the designer has no widget by that name."),
-				FText::AsNumber(Index), FText::FromString(Field), FText::FromName(Name)));
-		}
-		else if (Expected && !Found->IsA(Expected))
-		{
-			CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryItemWidget", "WrongValueWidget", "Value Displays {0}: {1} names {2}, which is a {3}, not a {4}."),
-				FText::AsNumber(Index), FText::FromString(Field), FText::FromName(Name), Found->GetClass()->GetDisplayNameText(), Expected->GetDisplayNameText()));
-		}
-	};
+	// Stat widgets placed in the designer show the item's numbers by themselves.
+	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
 
-	for (int32 Index = 0; Index < ValueDisplays.Num(); ++Index)
+	// The item widget filled a Text Block named CountText before stat widgets did. One still there shows its designer text on every item.
+	if (BlueprintWidgetTree.FindWidget(FName(TEXT("CountText"))))
 	{
-		const FInventoryValueDisplay& Display = ValueDisplays[Index];
-		CheckNamed(Index, Display.TextWidget, UTextBlock::StaticClass(), TEXT("Text Widget"));
-		CheckNamed(Index, Display.MeterWidget, UProgressBar::StaticClass(), TEXT("Meter Widget"));
-		CheckNamed(Index, Display.FrameWidget, nullptr, TEXT("Frame Widget"));
-		if (Display.Source == EInventoryValueSource::TagValue && !Display.Tag.IsValid())
-		{
-			CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryItemWidget", "NoValueTag", "Value Displays {0} shows a Tag Value but has no Tag, so it never shows."), FText::AsNumber(Index)));
-		}
-	}
-
-	// Once a display names Count Text, Count Text shows only what the displays show there, so without a Stack Count display among them, stacks
-	// show no count. A new display names it by default.
-	const FName CountTextName = GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, CountText);
-	const UWidget* CountTextWidget = BlueprintWidgetTree.FindWidget(CountTextName);
-	int32 FirstInCountText = INDEX_NONE;
-	bool bStackCountInCountText = false;
-	for (int32 Index = 0; Index < ValueDisplays.Num(); ++Index)
-	{
-		if (ValueDisplays[Index].TextWidget == CountTextName)
-		{
-			FirstInCountText = FirstInCountText == INDEX_NONE ? Index : FirstInCountText;
-			bStackCountInCountText |= ValueDisplays[Index].Source == EInventoryValueSource::StackCount;
-		}
-	}
-	if (CountTextWidget && CountTextWidget->IsA<UTextBlock>() && FirstInCountText != INDEX_NONE && !bStackCountInCountText)
-	{
-		CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryItemWidget", "CountTextWithoutStackCount", "Value Displays {0} shows in Count Text, so Count Text shows only what Value Displays show there, and stacks show no count. Add a Stack Count display in Count Text, in the same Group after it, or set this one's Text Widget to another Text Block, or None."),
-			FText::AsNumber(FirstInCountText)));
+		CompileLog.Warning(NSLOCTEXT("InventoryItemWidget", "CountTextNotFilled", "The designer has a widget named CountText, which the item widget no longer fills, so it shows its designer text on every item. Show the count with an Inventory Stat Widget placed in the designer, its stat's Source set to Stack Count, and delete CountText, or rename it if a graph of your own fills it."));
 	}
 
 	// Tag Colors color Tag Tint alone, so without one they'd color nothing, without a word. Only where the Blueprint has a designer of its
@@ -774,7 +433,7 @@ void UInventoryItemWidget::RefreshInteraction()
 		OnHeldChanged(bHeld);
 	}
 
-	// What's left changed, such as after a split: Count Text and Value Displays show it.
+	// What's left changed, such as after a split: the stat widgets in the designer show it.
 	if (bNowPartlyHeld != bPartlyHeld || (bNowPartlyHeld && HeldNow != ShownHeldCount))
 	{
 		bPartlyHeld = bNowPartlyHeld;

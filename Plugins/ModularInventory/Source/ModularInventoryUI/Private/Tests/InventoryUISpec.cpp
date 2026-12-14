@@ -763,43 +763,6 @@ void FInventoryUISpec::Define()
 		});
 	});
 
-	Describe("Count Text for an item widget saved with Count Format and Hide Count Of One", [this]()
-	{
-		It("becomes a Stack Count display in Count Text, its Format the old one with {Count} given as {Value}", [this]()
-		{
-			const TOptional<FInventoryValueDisplay> Display = InventoryWidgets::MakeCountDisplay(TEXT("x{Count}"), false, false);
-			TestTrue(TEXT("A display"), Display.IsSet());
-			if (!Display.IsSet())
-			{
-				return;
-			}
-			const FInventoryValueDisplay& Made = Display.GetValue();
-			TestTrue(TEXT("A Stack Count display"), Made.Source == EInventoryValueSource::StackCount);
-			TestTrue(TEXT("In Count Text"), Made.TextWidget == FName(TEXT("CountText")));
-			TestEqual(TEXT("Its Format"), Made.Format.ToString(), FString(TEXT("x{Value}")));
-			TestFalse(TEXT("Showing a count of one"), Made.bHideSingle);
-		});
-
-		It("hides a count of one as Hide Count Of One did, keeping the display's own Format for a Count Format left as it was", [this]()
-		{
-			const TOptional<FInventoryValueDisplay> Display = InventoryWidgets::MakeCountDisplay(TEXT("{Count}"), true, false);
-			TestTrue(TEXT("A display"), Display.IsSet());
-			if (!Display.IsSet())
-			{
-				return;
-			}
-			const FInventoryValueDisplay& Made = Display.GetValue();
-			TestEqual(TEXT("Its Format"), Made.Format.ToString(), FString(TEXT("{Value}")));
-			TestTrue(TEXT("Hiding a count of one"), Made.bHideSingle);
-		});
-
-		It("needs no display while both are as they were by default, or while a display names Count Text already", [this]()
-		{
-			TestFalse(TEXT("Both as they were by default"), InventoryWidgets::MakeCountDisplay(TEXT("{Count}"), false, false).IsSet());
-			TestFalse(TEXT("A display names Count Text already"), InventoryWidgets::MakeCountDisplay(TEXT("x{Count}"), true, true).IsSet());
-		});
-	});
-
 	Describe("A drag visual's grab point", [this]()
 	{
 		It("puts the middle of the cell the held item is held by under the cursor", [this]()
@@ -1282,6 +1245,159 @@ void FInventoryUISpec::Define()
 			TestTrue(TEXT("Both on slots, and the trade allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, true) == EInventoryShortcutPick::Swap);
 			TestTrue(TEXT("An empty slot, or a trade that isn't allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, false) == EInventoryShortcutPick::Assign);
 			TestTrue(TEXT("An item on no slot"), InventoryWidgets::GetShortcutPick(0, INDEX_NONE, true, false) == EInventoryShortcutPick::Assign);
+		});
+	});
+
+	Describe("The widget that shows a shortcut menu entry is the highlight", [this]()
+	{
+		using InventoryWidgets::EInventoryShortcutEntryHighlight;
+
+		It("is Highlight for a filled and an empty slot alike, in an entry without an Empty Highlight", [this]()
+		{
+			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutEntryHighlight(true, true, false) == EInventoryShortcutEntryHighlight::Highlight);
+			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutEntryHighlight(true, false, false) == EInventoryShortcutEntryHighlight::Highlight);
+		});
+
+		It("is Empty Highlight for an empty slot and Highlight for a filled one, in an entry with both, never the two at once", [this]()
+		{
+			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutEntryHighlight(true, false, true) == EInventoryShortcutEntryHighlight::EmptyHighlight);
+			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutEntryHighlight(true, true, true) == EInventoryShortcutEntryHighlight::Highlight);
+		});
+
+		It("is neither while the entry isn't the highlight, whatever its slot holds", [this]()
+		{
+			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutEntryHighlight(false, true, true) == EInventoryShortcutEntryHighlight::None);
+			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutEntryHighlight(false, false, true) == EInventoryShortcutEntryHighlight::None);
+			TestTrue(TEXT("An empty slot, without an Empty Highlight"), InventoryWidgets::GetShortcutEntryHighlight(false, false, false) == EInventoryShortcutEntryHighlight::None);
+		});
+	});
+
+	Describe("Which items a Stack Count stat shows a count for", [this]()
+	{
+		It("shows one for every item that can stack, a single one included, with Count left at Items That Can Stack", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			TestTrue(TEXT("Items That Can Stack by default"), Stat.CountRule == EInventoryStatCount::ItemsThatStack);
+			TestTrue(TEXT("One of an item that stacks to 20"), Stat.ShowsCount(1, 20));
+			TestTrue(TEXT("Five of an item that stacks to 20"), Stat.ShowsCount(5, 20));
+			TestFalse(TEXT("An item that can't stack"), Stat.ShowsCount(1, 1));
+		});
+
+		It("shows one only from two up with Count set to Stacks Above One", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			Stat.CountRule = EInventoryStatCount::StacksAboveOne;
+			TestFalse(TEXT("One of an item that stacks to 20"), Stat.ShowsCount(1, 20));
+			TestTrue(TEXT("Two of an item that stacks to 20"), Stat.ShowsCount(2, 20));
+			TestFalse(TEXT("An item that can't stack"), Stat.ShowsCount(1, 1));
+		});
+
+		It("shows one for every item, one that can't stack included, with Count set to Every Item", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			Stat.CountRule = EInventoryStatCount::EveryItem;
+			TestTrue(TEXT("An item that can't stack"), Stat.ShowsCount(1, 1));
+			TestTrue(TEXT("One of an item that stacks to 20"), Stat.ShowsCount(1, 20));
+			TestTrue(TEXT("Five of an item that stacks to 20"), Stat.ShowsCount(5, 20));
+		});
+	});
+
+	Describe("Whether a stat is left out at a number", [this]()
+	{
+		It("never is with Hide When Zero and Hide When Full off, as they are by default", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			TestFalse(TEXT("At zero"), Stat.IsHiddenAt(0.0f, 10.0f));
+			TestFalse(TEXT("While full"), Stat.IsHiddenAt(10.0f, 10.0f));
+		});
+
+		It("is at zero with Hide When Zero", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			Stat.bHideWhenZero = true;
+			TestTrue(TEXT("At zero"), Stat.IsHiddenAt(0.0f, 0.0f));
+			TestFalse(TEXT("Above zero"), Stat.IsHiddenAt(1.0f, 0.0f));
+		});
+
+		It("is while full with Hide When Full, and never without a maximum, as with Show Max off", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			Stat.bHideWhenFull = true;
+			TestTrue(TEXT("Full"), Stat.IsHiddenAt(10.0f, 10.0f));
+			TestTrue(TEXT("Above its maximum"), Stat.IsHiddenAt(12.0f, 10.0f));
+			TestFalse(TEXT("Below its maximum"), Stat.IsHiddenAt(9.0f, 10.0f));
+			TestFalse(TEXT("No maximum"), Stat.IsHiddenAt(10.0f, 0.0f));
+		});
+	});
+
+	Describe("Whether a stat applies to every item, so that one listed after it in a stat widget never shows", [this]()
+	{
+		It("does for a Stack Count with Count set to Every Item, and nothing that leaves an item out", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			Stat.Source = EInventoryValueSource::StackCount;
+			Stat.CountRule = EInventoryStatCount::EveryItem;
+			TestTrue(TEXT("Every item"), Stat.ShowsForEveryItem());
+			Stat.bHideWhenFull = true;
+			TestTrue(TEXT("Hide When Full leaves nothing out while Show Max is off"), Stat.ShowsForEveryItem());
+		});
+
+		It("doesn't for a stat an item can be without", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			TestFalse(TEXT("A tag value"), Stat.ShowsForEveryItem());
+			Stat.Source = EInventoryValueSource::Custom;
+			TestFalse(TEXT("A Custom number"), Stat.ShowsForEveryItem());
+			Stat.Source = EInventoryValueSource::StackCount;
+			TestFalse(TEXT("A count only for items that can stack"), Stat.ShowsForEveryItem());
+			Stat.CountRule = EInventoryStatCount::EveryItem;
+			Stat.bShowMax = true;
+			Stat.bHideWhenFull = true;
+			TestFalse(TEXT("A count for every item, left out while the stack is full"), Stat.ShowsForEveryItem());
+		});
+	});
+
+	Describe("Whether a stat's number can move when another item changes, so that it's worked out again on every change", [this]()
+	{
+		It("can for a Custom number, which a game may work out from other items, and can't for a tag value or a stack count", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			TestFalse(TEXT("A tag value"), Stat.MayChangeWithOtherItems());
+			Stat.Source = EInventoryValueSource::StackCount;
+			TestFalse(TEXT("A stack count"), Stat.MayChangeWithOtherItems());
+			Stat.Source = EInventoryValueSource::Custom;
+			TestTrue(TEXT("A Custom number"), Stat.MayChangeWithOtherItems());
+		});
+	});
+
+	Describe("What a stat's Value Text says", [this]()
+	{
+		It("is the number alone for a stat without a maximum and without a Format", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			TestEqual(TEXT("12"), Stat.FormatText(12.0f, 0.0f, FText::FromString(TEXT("{Value} / {Max}"))).ToString(), FString(TEXT("12")));
+		});
+
+		It("is the stat widget's Max Format for a stat with a maximum and without a Format", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			TestEqual(TEXT("12 out of 15"), Stat.FormatText(12.0f, 15.0f, FText::FromString(TEXT("{Value} / {Max}"))).ToString(), FString(TEXT("12 / 15")));
+		});
+
+		It("is the stat's own Format, with {Value}, {Max} and {Percent} filled in, with a maximum or without", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			Stat.Format = FText::FromString(TEXT("{Value} of {Max}, {Percent}%"));
+			TestEqual(TEXT("12 out of 15"), Stat.FormatText(12.0f, 15.0f, FText::FromString(TEXT("{Value} / {Max}"))).ToString(), FString(TEXT("12 of 15, 80%")));
+			Stat.Format = FText::FromString(TEXT("x{Value}"));
+			TestEqual(TEXT("3, without a maximum"), Stat.FormatText(3.0f, 0.0f, FText::FromString(TEXT("{Value} / {Max}"))).ToString(), FString(TEXT("x3")));
+		});
+
+		It("rounds a half away from zero, at no Fractional Digits", [this]()
+		{
+			FInventoryStatDisplay Stat;
+			TestEqual(TEXT("2.5"), Stat.FormatText(2.5f, 0.0f, FText::FromString(TEXT("{Value} / {Max}"))).ToString(), FString(TEXT("3")));
+			TestEqual(TEXT("3.5"), Stat.FormatText(3.5f, 0.0f, FText::FromString(TEXT("{Value} / {Max}"))).ToString(), FString(TEXT("4")));
 		});
 	});
 }

@@ -22,8 +22,9 @@ struct FInventoryChangeSet;
 
 /**
  * An item's name, description, traits and stats: a tooltip, or a panel that follows the item the highlight is on.
- * Stats are tag values listed as rows in Stat Panel, and can show how the item compares with what's equipped. Traits are tags named in
- * words, such as Two-Handed or Quest Item, listed in Traits Text.
+ * Stats are numbers of the item listed as rows in Stat Panel, such as its tag values, and can show how the item compares with what's
+ * equipped. Traits are tags named in words, such as Two-Handed or Quest Item, listed in Traits Text.
+ * An Inventory Stat Widget placed in the designer shows a stat of the panel's item by itself, from its own Stats.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryItemDetailsWidget : public UUserWidget
@@ -53,7 +54,10 @@ protected:
 	virtual void NativeDestruct() override;
 	//~ End UUserWidget Interface
 
-	/** The item, or its state, changed. Fill in what the base doesn't here, such as stats from fragments. */
+	/**
+	 * The item, or its state, changed. Fill in what the base doesn't here, such as stats from fragments. With a Custom stat among Stats, it's
+	 * also called for a change to any other item, as that may move the stat's number.
+	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Details")
 	void OnItemChanged();
 
@@ -70,10 +74,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details")
 	bool bHideWithoutItem = true;
 
-	/** What Count Text says. {Count} is the stack's count, such as x{Count} for x2. */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Details")
-	FText CountFormat = INVTEXT("{Count}");
-
 	/**
 	 * Colors Name Text by the item's tags, such as its rarity: the first entry whose tag the item has, a child tag of it counting too. Without
 	 * one, Name Text keeps its own color. Without a Name Text in the designer, they color nothing.
@@ -82,17 +82,20 @@ protected:
 	TArray<FInventoryTagColor> TagColors;
 
 	/**
-	 * The tag values listed in Stat Panel, in order, such as damage and durability: a Stat Class row for each one the item has. Each value
-	 * includes the bonuses of the item's attachments and sockets, such as a scope's. Needs a Stat Class and a Stat Panel.
+	 * The stats listed in Stat Panel, in order, such as damage and durability: a Stat Class row for each one that applies to the item. A tag
+	 * value includes the bonuses of the item's attachments and sockets. Needs a Stat Class and a Stat Panel.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details|Stats", meta = (TitleProperty = "Label"))
 	TArray<FInventoryStatDisplay> Stats;
 
-	/** The row made in Stat Panel for each stat the item has: its label, value, bar and comparison. */
+	/**
+	 * The row made in Stat Panel for each stat that applies to the item: its label, value, bar and comparison. The panel fills each row from
+	 * the panel's Stats, so leave the row widget's own Stats empty.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details|Stats")
 	TSubclassOf<UInventoryStatWidget> StatClass;
 
-	/** Each stat also shows how much better or worse the item is than the one equipped where it would go, such as the weapon in hand. */
+	/** Each Tag Value stat also shows how much better or worse the item is than the one equipped where it would go. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Details|Stats")
 	bool bCompareWithEquipped = false;
 
@@ -124,10 +127,6 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Details", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TraitsText;
 
-	/** Collapsed for single items. */
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Details", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> CountText;
-
 	/** Gets a Stat Class row for each stat the item has, such as a Vertical Box. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Details", meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> StatPanel;
@@ -144,7 +143,7 @@ private:
 
 	void HandleRegistryChanged(const FInventoryChangeSet& Changes);
 	void Refresh();
-	void RefreshStats(const UInventorySubsystem* Inventory);
+	void RefreshStats(const UInventorySubsystem* Inventory, int32 Count);
 
 	FInventoryItemHandle Item;
 	FInventoryItemHandle ComparedItem;

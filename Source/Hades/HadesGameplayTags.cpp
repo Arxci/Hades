@@ -52,6 +52,7 @@ namespace HadesGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Item_Stat_Uses,    "Item.Stat.Uses");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_Rounds,   "Item.Stat.Rounds",   "Rounds loaded in a gun. Its definition's value is what it's found with.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_Capacity, "Item.Stat.Capacity", "Rounds a gun holds when full. Attachments can add to it, such as an extended magazine.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_SpareRounds, "Item.Stat.SpareRounds", "Names a number a Hades Stat Widget works out, for a stat whose Source is Custom: the rounds in the inventory that would load a gun, not counting those in it. Never a tag value on an item.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_Charge,   "Item.Stat.Charge",   "What a light source has left to burn, such as a battery or fuel. Its definition's value is full.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_State_LightOn, "Item.State.LightOn", "Tag value on a light source: 1 while its light is on. Give its definition 1 for one found on.");
 }

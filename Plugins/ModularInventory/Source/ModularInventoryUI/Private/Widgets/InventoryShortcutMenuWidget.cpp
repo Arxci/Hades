@@ -17,6 +17,7 @@
 #include "InventoryWidgetHelpers.h"
 #include "Shortcuts/InventoryShortcutComponent.h"
 #include "Widgets/InventoryItemWidget.h"
+#include "Widgets/InventoryStatWidget.h"
 
 namespace
 {
@@ -49,6 +50,38 @@ void UInventoryShortcutMenuEntry::ValidateCompiledWidgetTree(const UWidgetTree& 
 	{
 		CompileLog.Warning(NSLOCTEXT("InventoryShortcutMenuEntry", "CellSizeWithoutItemWidget", "Item Cell Size is set, but the designer has no Inventory Item Widget named ItemWidget to lay out on cells, so it does nothing. Add one, or set Item Cell Size to 0."));
 	}
+
+	// A marker placed inside the other one never shows, without a word.
+	const FName FilledMarkerName = GET_MEMBER_NAME_CHECKED(UInventoryShortcutMenuEntry, FilledMarker);
+	const FName EmptyMarkerName = GET_MEMBER_NAME_CHECKED(UInventoryShortcutMenuEntry, EmptyMarker);
+	InventoryWidgets::WarnOfSlotMarkerPlacement(BlueprintWidgetTree, CompileLog, FilledMarkerName, EmptyMarkerName, GET_MEMBER_NAME_CHECKED(UInventoryShortcutMenuEntry, ItemWidget));
+
+	// While the entry is the highlight, an empty slot lights Empty Highlight, or Highlight without one, and a filled slot lights Highlight.
+	// Either one placed inside what's collapsed or hidden just then never shows, and the entry can look unlit.
+	const FName HighlightName = GET_MEMBER_NAME_CHECKED(UInventoryShortcutMenuEntry, Highlight);
+	const FName EmptyHighlightName = GET_MEMBER_NAME_CHECKED(UInventoryShortcutMenuEntry, EmptyHighlight);
+	const bool bHasEmptyHighlight = BlueprintWidgetTree.FindWidget(EmptyHighlightName) != nullptr;
+	const bool bEmptySlotLightsEmptyHighlight = InventoryWidgets::GetShortcutEntryHighlight(/*bHighlighted*/ true, /*bSlotFilled*/ false, bHasEmptyHighlight)
+		== InventoryWidgets::EInventoryShortcutEntryHighlight::EmptyHighlight;
+	if (bEmptySlotLightsEmptyHighlight && InventoryWidgets::IsPlacedInside(BlueprintWidgetTree, EmptyHighlightName, FilledMarkerName))
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryShortcutMenuEntry", "EmptyHighlightInFilledMarker", "EmptyHighlight is inside FilledMarker in the designer, which is collapsed while the slot is empty, the only time EmptyHighlight shows, so it never shows, and an empty entry that's the highlight can look unlit. Move EmptyHighlight out of FilledMarker."));
+	}
+	if (!bEmptySlotLightsEmptyHighlight && InventoryWidgets::IsPlacedInside(BlueprintWidgetTree, HighlightName, FilledMarkerName))
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryShortcutMenuEntry", "HighlightInFilledMarker", "Highlight is inside FilledMarker in the designer, which is collapsed while the slot is empty, so an empty entry that's the highlight doesn't show it, and can look unlit. Move Highlight out of FilledMarker, or name a widget EmptyHighlight for the lit look of an empty slot."));
+	}
+	if (InventoryWidgets::IsPlacedInside(BlueprintWidgetTree, HighlightName, EmptyMarkerName))
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryShortcutMenuEntry", "HighlightInEmptyMarker", "Highlight is inside EmptyMarker in the designer, which is collapsed while the slot holds an item, so a filled entry that's the highlight doesn't show it, and can look unlit. Move Highlight out of EmptyMarker. For a lit look of an empty slot alone, name a widget EmptyHighlight."));
+	}
+	if (InventoryWidgets::IsPlacedInside(BlueprintWidgetTree, EmptyHighlightName, HighlightName) || InventoryWidgets::IsPlacedInside(BlueprintWidgetTree, HighlightName, EmptyHighlightName))
+	{
+		CompileLog.Warning(NSLOCTEXT("InventoryShortcutMenuEntry", "HighlightsNested", "One of Highlight and EmptyHighlight is inside the other in the designer. Only one of the two shows at a time, so the inner one never shows: the outer one is hidden whenever it would. Place the two side by side."));
+	}
+
+	// A stat widget placed in the designer shows a stat of the slot's item by itself, so one that could show nothing is named here.
+	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
 }
 #endif
 
@@ -61,6 +94,14 @@ void UInventoryShortcutMenuEntry::NativePreConstruct()
 	{
 		NumberText->SetText(FText::AsNumber(SlotIndex + 1));
 	}
+}
+
+void UInventoryShortcutMenuEntry::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	// Each time, as the base does for Highlight, so an Empty Highlight left showing in the designer starts hidden.
+	RefreshEmptyHighlight();
 }
 
 void UInventoryShortcutMenuEntry::SetShortcutSlot(const UInventoryShortcutComponent* Shortcuts, int32 InSlotIndex)
@@ -99,6 +140,18 @@ void UInventoryShortcutMenuEntry::SetShortcutSlot(const UInventoryShortcutCompon
 	{
 		EmptyMarker->SetVisibility(SlotItem.IsSet() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+	if (FilledMarker)
+	{
+		FilledMarker->SetVisibility(SlotItem.IsSet() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	// An entry that's the highlight lights the widget for what its slot holds now, such as after the item was taken off it.
+	bSlotFilled = SlotItem.IsSet();
+	RefreshHighlightWidget();
+	RefreshEmptyHighlight();
+
+	// Stat widgets in the designer show the slot's item by themselves.
+	UInventoryStatWidget::ShowItemIn(*this, SlotItem);
 	OnShortcutSlotShown(SlotIndex, SlotItem);
 }
 
@@ -107,9 +160,27 @@ const UInputAction* UInventoryShortcutMenuEntry::GetKeyWidgetInputAction() const
 	return SlotInputAction;
 }
 
+bool UInventoryShortcutMenuEntry::ShouldShowHighlightWidget() const
+{
+	return InventoryWidgets::GetShortcutEntryHighlight(IsHighlighted(), bSlotFilled, EmptyHighlight != nullptr) == InventoryWidgets::EInventoryShortcutEntryHighlight::Highlight;
+}
+
+void UInventoryShortcutMenuEntry::RefreshEmptyHighlight()
+{
+	// Hidden, not collapsed, so nothing moves, as Highlight is. It never takes the pointer from the entry. In the designer it stays as it was
+	// left.
+	if (EmptyHighlight && !IsDesignTime())
+	{
+		const bool bShown = InventoryWidgets::GetShortcutEntryHighlight(IsHighlighted(), bSlotFilled, /*bHasEmptyHighlight*/ true) == InventoryWidgets::EInventoryShortcutEntryHighlight::EmptyHighlight;
+		EmptyHighlight->SetVisibility(bShown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+}
+
 void UInventoryShortcutMenuEntry::NativeOnHighlightChanged(bool bIsHighlighted)
 {
 	Super::NativeOnHighlightChanged(bIsHighlighted);
+
+	RefreshEmptyHighlight();
 
 	// A Canvas Panel draws its children in ZOrder, so one more puts the highlighted entry over the entries beside it, and a look that reaches
 	// past it, such as a glow, isn't covered by them. Other panels draw their children in the designer's order, whatever is asked of them.

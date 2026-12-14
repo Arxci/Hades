@@ -146,6 +146,17 @@ protected:
 	/** Shows Get Highlight Style To Show while the button is the highlight, and its base style otherwise, such as after either changed. */
 	void RefreshHighlightStyle();
 
+	/**
+	 * Whether the widget named Highlight shows now: while the button is the highlight. Override it to leave Highlight hidden in a state of
+	 * the button's own that shows the highlight with another widget, such as a button that stands for an empty slot and lights a widget made
+	 * for that, and call Refresh Highlight Widget as that state changes. A button that leaves Highlight hidden while it's the highlight has
+	 * to show the highlight another way just then, so it never looks unlit.
+	 */
+	virtual bool ShouldShowHighlightWidget() const { return bHighlighted; }
+
+	/** Shows Highlight while Should Show Highlight Widget says so, and hides it otherwise, such as after a state of the button's own changed. */
+	void RefreshHighlightWidget();
+
 	/** Before On Highlight Changed, for C++ subclasses. */
 	virtual void NativeOnHighlightChanged(bool bIsHighlighted) {}
 
@@ -195,6 +206,7 @@ protected:
 	 * the button's own background and text, and this widget is drawn where you put it, so use either, or both. Hidden keeps its space, so
 	 * nothing moves, and it never takes the pointer. In the designer it shows as you left it. Give it an Image Size smaller than the
 	 * button, so it never sizes the button, and a cue beside color, such as an outline, so players who can't tell the colors apart see it.
+	 * A button made for something else may show it in only some of its states, as Should Show Highlight Widget says.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> Highlight;
@@ -299,9 +311,6 @@ private:
 	 * button of a focus change before it records it, and shows it.
 	 */
 	void RefreshHighlight();
-
-	/** Shows or hides Highlight, as the button is the highlight or not. */
-	void ShowHighlightWidget();
 
 	/** Tells C++ subclasses, then Blueprint, that the button became or stopped being the highlight. */
 	void ReportHighlightChanged();

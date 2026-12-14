@@ -56,11 +56,27 @@ void UInventoryItemDetailsWidget::ValidateCompiledWidgetTree(const UWidgetTree& 
 	{
 		CompileLog.Note(LOCTEXT("CompareWithoutStats", "Compare With Equipped is on, but Stats is empty, so there's nothing to compare. Add the stats to compare, such as damage."));
 	}
+
+	// A stat widget placed in the designer shows a stat of the panel's item by itself, so one that could show nothing is named here.
+	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
+
+	// The panel filled a Text Block named CountText before stat widgets did. One still there shows its designer text for every item.
+	if (BlueprintWidgetTree.FindWidget(FName(TEXT("CountText"))))
+	{
+		CompileLog.Warning(LOCTEXT("CountTextNotFilled", "The designer has a widget named CountText, which the panel no longer fills, so it shows its designer text for every item. Show the count with an Inventory Stat Widget placed in the designer, its stat's Source set to Stack Count and its Count set to Stacks above one, and delete CountText, or rename it if a graph of your own fills it."));
+	}
 }
 
 void UInventoryItemDetailsWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
 {
 	Super::ValidateCompiledDefaults(CompileLog);
+
+	// A stat that can never show would just leave its row out, without a word. Every stat that applies gets a row, so none hides another.
+	UInventoryStatWidget::ValidateStats(Stats, StatClass.Get(), /*bFirstThatAppliesShows*/ false, LOCTEXT("StatsListName", "Stats"), CompileLog);
+	if (StatClass && GetDefault<UInventoryStatWidget>(StatClass)->HasStats())
+	{
+		CompileLog.Note(LOCTEXT("StatClassWithStats", "Stat Class has a Stats list of its own, which the panel's rows don't use: the panel fills each row from the panel's Stats. Empty the Stats of the Stat Class widget, or make the rows from a stat widget whose Stats is empty."));
+	}
 
 #if WITH_EDITORONLY_DATA
 	if (bKeepLastItem_DEPRECATED)
@@ -148,7 +164,11 @@ void UInventoryItemDetailsWidget::HandleEquipmentChanged(FInventoryItemHandle Eq
 
 void UInventoryItemDetailsWidget::HandleRegistryChanged(const FInventoryChangeSet& Changes)
 {
-	if (Changes.Items.Contains(Item) || (ComparedItem.IsSet() && Changes.Items.Contains(ComparedItem)))
+	// A row's Custom number may be worked out from other items, and the row is the panel's to fill, so with one listed, any change may move
+	// it. Every other number is the item's own, or the compared item's.
+	const bool bAnyChangeCounts = StatPanel && StatClass && Item.IsSet()
+		&& Stats.ContainsByPredicate([](const FInventoryStatDisplay& Stat) { return Stat.MayChangeWithOtherItems(); });
+	if (bAnyChangeCounts || Changes.Items.Contains(Item) || (ComparedItem.IsSet() && Changes.Items.Contains(ComparedItem)))
 	{
 		Refresh();
 	}
@@ -204,12 +224,7 @@ void UInventoryItemDetailsWidget::Refresh()
 		TraitsText->SetText(FText::Join(TraitSeparator, ShownTraits));
 		TraitsText->SetVisibility(ShownTraits.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
-	if (CountText)
-	{
-		CountText->SetText(FText::FormatNamed(CountFormat, TEXT("Count"), FText::AsNumber(Count)));
-		CountText->SetVisibility(Count > 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
-	RefreshStats(Inventory);
+	RefreshStats(Inventory, Count);
 	if (bHideWithoutItem)
 	{
 		SetVisibility(Definition ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
@@ -218,10 +233,13 @@ void UInventoryItemDetailsWidget::Refresh()
 	OnItemChanged();
 }
 
-void UInventoryItemDetailsWidget::RefreshStats(const UInventorySubsystem* Inventory)
+void UInventoryItemDetailsWidget::RefreshStats(const UInventorySubsystem* Inventory, int32 Count)
 {
 	const UInventoryEquipmentComponent* EquipmentComponent = Equipment.Get();
 	ComparedItem = EquipmentComponent ? EquipmentComponent->FindEquippedItemFor(Item) : FInventoryItemHandle();
+
+	// Stat widgets placed in the designer show the panel's item by themselves, each from its own Stats, with the count the panel shows.
+	UInventoryStatWidget::ShowItemIn(*this, Item, Count);
 	if (!StatPanel || !StatClass)
 	{
 		return;
@@ -231,12 +249,11 @@ void UInventoryItemDetailsWidget::RefreshStats(const UInventorySubsystem* Invent
 	int32 NumShown = 0;
 	for (const FInventoryStatDisplay& Stat : Stats)
 	{
-		if (!Inventory || !Inventory->HasTagValue(Item, Stat.Tag) || !Inventory->MatchesQuery(Item, Stat.ItemFilter))
-		{
-			continue;
-		}
-		const float Value = Inventory->GetEffectiveTagValue(Item, Stat.Tag);
-		if (Stat.bHideWhenZero && FMath::IsNearlyZero(Value))
+		// Whether a stat applies to the item is known before a row is made for it, but for a Custom number, which is the row's to work out.
+		float Value = 0.0f;
+		float Max = 0.0f;
+		const bool bRowDecides = Stat.Source == EInventoryValueSource::Custom;
+		if (!Inventory || (!bRowDecides && !Stat.Resolve(*Inventory, Item, Count, Value, Max)))
 		{
 			continue;
 		}
@@ -251,11 +268,14 @@ void UInventoryItemDetailsWidget::RefreshStats(const UInventorySubsystem* Invent
 			StatRows.Add(NewRow);
 		}
 
-		const float Max = Stat.bShowMax ? Inventory->GetTagValueMax(Item, Stat.Tag, Stat.MaxTag) : 0.0f;
-		const float ComparedValue = ComparedItem.IsSet() ? Inventory->GetEffectiveTagValue(ComparedItem, Stat.Tag) : 0.0f;
-		UInventoryStatWidget* Row = StatRows[NumShown++];
+		// The row works the stat out for the item and fills itself with it, compared with the equipped item's. A row that leaves a Custom stat
+		// out is the next stat's, or is collapsed with the ones left over.
+		UInventoryStatWidget* Row = StatRows[NumShown];
 		Row->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		Row->SetStat(Stat, Value, Max, ComparedItem.IsSet(), ComparedValue);
+		if (Row->ShowStatOfItem(Stat, Item, Count, ComparedItem))
+		{
+			++NumShown;
+		}
 	}
 	for (int32 Index = NumShown; Index < StatRows.Num(); ++Index)
 	{

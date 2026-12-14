@@ -51,8 +51,8 @@ public:
 		// Every hold is drawn where it would land, so the item's own spot is what's left behind, empty by default.
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryItemWidget.HeldOpacity"), TEXT("LeftBehindOpacity"));
 
-		// Settings named for what they do. Swap Items, Swap Picks Up Other, Count Format and Hide Count Of One are loaded as deprecated properties,
-		// under their own names, and carried over in PostLoad.
+		// Settings named for what they do. Swap Items and Swap Picks Up Other are loaded as deprecated properties, under their own names, and
+		// carried over in PostLoad.
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryItemWidget.TooltipClass"), TEXT("MouseTooltipClass"));
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryScreenWidget.bTabKeysTurnHeldItem"), TEXT("bTabKeysRotateHeldItem"));
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/ModularInventoryUI.InventoryGridWidget.HorizontalEdge"), TEXT("HorizontalNavigationEdge"));

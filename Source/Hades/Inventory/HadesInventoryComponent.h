@@ -13,7 +13,7 @@ class UInventoryRecipeBook;
 
 /**
  * Add to a gun's item definition's Fragments: it makes the item a gun and says what loads it. A gun's numbers are tag values on its
- * definition, where Value Displays, details panels, loot rolls and attachments all see them:
+ * definition, where stat widgets, details panels, loot rolls and attachments all see them:
  * - Item.Stat.Capacity: the rounds it holds when full. Attachments add to it, such as an extended magazine's Attachment Value Modifiers.
  * - Item.Stat.Rounds: the rounds it's found with. Each gun then keeps its own.
  * Combining a gun with its ammo loads it, from that stack first.

@@ -255,8 +255,8 @@ FReply UModularPromptWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 		return FReply::Handled();
 	}
 
-	// A press that leaves the dialog open, such as on its empty space, keeps focus on the answer it's on; one that answers it closes it, and
-	// keeps nothing.
+	// A press that leaves the dialog open, such as on its empty space, keeps focus on the answer it's on, and so does one that cancels it, so
+	// the answer stays lit until the dialog has gone, as it does when a key cancels it.
 	const FKey Button = InMouseEvent.GetEffectingButton();
 	if (Button == EKeys::RightMouseButton)
 	{

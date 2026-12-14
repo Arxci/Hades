@@ -25,7 +25,7 @@ struct FInventoryChangeSet;
  * on the slot does the same. A right-click empties the slot, as Right Click Clears says. It's a Common UI button: style it like the cells.
  * With Item Cell Size, its item is laid out on cells as in an inventory grid, so the slot is as big as the item's cells, up to Max Item
  * Cells, and one cell while it's empty: the same three settings a shortcut menu's entry has.
- * Subclass it in C++ to show more of the slot's item, such as a gun's rounds, with Native On Refresh.
+ * Subclass it in C++ to show more of the slot, such as whether its item is the one in use, with Native On Refresh.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryShortcutWidget : public UCommonButtonBase
@@ -125,11 +125,27 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> NumberText;
 
-	/** Shown only while the slot is empty, such as a dash or a faded outline. */
+	/**
+	 * Shown only while the slot is empty, such as a dash or a faded outline. Collapsed while the slot holds an item, and it never takes the
+	 * pointer. Filled Marker is its opposite.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> EmptyMarker;
 
-	/** The key the player has mapped to the slot's input action, which follows rebinding. */
+	/**
+	 * Optional. Shown only while the slot holds an item, the opposite of Empty Marker, such as the background a filled slot has: the same
+	 * named widget a shortcut menu's entry has. With one background in each, only one is ever drawn, so a fade of the slots never shows one
+	 * through the other. Collapsed while the slot is empty, and it never takes the pointer. Whatever is placed in it shows only on a filled
+	 * slot, such as Key Widget, for a key an empty slot shouldn't show. Place it beside Empty Marker, not inside it, and keep Item Widget
+	 * outside both. Without one, nothing changes.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> FilledMarker;
+
+	/**
+	 * The key the player has mapped to the slot's input action, which follows rebinding. It shows on an empty slot too, so the player sees
+	 * which key the slot has; placed inside Filled Marker, it shows only on a filled slot.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UModularInputKeyWidget> KeyWidget;
 
@@ -188,6 +204,6 @@ private:
 	bool bShownOnce = false;
 	bool bShownSelected = false;
 
-	/** The item's state, such as ammo, changes without the slots changing. */
+	/** The item's state, such as a tag value, changes without the slots changing. */
 	FInventoryRegistryListener RegistryListener;
 };

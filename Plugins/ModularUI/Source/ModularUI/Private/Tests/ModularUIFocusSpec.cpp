@@ -224,6 +224,28 @@ void FModularUIFocusSpec::Define()
 			TestFalse(TEXT("The menu closing, deactivated already"), ModularUI::ShouldReleaseHeldHighlight(true, false, true, false));
 		});
 	});
+
+	Describe("A menu's focus while it closes", [this]()
+	{
+		It("stays where it is through a mouse press the menu answers, the press that closes it included, so what was lit stays lit", [this]()
+		{
+			TestTrue(TEXT("A press while the menu is open"), ModularUI::ShouldMenuKeepFocus(true, false, true));
+			TestTrue(TEXT("A press that closed the menu, or came while it closes"), ModularUI::ShouldMenuKeepFocus(true, true, true));
+		});
+
+		It("isn't taken back once lost, as a closing menu gives no focus back", [this]()
+		{
+			TestTrue(TEXT("Focus lost while the menu is open"), ModularUI::ShouldMenuKeepFocus(true, false, false));
+			TestFalse(TEXT("Focus lost while the menu closes"), ModularUI::ShouldMenuKeepFocus(true, true, false));
+		});
+
+		It("is never kept by a menu that doesn't keep its focus, or isn't open or taking input", [this]()
+		{
+			TestFalse(TEXT("A press, the menu open"), ModularUI::ShouldMenuKeepFocus(false, false, true));
+			TestFalse(TEXT("A press, the menu closing"), ModularUI::ShouldMenuKeepFocus(false, true, true));
+			TestFalse(TEXT("Focus lost"), ModularUI::ShouldMenuKeepFocus(false, false, false));
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -17,7 +17,6 @@ class UInventoryDragDropOperation;
 class UInventoryItemDefinition;
 class UInventoryItemDetailsWidget;
 class UInventoryUISubsystem;
-class UProgressBar;
 class UTextBlock;
 class UTexture2D;
 
@@ -41,6 +40,7 @@ class UTexture2D;
  * is, so the hover lights the item in one place. In a grid, its Highlight is how the highlight shows on its cells; in a slot or list entry with a
  * Highlight Style of its own, the slot shows it instead. Selected Marker, if it has one, shows the item acted on in a look of its own, such as
  * while another item is chosen for it.
+ * Its numbers, such as a stack's count, are shown by Inventory Stat Widgets placed in its designer, which it gives its item.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryItemWidget : public UUserWidget
@@ -185,10 +185,6 @@ public:
 	 */
 	void SetMovedAside(bool bInMovedAside);
 
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 #endif
@@ -211,25 +207,6 @@ protected:
 
 	/** After On Held Changed, On Hovered Changed, On Selected Changed, On Highlight Changed or On Moved Aside, for C++ subclasses. */
 	virtual void NativeOnInteractionChanged() {}
-
-	/** Before On Value Display Changed, for C++ subclasses. */
-	virtual void NativeOnValueDisplayChanged(int32 Index, const FInventoryValueDisplay& Display, bool bShown, float Value, float Max, float Fraction) {}
-
-	/**
-	 * Works out a Value Display whose Source is Custom: its number, and what's full, Max 0 for none. Return false to hide it. Display's Tag
-	 * says which number, so one function serves several, such as spare ammo for a weapon from the rest of the inventory, or a value from a
-	 * fragment. The item is Get Item, or only Get Definition on a designer preview. False by default.
-	 */
-	UFUNCTION(BlueprintNativeEvent, Category = "Inventory|Item")
-	bool ResolveCustomValue(const FInventoryValueDisplay& Display, float& OutValue, float& OutMax) const;
-
-	/**
-	 * A Value Display started or stopped showing, or its number or what's full changed, including as the widget first shows an item. For
-	 * what its named widgets can't do, such as a radial meter's material, or a pulse when ammo runs low. Index is its place in Value
-	 * Displays, and Fraction how full it is, from 0 to 1, or 0 without a maximum.
-	 */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Item")
-	void OnValueDisplayChanged(int32 Index, const FInventoryValueDisplay& Display, bool bShown, float Value, float Max, float Fraction);
 
 	/** The item or its state changed. Update what the base doesn't, like a mark for an item that's in hand. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Item")
@@ -337,24 +314,6 @@ protected:
 	TObjectPtr<UTextBlock> NameText;
 
 	/**
-	 * Shows a stack's count, such as 2, for items that stack, a count of one included, and is collapsed for items that don't, with no setup.
-	 * Until a Value Display names it: then it shows only what Value Displays show there, so add a Stack Count display in Count Text to change
-	 * its format, such as x{Value}, or to hide a count of one.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Item", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> CountText;
-
-	/**
-	 * Numbers shown on the item, such as ammo, charges, durability or a stack's count, each in Text Blocks and a Progress Bar you name in
-	 * the designer, so any number can be added without code. Each shows only for items it applies to. For one spot that shows whichever
-	 * number an item has, give the displays the same Group: the first in the list that applies shows, each in its own widgets if you like,
-	 * such as ammo colored by how full the weapon is, else a stack's count. A named widget none shows in is collapsed. Widget names that
-	 * don't exist are reported when the widget compiles.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Item|Values", meta = (TitleProperty = "{Group} {Source} {Tag} in {TextWidget}"))
-	TArray<FInventoryValueDisplay> ValueDisplays;
-
-	/**
 	 * How much of the item still shows where it was, in its grid, slot or list entry, while the whole stack is held, as a fraction of its
 	 * opacity: 0, the default, leaves the spot empty, as the held item itself is drawn where it would land, or under the cursor in a drag
 	 * visual; 1 leaves it as it is, such as to show where Cancel puts it back. It isn't the held item's own look: that's the widget standing in
@@ -424,17 +383,6 @@ private:
 	UInventoryUISubsystem* GetInteraction() const;
 
 	void Refresh();
-	void FindValueDisplayWidgets();
-	void RefreshValueDisplays();
-
-	/** Fires On Value Display Changed for a display, if what it shows changed since it last did for the item shown. */
-	void ReportValueDisplay(int32 Index, bool bShown, float Value, float Max);
-
-	/** The display's number and what's full, for the item or the preview shown. False when it doesn't apply to it, or is hidden as it is. */
-	bool ResolveValueDisplay(const FInventoryValueDisplay& Display, float& OutValue, float& OutMax) const;
-
-	/** Whether the item or the preview shown matches Filter. A preview has no item, so its definition and its values stand in for one. */
-	bool MatchesShownItem(const FInventoryItemQuery& Filter) const;
 	void RefreshTagTint();
 	void RefreshInteraction();
 	void RefreshHighlight();
@@ -507,60 +455,6 @@ private:
 	/** The preview's own icon while it's the one shown, rather than its definition's. */
 	TWeakObjectPtr<UTexture2D> ShownPreviewIcon;
 	TSharedPtr<FStreamableHandle> IconHandle;
-
-	/** The widgets each of Value Displays names, found once, with their designer colors to go back to, and what it last reported. */
-	struct FValueDisplayWidgets
-	{
-		TWeakObjectPtr<UTextBlock> Text;
-		TWeakObjectPtr<UProgressBar> Meter;
-		TWeakObjectPtr<UWidget> Frame;
-		FSlateColor DefaultTextColor;
-		FLinearColor DefaultMeterColor = FLinearColor::White;
-
-		/** What On Value Display Changed last said for the item shown, so it only fires again once that changes. */
-		bool bReported = false;
-		bool bReportedShown = false;
-		float ReportedValue = 0.0f;
-		float ReportedMax = 0.0f;
-	};
-	TArray<FValueDisplayWidgets> ValueDisplayWidgets;
-
-	/** What the reports were about. Pooled widgets show other items, which report afresh. */
-	FInventoryItemHandle ReportedItem;
-	TWeakObjectPtr<const UInventoryItemDefinition> ReportedDefinition;
-
-	/** On Value Display Changed is implemented in Blueprint, so it's worth calling. */
-	bool bReportsValueDisplays = false;
-
-	/** A Value Display names Count Text, so the displays decide what it shows. */
-	bool bValueDisplaysShowCount = false;
-
-	// The single meter that came before Value Displays. Loaded only so PostLoad can turn a widget's setup into a Value Displays entry.
-	UPROPERTY()
-	FGameplayTag MeterTag_DEPRECATED;
-
-	UPROPERTY()
-	FGameplayTag MeterMaxTag_DEPRECATED;
-
-	UPROPERTY()
-	FText MeterFormat_DEPRECATED = INVTEXT("{Value}");
-
-	UPROPERTY()
-	bool bHideFullMeter_DEPRECATED = false;
-
-	UPROPERTY()
-	bool bTintMeter_DEPRECATED = false;
-
-	UPROPERTY()
-	FInventoryMeterColors MeterColors_DEPRECATED;
-
-	// The count settings that came before Count Text followed Value Displays. Loaded only so PostLoad can turn a widget's setup into a Stack
-	// Count display in Count Text.
-	UPROPERTY()
-	bool bHideCountOfOne_DEPRECATED = false;
-
-	UPROPERTY()
-	FText CountFormat_DEPRECATED = INVTEXT("{Count}");
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInventoryItemDetailsWidget> DetailsTooltip;

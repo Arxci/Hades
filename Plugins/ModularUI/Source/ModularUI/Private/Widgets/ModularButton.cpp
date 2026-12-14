@@ -208,7 +208,7 @@ void UModularButton::NativeDestruct()
 	if (bHighlighted)
 	{
 		bHighlighted = false;
-		ShowHighlightWidget();
+		RefreshHighlightWidget();
 		ReportHighlightChanged();
 	}
 	RefreshHoverDescription();
@@ -477,23 +477,21 @@ void UModularButton::RefreshHighlight()
 	RefreshHighlightStyle();
 	RefreshIconColor();
 
-	// Each time, so a button made lit in the designer starts unlit. In the designer it stays as it was left.
-	if (!IsDesignTime())
-	{
-		ShowHighlightWidget();
-	}
+	// Each time, so a button made lit in the designer starts unlit.
+	RefreshHighlightWidget();
 	if (bChanged)
 	{
 		ReportHighlightChanged();
 	}
 }
 
-void UModularButton::ShowHighlightWidget()
+void UModularButton::RefreshHighlightWidget()
 {
-	// Hidden, not collapsed, so nothing moves. It never takes the pointer from the button.
-	if (Highlight)
+	// Hidden, not collapsed, so nothing moves. It never takes the pointer from the button. In the designer it stays as it was left, whoever
+	// asks.
+	if (Highlight && !IsDesignTime())
 	{
-		Highlight->SetVisibility(bHighlighted ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		Highlight->SetVisibility(ShouldShowHighlightWidget() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 }
 

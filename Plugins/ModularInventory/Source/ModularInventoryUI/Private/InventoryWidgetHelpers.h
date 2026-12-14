@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Engine/AssetManager.h"
 #include "Engine/DataTable.h"
@@ -11,6 +12,10 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
 #include "Types/SlateEnums.h"
+
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
 
 #include "Data/InventoryItemCosmetics.h"
 #include "Data/InventoryItemDefinition.h"
@@ -388,32 +393,6 @@ namespace InventoryWidgets
 	}
 
 	/**
-	 * The Value Displays entry that carries over an item widget's Count Format and Hide Count Of One, saved from before Count Text followed
-	 * Value Displays: a Stack Count display in Count Text, its Format the old one with {Count} given as {Value}, hiding a count of one as the
-	 * old setting did. Unset while both are as they were by default, {Count} and off, as Count Text shows a stack's count that way with no
-	 * setup, and while a display names Count Text already, as the two did nothing then.
-	 */
-	inline TOptional<FInventoryValueDisplay> MakeCountDisplay(const FString& CountFormat, bool bHideCountOfOne, bool bDisplaysNameCountText)
-	{
-		const bool bDefaultFormat = CountFormat.Equals(TEXT("{Count}"), ESearchCase::CaseSensitive);
-		if (bDisplaysNameCountText || (bDefaultFormat && !bHideCountOfOne))
-		{
-			return TOptional<FInventoryValueDisplay>();
-		}
-
-		// A format left as it was keeps the display's own, {Value}.
-		FInventoryValueDisplay Display;
-		Display.Source = EInventoryValueSource::StackCount;
-		Display.TextWidget = TEXT("CountText");
-		if (!bDefaultFormat)
-		{
-			Display.Format = FText::FromString(CountFormat.Replace(TEXT("{Count}"), TEXT("{Value}"), ESearchCase::IgnoreCase));
-		}
-		Display.bHideSingle = bHideCountOfOne;
-		return TOptional<FInventoryValueDisplay>(Display);
-	}
-
-	/**
 	 * Put On Another Item for an Interaction Style saved with the two settings it replaced, given the pair as the archetype has it: the class the
 	 * screen was saved against, whose values a saved screen only stores where it differs. A pair other than the archetype's was set by the
 	 * designer: Swap Items off is Refuse, whatever Swap Picks Up Other says; on with Swap Picks Up Other is Pick Up Other; and on alone is Trade
@@ -620,4 +599,69 @@ namespace InventoryWidgets
 		}
 		return bSwapsTakenSlot && bWouldSwap ? EInventoryShortcutPick::Swap : EInventoryShortcutPick::Assign;
 	}
+
+	/** Which widget shows that a shortcut menu entry is the highlight. See Get Shortcut Entry Highlight. */
+	enum class EInventoryShortcutEntryHighlight : uint8
+	{
+		/** Neither: the entry isn't the highlight. */
+		None,
+		/** The widget named Highlight. */
+		Highlight,
+		/** The widget named EmptyHighlight. */
+		EmptyHighlight
+	};
+
+	/**
+	 * Which widget shows that a shortcut menu entry is the highlight, so the entry and the checks made as its Blueprint compiles always agree:
+	 * neither while it isn't the highlight, bHighlighted; Empty Highlight while its slot is empty, not bSlotFilled, and its designer has one,
+	 * bHasEmptyHighlight; else Highlight. So an entry without an Empty Highlight lights Highlight on a filled and an empty slot alike, and one
+	 * with both never lights the two at once.
+	 */
+	inline EInventoryShortcutEntryHighlight GetShortcutEntryHighlight(bool bHighlighted, bool bSlotFilled, bool bHasEmptyHighlight)
+	{
+		if (!bHighlighted)
+		{
+			return EInventoryShortcutEntryHighlight::None;
+		}
+		return !bSlotFilled && bHasEmptyHighlight ? EInventoryShortcutEntryHighlight::EmptyHighlight : EInventoryShortcutEntryHighlight::Highlight;
+	}
+
+#if WITH_EDITOR
+	/**
+	 * Whether the widget named Inner is inside the one named Outer in a Widget Blueprint's designer, for the checks made as it compiles. False
+	 * while the designer lacks either.
+	 */
+	inline bool IsPlacedInside(const UWidgetTree& BlueprintWidgetTree, FName Inner, FName Outer)
+	{
+		UWidget* InnerWidget = BlueprintWidgetTree.FindWidget(Inner);
+		UWidget* OuterWidget = BlueprintWidgetTree.FindWidget(Outer);
+		return InnerWidget && OuterWidget && InnerWidget->IsChildOf(OuterWidget);
+	}
+
+	/**
+	 * Warns, as the Blueprint of a widget that shows a slot compiles, of a Filled Marker, an Empty Marker or an Item Widget placed where it
+	 * can't do its work. Filled Marker is collapsed whenever there's no item and Empty Marker whenever there is one, so one placed inside the
+	 * other never shows, an Item Widget inside Empty Marker never shows its item, and one inside Filled Marker no longer keeps its space while
+	 * there's no item. The three names are the widget's own, the same on every widget that has them.
+	 */
+	inline void WarnOfSlotMarkerPlacement(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog, FName FilledMarkerName, FName EmptyMarkerName, FName ItemWidgetName)
+	{
+		if (IsPlacedInside(BlueprintWidgetTree, FilledMarkerName, EmptyMarkerName))
+		{
+			CompileLog.Warning(NSLOCTEXT("InventorySlotMarkers", "FilledInsideEmpty", "FilledMarker is inside EmptyMarker in the designer. EmptyMarker is collapsed whenever there's an item, the only time FilledMarker shows, so FilledMarker never shows. Place the two side by side."));
+		}
+		if (IsPlacedInside(BlueprintWidgetTree, EmptyMarkerName, FilledMarkerName))
+		{
+			CompileLog.Warning(NSLOCTEXT("InventorySlotMarkers", "EmptyInsideFilled", "EmptyMarker is inside FilledMarker in the designer. FilledMarker is collapsed whenever there's no item, the only time EmptyMarker shows, so EmptyMarker never shows. Place the two side by side."));
+		}
+		if (IsPlacedInside(BlueprintWidgetTree, ItemWidgetName, EmptyMarkerName))
+		{
+			CompileLog.Warning(NSLOCTEXT("InventorySlotMarkers", "ItemInsideEmpty", "ItemWidget is inside EmptyMarker in the designer, which is collapsed whenever there's an item, so the item never shows. Move ItemWidget out of EmptyMarker."));
+		}
+		if (IsPlacedInside(BlueprintWidgetTree, ItemWidgetName, FilledMarkerName))
+		{
+			CompileLog.Warning(NSLOCTEXT("InventorySlotMarkers", "ItemInsideFilled", "ItemWidget is inside FilledMarker in the designer, which is collapsed whenever there's no item, so ItemWidget no longer keeps its space then, and whatever it gives its size to can shrink. Move ItemWidget out of FilledMarker: it's hidden while there's no item anyway."));
+		}
+	}
+#endif
 }
