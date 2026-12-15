@@ -136,7 +136,7 @@ void InventoryIcons::GenerateIcons(TConstArrayView<UInventoryItemDefinition*> It
 	Log.Notify(LOCTEXT("Skipped", "Some items didn't get a new icon."), EMessageSeverity::Info);
 }
 
-void InventoryIcons::GenerateIconsUsingStyle(const UInventoryIconStyle* Style)
+TArray<UInventoryItemDefinition*> InventoryIcons::GenerateIconsUsingStyle(const UInventoryIconStyle* Style)
 {
 	TArray<FAssetData> Assets;
 	IAssetRegistry::GetChecked().GetAssetsByClass(UInventoryItemDefinition::StaticClass()->GetClassPathName(), Assets, true);
@@ -155,9 +155,59 @@ void InventoryIcons::GenerateIconsUsingStyle(const UInventoryIconStyle* Style)
 	if (Items.IsEmpty())
 	{
 		InventoryEditor::Notify(LOCTEXT("NoIconsUseStyle", "No generated icon uses this style yet."));
-		return;
+		return Items;
 	}
 	GenerateIcons(Items);
+	return Items;
+}
+
+int32 InventoryIcons::GenerateEditedIcons(TConstArrayView<FInventoryIconEdit> Edits)
+{
+	if (Edits.IsEmpty())
+	{
+		return 0;
+	}
+
+	FScopedSlowTask SlowTask(static_cast<float>(Edits.Num()), LOCTEXT("GeneratingEdited", "Generating item icons"));
+	SlowTask.MakeDialog(true);
+
+	FInventoryIconRenderer Renderer;
+	FMessageLog Log(InventoryEditor::MessageLogName);
+	int32 Generated = 0;
+	int32 Failed = 0;
+	for (const FInventoryIconEdit& Edit : Edits)
+	{
+		if (SlowTask.ShouldCancel())
+		{
+			break;
+		}
+		SlowTask.EnterProgressFrame(1.0f, Edit.Item ? FText::FromString(Edit.Item->GetName()) : FText::GetEmpty());
+		if (!Edit.Item)
+		{
+			continue;
+		}
+
+		FText Error;
+		if (GenerateIcon(*Edit.Item, Edit.Framing, Edit.Look, Renderer, Error))
+		{
+			++Generated;
+		}
+		else
+		{
+			++Failed;
+			Log.Warning()->AddToken(FUObjectToken::Create(Edit.Item))->AddToken(FTextToken::Create(Error));
+		}
+	}
+
+	if (Generated > 0)
+	{
+		InventoryEditor::Notify(FText::Format(LOCTEXT("GeneratedEdited", "Generated {0} {0}|plural(one=item icon,other=item icons). Save keeps {0}|plural(one=it,other=them)."), Generated));
+	}
+	if (Failed > 0)
+	{
+		Log.Notify(LOCTEXT("EditedFailed", "Some item icons couldn't be generated."), EMessageSeverity::Warning);
+	}
+	return Generated;
 }
 
 bool InventoryIcons::GenerateIcon(UInventoryItemDefinition& Item, const FInventoryIconFraming& Framing, const FInventoryIconItemLook& Look, FInventoryIconRenderer& Renderer, FText& OutError)

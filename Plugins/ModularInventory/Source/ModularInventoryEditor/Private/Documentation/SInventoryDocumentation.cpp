@@ -52,6 +52,7 @@
 #include "Widgets/Text/STextBlock.h"
 
 #include "InventoryEditorStyle.h"
+#include "InventoryEditorUI.h"
 #include "ModularInventoryEditor.h"
 
 #define LOCTEXT_NAMESPACE "InventoryDocumentation"
@@ -91,56 +92,37 @@ namespace InventoryDocumentation
 	constexpr int32 ScaleCount = 7;
 	constexpr int32 TextSizes[ScaleCount] = { 11, 26, 22, 15, 12, 11, 11 };
 
+	// The look the guide shares with the plugin's other editor windows.
+	using InventoryEditorUI::WhiteBrush;
+	using InventoryEditorUI::RoundedBrush;
+	using InventoryEditorUI::NoBrush;
+	using InventoryEditorUI::PanelBrush;
+	using InventoryEditorUI::FlatButtonStyle;
+
 	/** Colors for the guide's alerts, such as > [!NOTE], as GitHub draws them. */
 	FLinearColor AlertColor(const FString& Kind)
 	{
 		if (Kind == TEXT("Note"))
 		{
-			return FLinearColor(FColor(47, 129, 247));
+			return InventoryEditorUI::Blue();
 		}
 		if (Kind == TEXT("Tip"))
 		{
-			return FLinearColor(FColor(63, 185, 80));
+			return InventoryEditorUI::Green();
 		}
 		if (Kind == TEXT("Important"))
 		{
-			return FLinearColor(FColor(163, 113, 247));
+			return InventoryEditorUI::Purple();
 		}
 		if (Kind == TEXT("Warning"))
 		{
-			return FLinearColor(FColor(210, 153, 34));
+			return InventoryEditorUI::Amber();
 		}
 		if (Kind == TEXT("Caution"))
 		{
-			return FLinearColor(FColor(248, 81, 73));
+			return InventoryEditorUI::Red();
 		}
-		return FLinearColor(FColor(110, 110, 110));
-	}
-
-	const FSlateBrush* WhiteBrush()
-	{
-		static const FSlateColorBrush Brush(FLinearColor::White);
-		return &Brush;
-	}
-
-	/** Rounded, and white, so a border tints it with its background color. */
-	const FSlateBrush* RoundedBrush()
-	{
-		static const FSlateRoundedBoxBrush Brush(FLinearColor::White, 6.0f);
-		return &Brush;
-	}
-
-	const FSlateBrush* NoBrush()
-	{
-		static const FSlateNoResource Brush;
-		return &Brush;
-	}
-
-	/** Cards: a raised panel with a faint outline. */
-	const FSlateBrush* PanelBrush()
-	{
-		static const FSlateRoundedBoxBrush Brush(FStyleColors::Background, 6.0f, FStyleColors::Hover, 1.0f);
-		return &Brush;
+		return InventoryEditorUI::Grey();
 	}
 
 	/** Code blocks: darker than the page, as in a code editor, with an outline. */
@@ -181,19 +163,6 @@ namespace InventoryDocumentation
 	/** Table cells' room around their text, and the grid line between them, which is half on each side. */
 	const FMargin TableCellPadding(10.0f, 6.0f);
 	constexpr float TableLine = 0.5f;
-
-	/** Entries in the contents, and other flat buttons: nothing until hovered. */
-	const FButtonStyle& FlatButtonStyle()
-	{
-		static const FButtonStyle Style = FButtonStyle()
-			.SetNormal(FSlateNoResource())
-			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f))
-			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Header, 4.0f))
-			.SetDisabled(FSlateNoResource())
-			.SetNormalPadding(FMargin(0.0f))
-			.SetPressedPadding(FMargin(0.0f));
-		return Style;
-	}
 
 	/** The style of a run, named so the rich text can ask for it: md, the scale, then b, i, c and s for its formatting, and l for a link. */
 	FName StyleName(int32 Scale, EInlineStyle Style, bool bLink)
@@ -718,62 +687,19 @@ void SInventoryDocumentation::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(SBorder)
-			.BorderImage(WhiteBrush())
-			.BorderBackgroundColor(FStyleColors::Header)
-			.Padding(FMargin(16.0f, 10.0f))
-			[
+			InventoryEditorUI::MakeHeader(
+				TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SInventoryDocumentation::GetVersionText)),
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SImage)
-					.Image(FInventoryEditorStyle::Get().GetBrush("ModularInventory.Logo"))
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("Title", "Modular Inventory"))
-						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 15))
-					]
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Text(this, &SInventoryDocumentation::GetVersionText)
-						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 9))
-						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				[
-					SNullWidget::NullWidget
-				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(0.0f, 0.0f, 10.0f, 0.0f)
 				[
-					SNew(SButton)
-					.ButtonStyle(&FlatButtonStyle())
-					.ContentPadding(FMargin(10.0f, 5.0f))
-					.IsEnabled(this, &SInventoryDocumentation::CanGoBack)
-					.ToolTipText(LOCTEXT("BackTooltip", "Goes back to the page you were reading before. The mouse's back button does too."))
-					.OnClicked(this, &SInventoryDocumentation::HandleBackClicked)
-					[
-						SNew(STextBlock)
-						.Text(FText::Format(LOCTEXT("Back", "{0}  Back"), FText::FromString(TEXT("\u2190"))))
-						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 10))
-					]
+					InventoryEditorUI::MakeFlatButton(
+						FText::Format(LOCTEXT("Back", "{0}  Back"), FText::FromString(TEXT("\u2190"))),
+						LOCTEXT("BackTooltip", "Goes back to the page you were reading before. The mouse's back button does too."),
+						FOnClicked::CreateSP(this, &SInventoryDocumentation::HandleBackClicked),
+						TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &SInventoryDocumentation::CanGoBack)))
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -788,8 +714,7 @@ void SInventoryDocumentation::Construct(const FArguments& InArgs)
 						.OnTextChanged(this, &SInventoryDocumentation::HandleSearchChanged)
 						.OnTextCommitted(this, &SInventoryDocumentation::HandleSearchCommitted)
 					]
-				]
-			]
+				])
 		]
 
 		// The contents beside the page.
@@ -1868,10 +1793,7 @@ void SInventoryDocumentation::RebuildSidebar()
 		.AutoHeight()
 		.Padding(8.0f, 0.0f, 0.0f, 8.0f)
 		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("Contents", "CONTENTS"))
-			.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 8))
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			InventoryEditorUI::MakeSidebarLabel(LOCTEXT("Contents", "CONTENTS"))
 		];
 
 	// Every chapter, and the sections of the one that's open.
@@ -1906,57 +1828,34 @@ TSharedRef<SWidget> SInventoryDocumentation::MakeChapterEntry(int32 PageIndex)
 {
 	using namespace InventoryDocumentation;
 
+	// The sidebar is built again whenever another chapter opens, so whether this one is open is known now.
 	const FPage& Page = Pages[PageIndex];
 	const bool bCurrent = PageIndex == CurrentPage;
-	return SNew(SButton)
-		.ButtonStyle(&FlatButtonStyle())
-		.ContentPadding(FMargin(0.0f))
-		.ToolTipText(FText::FromString(Page.Title))
-		.OnClicked(this, &SInventoryDocumentation::HandlePageClicked, PageIndex)
+	return InventoryEditorUI::MakeSidebarRow(bCurrent, FText::FromString(Page.Title), FOnClicked::CreateSP(this, &SInventoryDocumentation::HandlePageClicked, PageIndex),
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(8.0f, 5.0f, 0.0f, 5.0f)
 		[
-			SNew(SBorder)
-			.BorderImage(bCurrent ? RoundedBrush() : NoBrush())
-			.BorderBackgroundColor(FStyleColors::Header)
-			.Padding(0.0f)
+			SNew(SBox)
+			.MinDesiredWidth(20.0f)
 			[
-				SNew(SHorizontalBox)
-				// The open chapter is marked with a bar in the accent color.
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				[
-					SNew(SBox)
-					.WidthOverride(3.0f)
-					[
-						SNew(SBorder)
-						.BorderImage(bCurrent ? RoundedBrush() : NoBrush())
-						.BorderBackgroundColor(FStyleColors::AccentBlue)
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(8.0f, 5.0f, 0.0f, 5.0f)
-				[
-					SNew(SBox)
-					.MinDesiredWidth(20.0f)
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(Page.Number))
-						.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10))
-						.ColorAndOpacity(bCurrent ? FSlateColor(FStyleColors::AccentBlue) : FSlateColor::UseSubduedForeground())
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				.Padding(4.0f, 5.0f, 8.0f, 5.0f)
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(Page.Name))
-					.Font(FCoreStyle::GetDefaultFontStyle(bCurrent ? TEXT("Bold") : TEXT("Regular"), 10))
-				]
+				SNew(STextBlock)
+				.Text(FText::FromString(Page.Number))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 10))
+				.ColorAndOpacity(bCurrent ? FSlateColor(FStyleColors::AccentBlue) : FSlateColor::UseSubduedForeground())
 			]
-		];
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.VAlign(VAlign_Center)
+		.Padding(4.0f, 5.0f, 8.0f, 5.0f)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Page.Name))
+			.Font(FCoreStyle::GetDefaultFontStyle(bCurrent ? TEXT("Bold") : TEXT("Regular"), 10))
+		]);
 }
 
 TSharedRef<SWidget> SInventoryDocumentation::MakeSectionEntry(const FSection& Section)

@@ -72,6 +72,11 @@ namespace
 
 		Menu.BeginSection("ModularInventoryItems", LOCTEXT("ItemsSection", "Items"));
 		Menu.AddMenuEntry(
+			LOCTEXT("IconStudio", "Icon Studio"),
+			LOCTEXT("IconStudioTooltip", "Frames, styles and generates item icons, with every item in the project in a list beside the preview. It opens on the item it showed last."),
+			MakeIcon("ModularInventory.GenerateIcons"),
+			FUIAction(FExecuteAction::CreateLambda([]() { SInventoryIconStudio::Open(); })));
+		Menu.AddMenuEntry(
 			LOCTEXT("GenerateAllIcons", "Generate All Item Icons"),
 			LOCTEXT("GenerateAllIconsTooltip", "Generate Item Icons for every item in the project: generated icons are rendered again with their own framing and look, in their style as it is now; missing ones are created; hand-made ones are left alone."),
 			MakeIcon("ModularInventory.GenerateIcons"),
@@ -139,7 +144,7 @@ namespace
 		{
 			Section.AddMenuEntry("EditItemIcon",
 				LOCTEXT("EditIcon", "Edit Item Icon..."),
-				LOCTEXT("EditIconTooltip", "Opens the Icon Studio on the selected items, to frame, style and generate their icons one at a time."),
+				LOCTEXT("EditIconTooltip", "Opens the Icon Studio on the selected item, to frame, style and generate its icon. With several selected, the studio's list shows only those until you clear it there."),
 				MakeIcon("ModularInventory.GenerateIcons"),
 				FUIAction(FExecuteAction::CreateLambda([Items]() { SInventoryIconStudio::Open(LoadItems(Items)); })));
 		}

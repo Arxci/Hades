@@ -1629,7 +1629,7 @@ It follows equipping and unequipping, changes to the item itself, such as rounds
 | Add › Inventory | Content Browser **Add** menu ([12.1](#121-add--inventory)) |
 | Create Inventory Item | Right-click static meshes or textures ([12.2](#122-create-inventory-item)) |
 | Generate Item Icons, Edit Item Icon, Icon Styles | Right-click item definitions; **Edit Item Icon...** in an item's details; **Icon Style** under Add › Inventory ([12.3](#123-item-icons)) |
-| Documentation, Generate All Item Icons, Message Log, Settings | The **Modular Inventory** menu on the Level Editor toolbar ([12.11](#1211-the-modular-inventory-menu-and-this-guide)) |
+| Documentation, Icon Studio, Generate All Item Icons, Message Log, Settings | The **Modular Inventory** menu on the Level Editor toolbar ([12.11](#1211-the-modular-inventory-menu-and-this-guide)) |
 | Asset Manager setup | By itself, once the project has an item definition ([12.7](#127-asset-manager-setup)) |
 | Cosmetics Create button, Icon preview, Footprint | An item definition's details ([12.4](#124-item-definition-details)) |
 | Drop Rates | A loot table's details ([12.6](#126-loot-table-drop-rates)) |
@@ -1660,12 +1660,17 @@ Inventory widgets stretch an icon over the item's cells, so a 1 × 3 item needs 
 
 | Action | Where | What it does |
 | --- | --- | --- |
-| Generate Item Icons | Right-click one or more item definitions | Renders an icon for each item. |
-| Edit Item Icon... | Right-click one or more item definitions, or **Edit Item Icon...** in an item's details | Opens the Icon Studio on those items. |
+| Icon Studio | The Modular Inventory toolbar menu | Opens the Icon Studio, described below, on the item it showed last. |
+| Edit Item Icon... | Right-click one or more item definitions, or **Edit Item Icon...** in an item's details | Opens the Icon Studio on the item. With several, the studio's list shows only those until you clear that there. |
+| Generate Icon | The Icon Studio, under the preview | Renders the item shown, with its settings in the studio. |
+| Generate All | The Icon Studio, under the list, while items have changes there | Generate Icon for every item with changes in the studio, each with its own settings there. |
+| Generate Item Icons | Right-click one or more item definitions | Renders an icon for each item, with the settings its icon was generated with. |
 | Generate All Item Icons | The Modular Inventory toolbar menu | Generate Item Icons for every item in the project, such as after changing Pixels Per Cell. |
-| Update Icons | The Style section of the Icon Studio | Generate Item Icons for every item whose generated icon uses the style shown there, such as after changing that style. |
+| Update Icons | The Style tab of the Icon Studio | Generate Item Icons for every item whose generated icon uses the style shown there, such as after changing that style. |
 
-**Generate All Item Icons** and **Update Icons** go through every item in the project, so they aren't available while the game is playing in the editor.
+The two in the Icon Studio's preview and list use the settings you changed there. The other three use the settings each icon was generated with, so a change made in the studio and not generated yet isn't in the icons they make: it stays in the studio, still waiting for Generate Icon.
+
+**Generate All Item Icons** and **Update Icons** go through every item in the project, and **Generate All** through every item with changes, so they aren't available while the game is playing in the editor.
 
 **What gets made**
 
@@ -1679,7 +1684,7 @@ Inventory widgets stretch an icon over the item's cells, so a 1 × 3 item needs 
 **Generated and hand-made icons**
 
 - A generated texture remembers what it was made with: how its item was framed, and what the item has of its own under This Item in the Icon Studio, which is the style it picked, its Saturation and its Kept Colors. Generating again re-renders it with its style and the settings as they are now, but with the same framing and the same things of its own, so every item keeps its angle.
-- Any other texture is hand-made, and the tools never change it. Generate Item Icons skips items with hand-made icons, and items whose cosmetics have **Generate Icon** turned off. **Generate Icon** in the Icon Studio makes a new texture and switches the item to it, turns the cosmetics' Generate Icon back on, and leaves the hand-made texture as it is.
+- Any other texture is hand-made, and the tools never change it. Generate Item Icons skips items with hand-made icons, and items whose cosmetics have **Generate Icon** turned off. **Generate Icon** in the Icon Studio makes a new texture and switches the item to it, turns the cosmetics' Generate Icon back on, and leaves the hand-made texture as it is. **Generate All** does the same for each item it generates.
 - What a texture remembers is stored as editor-only data on the texture and isn't packaged. Icons generated before Icon Styles existed remember their framing alone, so they keep it and use the project's Default Icon Style.
 
 **Icon Styles**
@@ -1692,13 +1697,13 @@ An icon uses the first of these that there is:
 2. the project's **Default Icon Style** ([12.8](#128-settings));
 3. the built-in look, which is every setting below at its default: a plain render in full color, with no shadow.
 
-A new style has every setting at its default, so it changes nothing until you edit it. Open a style like any asset, or edit it in the Icon Studio's Style section, where the preview follows every change.
+A new style has every setting at its default, so it changes nothing until you edit it. Open a style like any asset, or edit it under the Icon Studio's Style tab, where the preview follows every change.
 
 | Group | Setting | Default | What it does |
 | --- | --- | --- | --- |
 | Camera | Field Of View | 15 | Lower looks flatter, closer to an orthographic camera. |
 | Camera | Padding | 0.06 | Empty space kept around the mesh, as a fraction of the icon. |
-| Camera | Default Rotation | Roll 20, Pitch 0, Yaw 120 | How new icons turn the mesh. The camera looks along X with Z up, so this shows a mesh modelled facing X from three-quarters, top tipped toward the camera. An icon that already exists keeps its own rotation, and so does an item that's open in the Icon Studio: only **Reset Framing** gives them this one. |
+| Camera | Default Rotation | Roll 20, Pitch 0, Yaw 120 | How new icons turn the mesh. The camera looks along X with Z up, so this shows a mesh modelled facing X from three-quarters, top tipped toward the camera. An icon that already exists keeps its own rotation, and so does an item the Icon Studio has shown since the editor started: only **Reset Framing** gives them this one. |
 | Lighting | Exposure | 1 | How bright the whole picture is: 2 is twice as bright. |
 | Lighting | Ambient Intensity | 1 | Soft light from every direction, like an overcast sky. Lower leaves the sides the lights don't reach darker. |
 | Lighting | Lights | key, fill, rim | Each light shines one way everywhere, like the sun, and casts no shadow. **Direction** is seen from the camera: Yaw 0 shines away from it, Yaw 90 to the right, Pitch -90 straight down. Each also has an **Intensity** and a **Color**. |
@@ -1735,27 +1740,91 @@ How the groups work together:
 
 **Icon Studio**
 
-**Edit Item Icon...** opens the Icon Studio on the selected items, in a tab that docks like any other. It shows one item at a time. With several, **Previous** and **Next** step through them, and each keeps what was changed for it until the Studio is closed or opened on other items.
+The Icon Studio frames, styles and generates item icons, in a tab that docks like any other. **Icon Studio** in the Modular Inventory menu opens it on the item it showed last, and **Edit Item Icon...** opens it on the selected item. Every item in the project is listed beside the preview, so one click shows another, and what you change for an item stays in the studio when you show another item or close the studio.
 
-The preview, on the left:
+| Part | Where | What's in it |
+| --- | --- | --- |
+| Header | Along the top | **Save**, **Browse**, which shows the item in the Content Browser, and **Search items** |
+| List | Left | Every item, and **Generate All** while items have changes |
+| Preview | Middle | The icon, what it's shown on, **Compare**, the state of the item's icon, **Revert** and **Generate Icon** |
+| Settings | Right | The tabs **This Item**, **Style** and **Project** |
+
+Drag the line between two columns to share the width out differently. Each column keeps a width it can be used at, and clips what doesn't fit rather than drawing it over the next column.
+
+The list, on the left:
+
+- Every item definition in the project, in order of name. Each row has the item's icon, its name and a mark: a blue dot (●) while the item has changes in the studio that its icon doesn't have yet, or a ring (○) while it has no icon. The item shown is highlighted. Hover over a row for the item's path and the state of its icon.
+- Items and their icons load in the background, so the list appears at once and fills in without making the editor wait. It looks again every 2 seconds for items added, renamed or deleted.
+- **Search items** lists only the items whose names have every word you type, in any order, ignoring case. Enter shows the first.
+- **Edit Item Icon...** on several items lists only those, under **Opened items (N) ×**. Click that to list every item again.
+- Under the list, while items have changes, **Generate All** generates the icon of each of them with its own settings in the studio, in one progress window. Its tooltip names them.
+
+The preview, in the middle:
 
 - It's the real icon, at its exact shape, and follows every change made on the right. **Drag** to turn the mesh, **right-drag** to move it, and **scroll** to zoom. Hold **Shift** while dragging to turn it in steps of 15°.
 - **Icon** and **In Inventory** choose what the preview shows. Icon is the icon as large as it fits, to frame it. In Inventory is the icon on a grid, at the size an inventory draws it: on the project's **Inventory Preview Widget** ([12.8](#128-settings)), which is a grid widget of your own, with its cells and its item widget, or on a plain grid with cells of 64 pixels while that setting is empty, or while its widget is abstract or can't be loaded, which the line under the preview then says. The grid is one cell larger than the item on every side.
-- **Dark**, **Grey** and **Light** change what's behind the icon, to judge it on the kind of tile it will sit on. They change the preview only, never the icon. In the In Inventory view they color the plain grid's cells; a grid widget of your own draws its own.
-- **Reset Framing** puts the mesh back the way a new icon frames it. **Rotate 90°** turns it a quarter of the way round in the picture, to stand a long item up or lay it down.
-- **Pick Kept Color**, then a click on the mesh, adds the color clicked to the item's Kept Colors, described below. The preview shows the mesh's own colors until the click. **Cancel Pick**, or Esc, leaves it.
-- **Revert** puts everything under This Item back to what the item's saved icon was made with.
-- **Generate Icon** renders the icon as the preview shows it and writes it to the item's icon texture, which is left unsaved, like any other edit. Nothing is written before that. The line above the buttons says what it will do: create a texture, create a new one and leave a hand-made icon as it is, or update the item's generated icon.
-- Keys work while the preview has keyboard focus, which a click on it gives. The Studio also asks for it as it opens, and when **Pick Kept Color** is clicked. **F** resets the framing, **R** rotates 90°, holding **C** shows the saved icon to compare with, **Enter** generates, **Page Up** and **Page Down** change item, and **Ctrl+Z** and **Ctrl+Y** undo and redo. A whole drag is one step to undo, and so is a run of the wheel. The steps are the editor's own, so one made on an item stays in the editor's history after you step to another item: undoing it then changes the item it was made on.
+- The three swatches beside them, dark, grey and light, change what's behind the icon, to judge it on the kind of tile it will sit on. They change the preview only, never the icon. In the In Inventory view they color the plain grid's cells; a grid widget of your own draws its own.
+- The line under the preview says what the mouse does. Its tooltip lists every key.
+- When there's nothing to show, the preview says why: no item is picked, the item no longer exists, or it has no cosmetics or no World Mesh, with **Open Item** or **Open Cosmetics** to give it one. The first time a mesh is shown, the preview says **Preparing** while the editor makes the mesh ready to draw, which can take a while for a mesh nobody has opened yet, as What gets made says above.
+- The bar at the bottom says the state of the item's icon: **Up to date**, **Changes not generated**, **Not generated yet**, **Hand-made icon**, **No World Mesh** or **Item no longer exists**. Its tooltip says what Generate Icon will do: create a texture, create a new one and leave a hand-made icon as it is, or update the item's generated icon.
+- **Revert** puts everything under This Item back to what the item's generated icon was made with, or, for an item without one, to what it had when the studio first showed it. It can be clicked while the item has changes.
+- **Generate Icon** renders the icon as the preview shows it and writes it to the item's icon texture, which is left unsaved until **Save**. Nothing is written before that.
 - The preview follows the item: change its size, its World Mesh, or a material or texture the mesh uses, and the preview updates.
 
-The settings, on the right, are in three sections. Each has a stripe of its own color and a line that says how far a change in it reaches:
+**Compare**, beside Icon and In Inventory, shows a reference beside the item: to match one item's icon to another's, or to see a change against the icon as it is, before you generate it. It changes no icon.
 
-| Section | What's in it | What a change here changes |
+- In the Icon view, the reference is on the left, and the item on the right as **Generate Icon** would make it. Both are drawn as if each had the cells of the larger of the two, so a cell is the same size on both sides: beside a 2 × 1 item, a 1 × 1 item is half as wide. Only the right side takes the mouse and the keys.
+- The reference is the item's icon as it is now, generated or hand-made, captioned **SAVED ICON** and drawn on the item's cells, as an inventory draws it. While the item has no icon, the left side says so.
+- **Pin**, above the item, makes that item, with its settings as they are at that moment, the reference instead, captioned **PINNED · DA_Torch**. It stays while you show other items, so you can match each of them to it. It's drawn with its style as the style is now, so a change to the style shows on both sides. **Pin** again replaces it, and **Unpin** goes back to each item's own icon. The pin lasts until the editor closes, or until its item is deleted.
+- While the item shown is the one pinned, **Restore** puts its settings back to those it had when it was pinned. Ctrl+Z undoes it.
+- In the In Inventory view, both go on one grid: the reference, one empty cell, then the item, with one empty cell all round. The line under the preview says which is which. **Pin**, **Unpin** and **Restore** are in the Icon view.
+
+The settings, on the right, are under three tabs. Each tab has a color of its own and a line that says how far a change under it reaches:
+
+| Tab | What's in it | What a change here changes |
 | --- | --- | --- |
-| This Item | **Rotation**, **Zoom** and **Offset**, which frame the mesh; **Style**; **Saturation**; **Kept Colors** | This item's icon alone, once you click **Generate Icon**. Until then they're kept in the Studio only. |
-| Style | Every setting of the style the item's icon uses, as in the table above. The title names the style, or says **Built-in** | Every icon that uses the style, once those icons are generated again, which **Update Icons** does. The section edits the style asset itself: save it like any asset. The built-in look can't be edited: **Create Icon Style...** makes a style, where you choose, and makes it the project's Default Icon Style. |
-| Project | **Default Icon Style**, **Pixels Per Cell**, **Supersampling** and **Inventory Preview Widget**, from the project's settings ([12.8](#128-settings)) | Every generated icon in the project, once the icons are generated again, except Inventory Preview Widget, which changes no icon. Changes are written to `Config/DefaultEditor.ini` at once, as the Project Settings window writes them. **All Settings...** opens that window. |
+| This Item | **Reset Framing**, **Rotate 90°** and **Pick Kept Color**; **Rotation**, **Zoom** and **Offset**, which frame the mesh; **Style**; **Saturation**; **Kept Colors** | This item's icon alone, once you click **Generate Icon**. Until then they're kept in the studio only. |
+| Style | The name of the style the item's icon uses, whether it's the item's own or the project's default, and how many generated icons use it; **Update Icons** and **Browse**; every setting of the style, as in the table above. The name says **Built-in look** when there's no style | Every icon that uses the style, once those icons are generated again, which **Update Icons** does. The tab edits the style asset itself: a star after the tab's name and the style's means the style isn't saved yet. The built-in look can't be edited: **Create Icon Style...** makes a style, where you choose, and makes it the project's Default Icon Style. |
+| Project | **All Settings...**; **Default Icon Style**, **Pixels Per Cell**, **Supersampling** and **Inventory Preview Widget**, from the project's settings ([12.8](#128-settings)) | Every generated icon in the project, once the icons are generated again, except Inventory Preview Widget, which changes no icon. Changes are written to `Config/DefaultEditor.ini` at once, as the Project Settings window writes them. **All Settings...** opens that window. |
+
+Under This Item, **Reset Framing** puts the mesh back the way a new icon frames it, and **Rotate 90°** turns it a quarter of the way round in the picture, to stand a long item up or lay it down. **Pick Kept Color**, then a click on the mesh, adds the color clicked to the item's Kept Colors, described below. The preview shows the mesh's own colors until the click. **Cancel Pick**, or Esc, leaves it.
+
+**Keys**
+
+Keys work where the keyboard is. A click on the preview gives it the keyboard, and the studio also gives it the keyboard as it opens and on **Pick Kept Color**. A click on a row of the list gives that row the keyboard.
+
+| Where the keyboard is | Key | What it does |
+| --- | --- | --- |
+| The preview | F | Reset Framing |
+| The preview | R | Rotate 90° |
+| The preview | Hold C | Shows the reference instead, marked with what it is: **Saved icon**, or **Pinned · DA_Torch** while an item is pinned |
+| The preview | Enter | Generate Icon |
+| The preview | Esc | Leaves Pick Kept Color |
+| The preview | Page Up, Page Down | Shows the item before or after this one in the list as it's shown, going round at either end |
+| The preview | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | Undo; redo |
+| A row of the list | Up, Down | Shows the item above or below |
+| A row of the list | Page Up, Page Down | Shows the item ten rows up or down |
+| A row of the list | Home, End | Shows the first or the last item |
+| The search box | Enter | Shows the first item listed |
+| Anywhere in the studio | Ctrl+S | Save |
+
+A whole drag is one step to undo, and so is a run of the wheel. The steps are the editor's own, so one made on an item stays in the editor's history after you show another item: undoing it then changes the item it was made on.
+
+**Where changes are kept, and Save**
+
+| What you change | Where it's kept | How it's kept for good |
+| --- | --- | --- |
+| This Item's settings, for each item | In the studio, until the editor closes. Showing another item, or closing the studio, keeps them | **Generate Icon** writes them into the icon texture, and **Save** saves that |
+| The style, under Style | In the style asset itself, which the change leaves unsaved | **Save**, or any of the editor's saves |
+| The project's settings, under Project | `Config/DefaultEditor.ini`, written at once | Nothing more to do |
+
+**Save** in the header saves the assets the studio changed that aren't saved yet: the icon textures it generated, the cosmetics that got a new texture, and the style under the Style tab. It says how many there are, as in **Save (3)**, and its tooltip names them.
+
+The two marks mean two things. A blue dot (●) beside an item in the list means the studio's settings for it aren't in its icon yet: **Generate Icon** or **Revert** clears it. A star after the Style tab's name, and the style's, means the style isn't saved yet, as on the editor's own asset tabs: **Save** clears it.
+
+Closing the editor doesn't warn about changes that were never generated, so generate the icons you want to keep, such as with **Generate All**, before you quit.
+
+The studio opens again as you left it: the same view, backdrop, Compare on or off, tab and item, remembered for each project and each user.
 
 **What one item has of its own**
 
@@ -1878,7 +1947,7 @@ A notification says what it did. When there's nothing to do, which is every time
 | Icons | Generate Icons For New Items | on | Create Inventory Item renders icons for items made from a mesh alone. |
 | Icons | Inventory Preview Widget | empty | The grid widget the Icon Studio's In Inventory view draws the icon in, so you see it the way your inventory shows it: your own Blueprint of Inventory Grid Widget. Empty draws it on a plain grid instead. Changes no icon. |
 
-The Icon Studio's Project section shows Default Icon Style, Pixels Per Cell, Supersampling and Inventory Preview Widget, and saves them the same way.
+The Icon Studio's Project tab shows Default Icon Style, Pixels Per Cell, Supersampling and Inventory Preview Widget, and saves them the same way.
 
 How icons look isn't set here but in Icon Style assets ([12.3](#123-item-icons)): the camera, the lighting and the shadow were project settings before Icon Styles existed. Lines an earlier version left for them in `Config/DefaultEditor.ini`, which are `FieldOfView`, `Padding`, `DefaultRotation`, `Exposure`, `AmbientIntensity`, `Lights`, `bDrawShadow`, `ShadowColor`, `ShadowSoftness`, `ShadowSpread` and `ShadowOffset`, are no longer read, and can be deleted. Set the values they had in the project's Default Icon Style instead.
 
@@ -1918,6 +1987,7 @@ The **Modular Inventory** button on the Level Editor toolbar, beside the play bu
 | Entry | What it does |
 | --- | --- |
 | Documentation | Opens this guide in the editor's documentation window, described below. |
+| Icon Studio | Opens the Icon Studio on the item it showed last ([12.3](#123-item-icons)). |
 | Generate All Item Icons | [12.3](#123-item-icons). |
 | Message Log | What the tools skipped or couldn't do, and why. |
 | Settings | [12.8](#128-settings). |
@@ -2321,13 +2391,15 @@ An ammo case lets the player carry more ammo in each cell, instead of adding cel
 | Generate Item Icons skips an item | It has a hand-made icon, its cosmetics' **Generate Icon** is off, or it has no World Mesh | See the Message Log. **Generate Icon** in the Icon Studio replaces a hand-made icon with a new texture, and turns the cosmetics' Generate Icon back on |
 | An icon is stretched in the inventory, or validation says its shape doesn't match | The item's Size changed after the icon was made, or the texture is hand-made in another shape | **Generate Item Icons** for a generated icon; reshape a hand-made one |
 | Generated icons are too dark or too bright | Their style's Lighting or Tone | Open **Edit Item Icon...** and, under Style, adjust Exposure, Ambient Intensity and the Lights, or Auto Levels and Brightness, while watching the preview, then click **Update Icons**. With the built-in look, click **Create Icon Style...** first |
-| Changing an Icon Style doesn't change the icons | Icons are textures, and show a style as it was when they were generated | **Update Icons** in the Icon Studio's Style section, or **Generate All Item Icons** |
-| The Style section of the Icon Studio can't be edited | The icon has the built-in look: its item picks no Style, and the project has no Default Icon Style | Click **Create Icon Style...**, or set Default Icon Style under Project |
+| Changing an Icon Style doesn't change the icons | Icons are textures, and show a style as it was when they were generated | **Update Icons** under the Icon Studio's Style tab, or **Generate All Item Icons** |
+| The Icon Studio's Style tab can't be edited | The icon has the built-in look: its item picks no Style, and the project has no Default Icon Style | Click **Create Icon Style...**, or set Default Icon Style under Project |
 | Icons lost their shadow, or their lighting, after updating the plugin | The camera, lighting and shadow settings moved from the project settings into Icon Styles | Set them in the project's Default Icon Style, then **Generate All Item Icons** ([12.8](#128-settings)) |
 | Occlusion, Cavity, Edge Highlight or Wear change little | They follow the shape of the mesh, which is flat there: detail that's only painted into its textures isn't found | Use Contrast, Local Contrast and Sharpen, which work on the picture itself |
 | A Kept Color keeps too much, or too little | Its Range is too wide or too narrow, or the color clicked was close to grey | Change its **Range**, or pick the color again where the mesh shows it most vividly |
 | The In Inventory view shows a plain grid | Inventory Preview Widget is empty, or it's an abstract class, or it couldn't be loaded | Set it to your grid widget Blueprint, under Project in the Icon Studio |
-| The Icon Studio's keys do nothing | The preview doesn't have keyboard focus | Click the preview |
+| The Icon Studio's keys do nothing | The keyboard is elsewhere: the preview's keys need the preview to have it, and the list's keys a row of the list | Click the preview, or a row |
+| The Icon Studio's list doesn't show an item | The search leaves it out, or the studio was opened on several items and lists only those | Clear **Search items**, or click **Opened items (N) ×** |
+| A blue dot stays beside an item in the Icon Studio's list | The studio's settings for the item aren't in its icon: Generate Item Icons, Generate All Item Icons and Update Icons use the icon's own settings, not the studio's | **Generate Icon** or **Generate All** in the studio, or **Revert** to drop the changes |
 | A generated icon looks blurry | Supersampling or Pixels Per Cell is low, or the mesh's textures are low resolution | Raise them in the settings ([12.8](#128-settings)) and generate again |
 | A generated icon shows the mesh untextured, or with the grey default material | It was generated by an older version of the plugin, which could render before shaders and textures were ready; or the material doesn't compile | Generate it again. If it stays that way, open the mesh: if it looks the same there, fix its material |
 | A generated icon is empty | The World Mesh has no visible geometry from that angle, or its materials are translucent or masked away | Turn the mesh in the Icon Studio |

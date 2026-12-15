@@ -2,17 +2,24 @@
 
 #include "CoreMinimal.h"
 
+#include "Icons/InventoryIconRecipe.h"
+
 class FInventoryIconRenderer;
-class UInventoryIconRecipe;
 class UInventoryIconStyle;
 class UInventoryItemDefinition;
 class UStaticMesh;
 class UTexture2D;
-struct FInventoryIconFraming;
-struct FInventoryIconItemLook;
 
 namespace InventoryIcons
 {
+	/** An item, and the framing and look to generate its icon with, such as the Icon Studio's settings for it. */
+	struct FInventoryIconEdit
+	{
+		UInventoryItemDefinition* Item = nullptr;
+		FInventoryIconFraming Framing;
+		FInventoryIconItemLook Look;
+	};
+
 	/**
 	 * Renders an icon from each item's World Mesh: icons made here are rendered again with their own framing and look, missing icons are
 	 * created, and hand-made icons are left alone. Skipped items are listed in the Message Log.
@@ -21,9 +28,17 @@ namespace InventoryIcons
 
 	/**
 	 * Generate Icons for every item in the project whose generated icon uses Style, so a changed style shows on all of them. Null is the
-	 * built-in look: the icons with no style of their own, while the project has no Default Icon Style.
+	 * built-in look: the icons with no style of their own, while the project has no Default Icon Style. Returns the items it was given to
+	 * generate, so their changed assets can be saved.
 	 */
-	void GenerateIconsUsingStyle(const UInventoryIconStyle* Style);
+	TArray<UInventoryItemDefinition*> GenerateIconsUsingStyle(const UInventoryIconStyle* Style);
+
+	/**
+	 * Generates each item's icon with the framing and look it comes with, rather than those its icon was made with, in one progress
+	 * dialog: the Icon Studio's Generate All. Like Generate Icon, it replaces a hand-made icon with a new texture. Items that couldn't be
+	 * generated are listed in the Message Log. Returns how many were generated.
+	 */
+	int32 GenerateEditedIcons(TConstArrayView<FInventoryIconEdit> Edits);
 
 	/** Renders the item's icon with Framing and Look and writes it to its texture. Makes a new texture when the item has none, or a hand-made one. */
 	bool GenerateIcon(UInventoryItemDefinition& Item, const FInventoryIconFraming& Framing, const FInventoryIconItemLook& Look, FInventoryIconRenderer& Renderer, FText& OutError);
