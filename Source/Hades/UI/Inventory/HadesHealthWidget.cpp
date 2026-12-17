@@ -6,8 +6,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
-#include "Hades/AbilitySystem/Attributes/HadesHealthSet.h"
-
+#include "ModularVitalSets.h"
 #include "Widgets/ModularDrivenImage.h"
 #include "Widgets/ModularSegmentedMeter.h"
 
@@ -124,11 +123,11 @@ void UHadesHealthWidget::BindAbilitySystem(UAbilitySystemComponent* NewAbilitySy
 {
 	UnbindAbilitySystem();
 
-	if (NewAbilitySystem && NewAbilitySystem->HasAttributeSetForAttribute(UHadesHealthSet::GetHealthAttribute()))
+	if (NewAbilitySystem && NewAbilitySystem->HasAttributeSetForAttribute(UModularHealthSet::GetHealthAttribute()))
 	{
 		AbilitySystem = NewAbilitySystem;
-		HealthChangedHandle = NewAbilitySystem->GetGameplayAttributeValueChangeDelegate(UHadesHealthSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleAttributeChanged);
-		MaxHealthChangedHandle = NewAbilitySystem->GetGameplayAttributeValueChangeDelegate(UHadesHealthSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleAttributeChanged);
+		HealthChangedHandle = NewAbilitySystem->GetGameplayAttributeValueChangeDelegate(UModularHealthSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleAttributeChanged);
+		MaxHealthChangedHandle = NewAbilitySystem->GetGameplayAttributeValueChangeDelegate(UModularHealthSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleAttributeChanged);
 	}
 
 	// A new pawn's health shows as it is, without a trail from the last one's.
@@ -139,8 +138,8 @@ void UHadesHealthWidget::UnbindAbilitySystem()
 {
 	if (UAbilitySystemComponent* Previous = AbilitySystem.Get())
 	{
-		Previous->GetGameplayAttributeValueChangeDelegate(UHadesHealthSet::GetHealthAttribute()).Remove(HealthChangedHandle);
-		Previous->GetGameplayAttributeValueChangeDelegate(UHadesHealthSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+		Previous->GetGameplayAttributeValueChangeDelegate(UModularHealthSet::GetHealthAttribute()).Remove(HealthChangedHandle);
+		Previous->GetGameplayAttributeValueChangeDelegate(UModularHealthSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
 	}
 	AbilitySystem.Reset();
 	HealthChangedHandle.Reset();
@@ -175,8 +174,8 @@ void UHadesHealthWidget::Refresh(bool bAnimate)
 	const UAbilitySystemComponent* Current = AbilitySystem.Get();
 	const float OldHealth = Health;
 	const float OldMaxHealth = MaxHealth;
-	Health = Current ? Current->GetNumericAttribute(UHadesHealthSet::GetHealthAttribute()) : 0.0f;
-	MaxHealth = Current ? Current->GetNumericAttribute(UHadesHealthSet::GetMaxHealthAttribute()) : 0.0f;
+	Health = Current ? Current->GetNumericAttribute(UModularHealthSet::GetHealthAttribute()) : 0.0f;
+	MaxHealth = Current ? Current->GetNumericAttribute(UModularHealthSet::GetMaxHealthAttribute()) : 0.0f;
 
 	const float Fraction = GetHealthFraction();
 	const int32 NewStatusIndex = Current ? FindStatus(Fraction) : INDEX_NONE;

@@ -30,7 +30,7 @@ namespace
 	}
 }
 
-/** The game module. Widgets and types that moved into the Modular UI and Modular Inventory plugins load as their plugin versions. */
+/** The game module. Widgets and types that moved into the Modular UI, Modular Inventory and Modular Vitals plugins load as their plugin versions. */
 class FHadesModule : public FDefaultGameModuleImpl
 {
 public:
@@ -64,6 +64,9 @@ public:
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/Hades.HadesInventoryComponent.DroppedPickupClass"), TEXT("DroppedItemClass"));
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/Hades.HadesInventoryScreen.OrganizeAction"), TEXT("SortAction"));
 		Redirects.Emplace(ECoreRedirectFlags::Type_Property, TEXT("/Script/Hades.HadesQuickSlotMenu.EntryClass"), TEXT("SlotEntryClass"));
+
+		// The health attribute set, now Modular Vitals'. Effects that heal or hurt keep pointing at Healing and Damage.
+		AddMovedClass(Redirects, TEXT("HadesHealthSet"), TEXT("ModularVitals"), TEXT("ModularHealthSet"));
 
 		FCoreRedirects::AddRedirectList(Redirects, TEXT("Hades"));
 

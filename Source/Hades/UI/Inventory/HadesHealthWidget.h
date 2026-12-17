@@ -43,7 +43,7 @@ struct FHadesHealthStatus
 
 
 /**
- * The player's condition, read from Hades Health Set on the owning player's pawn, such as in the inventory: a word for how hurt they are, a
+ * The player's condition, read from Modular Health Set on the owning player's pawn, such as in the inventory: a word for how hurt they are, a
  * segmented meter that leaves a trail behind what was just lost, and a living picture of the condition: smoke that drifts calmly at full
  * health and grows erratic as health drops. The word, the meter and the picture all say the same thing, so it reads without telling colors
  * apart.

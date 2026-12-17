@@ -6,6 +6,8 @@
 
 #include "AbilitySystemInterface.h"
 
+#include "ModularVitalTypes.h"
+
 #include "HadesCharacterBase.generated.h"
 
 class UAbilitySystemComponent;
@@ -13,9 +15,10 @@ class UGameplayAbility;
 class UGameplayEffect;
 
 class UHadesAbilitySystemComponent;
-class UHadesHealthSet;
 class UHadesMovementSet;
 class UHadesCharacterMovementComponent;
+class UModularHealthSet;
+class UModularVitalsComponent;
 
 UCLASS(PrioritizeCategories = ("Character"))
 class HADES_API AHadesCharacterBase : public ACharacter, public IAbilitySystemInterface
@@ -43,6 +46,10 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "OnEndRun", ScriptName = "OnEndRun"))
 	void K2_OnEndRun();
 
+	/** Health reached 0. Death Instigator is who caused it, empty when no one was given. Nothing else happens on death yet. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "OnDeath", ScriptName = "OnDeath"))
+	void K2_OnDeath(AActor* DeathInstigator);
+
 	UFUNCTION(BlueprintCallable, Category = "Character")
 	void Run();
 	UFUNCTION(BlueprintCallable, Category = "Character")
@@ -55,6 +62,8 @@ public:
 	UHadesAbilitySystemComponent* GetHadesAbilitySystemComponent() const { return HadesAbilitySystemComponent; }
 	UFUNCTION(BlueprintPure, Category = "Character")
 	UHadesCharacterMovementComponent* GetHadesCharacterMovement() const { return HadesCharacterMovement; }
+	UFUNCTION(BlueprintPure, Category = "Character")
+	UModularVitalsComponent* GetVitalsComponent() const { return VitalsComponent; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -63,7 +72,11 @@ protected:
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
 	TObjectPtr<UHadesAbilitySystemComponent> HadesAbilitySystemComponent;
-	
+
+	/** The character's vitals, such as health. List their definitions in its Vitals, such as DA_Vital_Health. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character")
+	TObjectPtr<UModularVitalsComponent> VitalsComponent;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TArray<TSubclassOf<UGameplayAbility>> DefaultAbilities;
 	
@@ -80,5 +93,9 @@ private:
 
 	/** Health and Max Health, which widgets such as the inventory's condition panel show. Registered as Movement Set is. */
 	UPROPERTY()
-	TObjectPtr<UHadesHealthSet> HealthSet;
+	TObjectPtr<UModularHealthSet> HealthSet;
+
+	/** Calls On Death when health empties. */
+	UFUNCTION()
+	void HandleVitalEmptied(UModularVitalsComponent* Component, const FModularVitalChange& Change);
 };

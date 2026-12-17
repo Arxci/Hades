@@ -5,9 +5,12 @@
 
 #include "HadesCharacterMovementComponent.h"
 #include "Hades/AbilitySystem/HadesAbilitySystemComponent.h"
-#include "Hades/AbilitySystem/Attributes/HadesHealthSet.h"
 #include "Hades/AbilitySystem/Attributes/HadesMovementSet.h"
 #include "Hades/HadesGameplayTags.h"
+
+#include "ModularVitalSets.h"
+#include "ModularVitalsComponent.h"
+#include "ModularVitalsTags.h"
 
 
 AHadesCharacterBase::AHadesCharacterBase(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer.SetDefaultSubobjectClass<UHadesCharacterMovementComponent>(CharacterMovementComponentName))
@@ -17,7 +20,8 @@ AHadesCharacterBase::AHadesCharacterBase(const FObjectInitializer& ObjectInitial
 	HadesCharacterMovement = Cast<UHadesCharacterMovementComponent>(GetCharacterMovement());
 	HadesAbilitySystemComponent = CreateDefaultSubobject<UHadesAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	MovementSet = CreateDefaultSubobject<UHadesMovementSet>(TEXT("MovementSet"));
-	HealthSet = CreateDefaultSubobject<UHadesHealthSet>(TEXT("HealthSet"));
+	HealthSet = CreateDefaultSubobject<UModularHealthSet>(TEXT("HealthSet"));
+	VitalsComponent = CreateDefaultSubobject<UModularVitalsComponent>(TEXT("VitalsComponent"));
 
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
 }
@@ -39,6 +43,12 @@ void AHadesCharacterBase::NotifyControllerChanged()
 
 void AHadesCharacterBase::BeginPlay()
 {
+	// Bound before the vitals start, which they do in Super's Begin Play.
+	if (VitalsComponent)
+	{
+		VitalsComponent->OnVitalEmptied.AddUniqueDynamic(this, &ThisClass::HandleVitalEmptied);
+	}
+
 	Super::BeginPlay();
 
 	if (HasAuthority() && HadesAbilitySystemComponent)
@@ -61,6 +71,14 @@ void AHadesCharacterBase::BeginPlay()
 				HadesAbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass));
 			}
 		}
+	}
+}
+
+void AHadesCharacterBase::HandleVitalEmptied(UModularVitalsComponent* Component, const FModularVitalChange& Change)
+{
+	if (Change.Vital == ModularVitalsTags::Vital_Health)
+	{
+		K2_OnDeath(Change.Instigator);
 	}
 }
 
