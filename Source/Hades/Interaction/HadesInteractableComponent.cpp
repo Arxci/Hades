@@ -104,7 +104,6 @@ void UHadesInteractableComponent::SetInteractionEnabled(bool bEnabled)
 	{
 		CancelInteraction();
 	}
-	OnPromptChanged.Broadcast();
 }
 
 float UHadesInteractableComponent::GetElapsedTime() const
@@ -112,51 +111,35 @@ float UHadesInteractableComponent::GetElapsedTime() const
 	return CurrentInteractor ? GetWorld()->GetTimeSeconds() - InteractionStartTime : 0.0f;
 }
 
-void UHadesInteractableComponent::SetInteractionText(const FText& NewText)
-{
-	InteractionText = NewText;
-
-	if (WorldMarker)
-	{
-		WorldMarker->RefreshWidget();
-	}
-	OnPromptChanged.Broadcast();
-}
-
 void UHadesInteractableComponent::SetDisabledText(const FText& NewText)
 {
 	DisabledText = NewText;
-
-	if (WorldMarker)
-	{
-		WorldMarker->RefreshWidget();
-	}
-	OnPromptChanged.Broadcast();
+	RefreshMarker();
 }
 
 void UHadesInteractableComponent::SetPromptTitle(const FText& NewTitle)
 {
 	PromptTitle = NewTitle;
-	OnPromptChanged.Broadcast();
+	RefreshMarker();
 }
 
 void UHadesInteractableComponent::SetPromptIcon(TSoftObjectPtr<UTexture2D> NewIcon)
 {
 	PromptIcon = NewIcon;
-	OnPromptChanged.Broadcast();
+	RefreshMarker();
 }
 
-FText UHadesInteractableComponent::GetPromptText() const
+void UHadesInteractableComponent::SetMarkerPicture(TSoftObjectPtr<UTexture2D> NewPicture)
 {
-	return !bInteractionEnabled && !DisabledText.IsEmpty() ? DisabledText : InteractionText;
+	MarkerPicture = NewPicture;
+	RefreshMarker();
 }
 
-void UHadesInteractableComponent::SetShowPromptMessage(bool bShow)
+void UHadesInteractableComponent::RefreshMarker()
 {
-	if (bShowPromptMessage != bShow)
+	if (WorldMarker)
 	{
-		bShowPromptMessage = bShow;
-		OnPromptChanged.Broadcast();
+		WorldMarker->RefreshWidget();
 	}
 }
 

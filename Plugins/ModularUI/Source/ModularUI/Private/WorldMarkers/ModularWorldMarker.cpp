@@ -14,7 +14,11 @@ void UModularWorldMarker::SetAnchor(USceneComponent* InAnchor, FName InSocketNam
 
 FVector UModularWorldMarker::GetAnchorLocation() const
 {
-	return Anchor.IsValid() ? Anchor->GetSocketLocation(SocketName) + WorldOffset : WorldOffset;
+	if (const USceneComponent* AnchorComponent = Anchor.Get())
+	{
+		LastSocketLocation = AnchorComponent->GetSocketLocation(SocketName);
+	}
+	return LastSocketLocation + WorldOffset;
 }
 
 // State

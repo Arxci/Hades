@@ -13,7 +13,7 @@ class UModularWorldMarkerWidget;
 
 
 /**
- * Something to point out in the world, such as an interactable, an objective or an enemy. Add it to the player's Modular World Marker
+ * Something to point out in the world, such as a door, an objective or an enemy. Add it to the player's Modular World Marker
  * Manager Component and the HUD's Modular World Marker Layer draws its widget over the anchor. Its owner drives the widget with state tags,
  * progress and one-shot events, so the widget never needs to know the game's classes.
  */
@@ -30,7 +30,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "World Marker")
 	USceneComponent* GetAnchor() const { return Anchor.Get(); }
 
-	/** Where the marker points: the anchor's socket, moved by World Offset. */
+	/** Where the marker points: the anchor's socket, moved by World Offset. Once the anchor is destroyed, where its socket last was. */
 	FVector GetAnchorLocation() const;
 
 	/** Moves the point the marker draws at from its anchor, in world space, such as up above an item lying on the floor. */
@@ -46,7 +46,7 @@ public:
 
 	const TSoftClassPtr<UModularWorldMarkerWidget>& GetWidgetClass() const { return WidgetClass; }
 
-	/** What the marker represents, such as an interactable component, for its widget to read. */
+	/** What the marker represents, such as the component that added it, for its widget to read. */
 	UFUNCTION(BlueprintCallable, Category = "World Marker")
 	void SetContextObject(UObject* InContextObject) { ContextObject = InContextObject; }
 
@@ -101,6 +101,9 @@ private:
 	TWeakObjectPtr<USceneComponent> Anchor;
 	FName SocketName;
 	FVector WorldOffset = FVector::ZeroVector;
+
+	/** Where the anchor's socket last was, so a marker whose anchor is destroyed can fade out in place. */
+	mutable FVector LastSocketLocation = FVector::ZeroVector;
 
 	UPROPERTY()
 	TSoftClassPtr<UModularWorldMarkerWidget> WidgetClass;

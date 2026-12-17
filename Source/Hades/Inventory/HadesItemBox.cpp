@@ -9,8 +9,6 @@
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Interaction/HadesInteractableComponent.h"
 
-#define LOCTEXT_NAMESPACE "HadesItemBox"
-
 AHadesItemBox::AHadesItemBox()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -18,8 +16,8 @@ AHadesItemBox::AHadesItemBox()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	SetRootComponent(Mesh);
 
+	// Its marker shows only the key: an item box has no Prompt Title or Prompt Icon.
 	Interactable = CreateDefaultSubobject<UHadesInteractableComponent>(TEXT("Interactable"));
-	Interactable->SetInteractionText(LOCTEXT("OpenPrompt", "Open item box"));
 }
 
 void AHadesItemBox::BeginPlay()
@@ -38,5 +36,3 @@ void AHadesItemBox::HandleInteractionCompleted(AActor* Interactor)
 		UCommonUIExtensions::PushStreamedContentToLayer_ForPlayer(Player->GetLocalPlayer(), HadesGameplayTags::UI_Layer_GameMenu, ScreenClass);
 	}
 }
-
-#undef LOCTEXT_NAMESPACE

@@ -15,7 +15,9 @@
 
 class UImage;
 class UModularInputKeyWidget;
+class UModularWipeBox;
 class UPanelWidget;
+class USizeBox;
 class UTextBlock;
 class UWidgetAnimation;
 
@@ -54,11 +56,38 @@ struct FModularShownMessage
 
 
 /**
+ * Where an entry is in a feed that moves its entries itself: the box holding it in Entry Panel, in the order they came, and how it moves.
+ * The box stays once its entry has gone, closing up, then goes too.
+ */
+USTRUCT()
+struct FModularMessagePlace
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<USizeBox> Box;
+
+	/** Seconds since it came in. */
+	float Age = 0.0f;
+
+	/** Seconds since its entry went and it began closing up, or below 0 while it holds one. */
+	float ClosingTime = -1.0f;
+
+	/** Its size along the panel as it began closing up. */
+	float ClosingFrom = 0.0f;
+
+	/** How far it's drawn from where it's laid out, on screen along the panel, easing to none, so it moves to a new place rather than jumping. */
+	float ShiftFrom = 0.0f;
+	float ShiftTime = 0.0f;
+};
+
+
+/**
  * Shows the messages sent to its channels, such as toasts stacking up in a corner, a hint banner across the top of the screen, a large
  * heading for a new objective, or what the player is looking at near the bottom. Place one for each way your game shows messages, in the
  * HUD, or in the root layout to show over menus too, and give each its Channels.
  * With an Entry Class, each message is an entry made in Entry Panel. Without one, the feed shows one message at a time in its own named
- * widgets, Title Text, Message Text, Icon Image, Count Text and Key Widget, inside Message Panel.
+ * widgets, Title Text, Title Wipe, Message Text, Icon Image, Count Text and Key Widget, inside Message Panel.
  * Messages time out in real time, so they go while the game is paused too. One that stays until it's hidden, with a key and no time, such as
  * what the player is looking at, comes back after a newer message took its place and has gone, unless it was hidden meanwhile. With the log
  * category LogModularUI at Verbose, the log says as each message shows and goes, and why it goes.
@@ -96,6 +125,9 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+#if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+#endif
 	//~ End UUserWidget Interface
 
 	/** A message started showing, or with Merged, a repeat merged into one showing, such as to play a sound. */
@@ -141,9 +173,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Message Feed|Entries")
 	TSubclassOf<UModularMessageEntryWidget> EntryClass;
 
-	/** Holds the entries, newest last, such as a Vertical Box. */
+	/** Holds the entries, such as a Vertical Box, after anything else in it: the newest last, or with Newest First, first. */
 	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Entries", meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> EntryPanel;
+
+	/**
+	 * The newest entry first in Entry Panel, at its top or left, the others moving along to make room for it. Off, the newest is last. For
+	 * an Entry Panel that's a Vertical Box or Horizontal Box holding only the entries.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Entries")
+	bool bNewestFirst = false;
+
+	/**
+	 * How long entries take to move, easing out, as one goes and they close up the gap it leaves, or one comes in and pushes them along. 0
+	 * moves them at once. For an Entry Panel that's a Vertical Box or Horizontal Box holding only the entries.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Entries", meta = (ClampMin = "0", Units = "s"))
+	float EntryMoveTime = 0.0f;
 
 	// Without an Entry Class
 	/** Holds the feed's own message widgets, shown only while a message is, and moved by the transitions. Without it, the whole feed is. */
@@ -153,14 +199,19 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TitleText;
 
+	/** Wipes in from nothing as each message shows, after Show Transition's Delay, and not again as a repeat merges in. Put Title Text in it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetOptional))
+	TObjectPtr<UModularWipeBox> TitleWipe;
+
 	/** The message's Body. */
 	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> MessageText;
 
+	/** At the Image Size set in the designer, or with Keep Icon Shape, in the icon's own shape inside that size. */
 	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetOptional))
 	TObjectPtr<UImage> IconImage;
 
-	/** The message's Count, in Count Format. Collapsed for 0. */
+	/** The message's Count, in Count Format. Collapsed for 0, and with Hide Count Of One, for 1. */
 	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CountText;
 
@@ -171,6 +222,14 @@ protected:
 	/** What Count Text says. {Count} is the message's count. */
 	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
 	FText CountFormat = INVTEXT("x{Count}");
+
+	/** Count Text shows nothing for a count of 1, only for 2 and up. */
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
+	bool bHideCountOfOne = false;
+
+	/** Each icon keeps its own shape, as large as fits inside Icon Image's Image Size. Center Icon Image in a box of that size. */
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
+	bool bKeepIconShape = false;
 
 	/** How the message comes in, on Message Panel or the feed. */
 	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
@@ -225,6 +284,31 @@ private:
 	/** Drops every message shown and waiting at once, without hiding them. Those to come back stay. */
 	void Reset();
 
+	// Entries the feed moves itself, with Newest First or an Entry Move Time.
+	bool MovesEntries() const;
+	bool IsEntryPanelVertical() const;
+	float GetAlongPanel(const FVector2D& Size) const;
+
+	/** Puts the entry in a box at the end of Entry Panel. */
+	void AddPlace(UModularMessageEntryWidget& Entry);
+
+	/** Once the new entry shows what it says, those already in Entry Panel stay where they're seen, and move to their new places from there. */
+	void MakeRoom(UModularMessageEntryWidget& Entry);
+
+	/** Takes the entry out of its box, which closes up. */
+	void ClosePlace(UModularMessageEntryWidget& Entry);
+
+	/** Places every entry for this frame, Delta Time on. Run each frame, and at once after a change, with 0. */
+	void ArrangePlaces(float DeltaTime);
+
+	/** Learns from where Entry Panel and its entries were last drawn how they move as it changes size, and which way it lays them out. */
+	void WatchEntryPanel();
+
+	void RemovePlace(int32 Index);
+	void ClearPlaces();
+	void StartArranging();
+	bool TickArranging(float DeltaTime);
+
 	UPROPERTY(Transient)
 	TArray<FModularShownMessage> Shown;
 
@@ -239,6 +323,31 @@ private:
 
 	UPROPERTY(Transient)
 	FUserWidgetPool EntryPool;
+
+	/** With Newest First or an Entry Move Time: each entry's place in Entry Panel, in the order they came. */
+	UPROPERTY(Transient)
+	TArray<FModularMessagePlace> Places;
+
+	/** Boxes for places, kept to use again. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USizeBox>> FreeBoxes;
+
+	FTSTicker::FDelegateHandle ArrangeTicker;
+
+	/**
+	 * How far the side of Entry Panel the entries start from moves on screen as the panel grows, for each pixel it grows: 0 while it stays
+	 * put, such as the top of a Vertical Box placed at the top, and -1 while the other side does, such as for one placed at the bottom.
+	 * Learnt as the panel changes size.
+	 */
+	float StartShift = 0.0f;
+
+	/** 1 while Entry Panel lays entries out rightward or downward, -1 for a Horizontal Box laying them out leftward, right to left. */
+	float LayoutSign = 1.0f;
+
+	// Where Entry Panel was last drawn, on screen: the side the entries start from, its size along it, and its scale.
+	double LastPanelStart = 0.0;
+	double LastPanelSize = 0.0;
+	float LastScale = 0.0f;
 
 	FModularMessageDisplay SingleDisplay;
 	FModularMessageMotion SingleMotion;

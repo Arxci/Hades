@@ -21,8 +21,8 @@ class UInputAction;
  * They only work while the HUD is the top of what's open, as in gameplay: each screen they open binds its own keys to close it, in its
  * Close Input Actions, and the Crafting tab's in its Shortcut Input Action.
  * Its input config defaults to Game and Menu: with Game alone, Common UI ignores those actions.
- * Lay a Modular Message Feed for UI.Message.Prompt in it to show what the player looks at, such as an item's icon and name over the key that
- * takes it: the HUD hides while menus pause the game, and the prompt with it.
+ * Lay a Modular Message Feed for UI.Message.Toast in it to name each item the player takes from a pickup. The HUD hides while menus pause the
+ * game, and the toasts with it, while their time runs on.
  * Quick Slot Group, the panel holding the quick slots, is hidden during play. It fades in when a quick slot's key is pressed, and when
  * something on the slots changes, stays for Quick Slot Stay Time, and fades out again. The player's Always Show Quick Slots setting keeps it
  * on screen instead.

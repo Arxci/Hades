@@ -20,9 +20,10 @@ class UStaticMeshComponent;
  * Items lying in the world, taken by interacting. The inventory component holds the real items, so their state
  * and anything nested inside them survive being dropped and picked up again.
  * Give the Blueprint a list container, plus starting items when it's placed in a level.
- * While the player looks at it without room for any of it, the prompt says so and it can't be taken. An item that only fits an equipment slot
- * the player has filled already, of a container that takes new items, such as a second light source, is swapped instead: the prompt says
- * Swap, and the item the player had is left here in its place.
+ * Its marker names the item interacting takes and shows its icon. While the player looks at it without room for any of it, the marker says so
+ * and it can't be taken. An item that only fits an equipment slot the player has filled already, of a container that takes new items, such as
+ * a second light source, is swapped instead: the marker names it as Swap Format says, and the item the player had is left here in its place.
+ * Each item taken shows a toast on the UI.Message.Toast channel, with its icon, its name and how many went in.
  */
 UCLASS(Blueprintable)
 class HADES_API AHadesItemPickup : public AActor
@@ -52,18 +53,20 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")
 	TObjectPtr<UInventoryComponent> Inventory;
 
-	/** What interacting does, for the prompt, while the player has room for any of it. */
+	/**
+	 * What the marker names while the player has no room for any of it, but can swap an item for what's in one of their equipment slots.
+	 * {Item} is the item's name.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Pickup")
-	FText TakeText;
-
-	/** What interacting does while the player has no room for any of it, but can swap it for what's in one of their equipment slots. */
-	UPROPERTY(EditAnywhere, Category = "Pickup")
-	FText SwapText;
+	FText SwapFormat;
 
 private:
 	/** Takes as much as fits; the pickup goes away once it's empty. */
 	UFUNCTION()
 	void HandleInteractionCompleted(AActor* Interactor);
+
+	/** A toast naming the item taken and how many went in, such as "Handgun Ammo x10", for the player who took it. */
+	void ShowTaken(const AActor* Taker, const UInventoryItemDefinition& Definition, int32 Count) const;
 
 	UFUNCTION()
 	void HandleStateTagChanged(FGameplayTag Tag, bool bAdded);
@@ -73,6 +76,7 @@ private:
 	void HandleInventoryChanged(UInventoryComponent* ChangedInventory);
 
 	void WatchTaker(UInventoryComponent* NewTaker);
+	/** Whether the player can take it or swap it, and which item the marker names: the first they can take, or else the one they'd swap. */
 	void RefreshRoom();
 	TArray<FInventoryItemHandle> GetItems() const;
 	void ShowFirstItem();

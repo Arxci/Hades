@@ -27,9 +27,20 @@ enum class EModularWorldMarkerEdgeMode : uint8
 };
 
 
+/** How a world marker that fades at the screen edge measures the way to it. */
+UENUM(BlueprintType)
+enum class EModularWorldMarkerEdgeFadeShape : uint8
+{
+	/** Along an ellipse through the middle of each edge, so it fades sooner toward the corners. */
+	Ellipse,
+	/** The same distance in from every edge, corners included. */
+	Rectangle,
+};
+
+
 /**
  * Drawn over a Modular World Marker by the HUD's Modular World Marker Layer. The marker's owner drives it with state tags, progress and
- * one-shot event tags; subclasses react in the events below, such as an interactable's marker showing a prompt while it's focused.
+ * one-shot event tags; subclasses react in the events below, such as showing a button prompt while the player is looking at its thing.
  */
 UCLASS(Abstract)
 class MODULARUI_API UModularWorldMarkerWidget : public UUserWidget
@@ -71,7 +82,7 @@ public:
 	/** NormalizedPosition runs from -1 to 1 between opposite screen edges. */
 	void UpdateEdgeFade(const FVector2D& NormalizedPosition);
 
-	/** Angle is in degrees. 0 points right and 90 points down. */
+	/** Angle is in degrees, the way from where the marker is placed to its anchor. 0 points right and 90 points down. */
 	void SetClampedToEdge(bool bClamped, float Angle);
 
 	// Visibility
@@ -84,13 +95,18 @@ protected:
 	virtual void NativeOnStateTagChanged(const FGameplayTag& Tag, bool bAdded);
 	virtual void NativeOnProgressChanged(float NewProgress);
 	virtual void NativeOnEventReceived(const FGameplayTag& EventTag);
+	virtual void NativeOnEdgeClampChanged(bool bClamped);
+
+	/** Called as the marker starts to appear or to go, before Fade In Time, Fade Out Time or Show Animation. */
+	virtual void NativeOnShowChanged(bool bShow);
 
 	/** While set, the marker clamps to the screen edge whatever its Edge Mode. */
 	void SetForceClamp(bool bInForceClamp);
 
 	/**
-	 * True while a transition that should finish on screen is playing. A marker leaving a forced clamp waits for it before moving off screen,
-	 * since UMG animations don't advance on widgets that aren't drawn.
+	 * True while a transition that should finish on screen is playing, such as parts of the widget fading on their own. A marker starting to go
+	 * waits for it where it is, its opacity untouched, before it fades or plays Show Animation in reverse; a marker leaving a forced clamp waits
+	 * for it before moving off screen, since UMG animations don't advance on widgets that aren't drawn.
 	 */
 	virtual bool IsTransitionPlaying() const { return false; }
 
@@ -111,6 +127,10 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "World Marker|Screen")
 	void OnEdgeClampChanged(bool bClamped);
 
+	/** The marker starts to appear or to go, before Fade In Time, Fade Out Time or Show Animation, for parts that show or hide their own way. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "World Marker|Visibility")
+	void OnShowChanged(bool bShow);
+
 	/** Scales the whole marker while keeping text and images sharp. Edge Padding scales with it, so set that as if this were 1. */
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen", meta = (ClampMin = "0.1"))
 	float MarkerScale = 1.0f;
@@ -129,12 +149,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen")
 	EModularWorldMarkerEdgeMode EdgeMode = EModularWorldMarkerEdgeMode::None;
 
-	/** Distance from the screen center. 1 is the middle of each screen edge; the corners are past 1. */
+	/** Distance from the screen center, measured by Edge Fade Shape. 1 is the middle of each screen edge; with Ellipse, the corners are past 1. */
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen", meta = (EditCondition = "EdgeMode == EModularWorldMarkerEdgeMode::Fade", EditConditionHides, ClampMin = "0"))
 	float EdgeFadeStart = 0.6f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen", meta = (EditCondition = "EdgeMode == EModularWorldMarkerEdgeMode::Fade", EditConditionHides, ClampMin = "0"))
 	float EdgeFadeEnd = 0.95f;
+
+	/** Ellipse fades sooner toward the corners; Rectangle fades the same distance in from every edge, corners included. */
+	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen", meta = (EditCondition = "EdgeMode == EModularWorldMarkerEdgeMode::Fade", EditConditionHides))
+	EModularWorldMarkerEdgeFadeShape EdgeFadeShape = EModularWorldMarkerEdgeFadeShape::Ellipse;
 
 	/**
 	 * Distance kept between the anchor point and each screen edge while clamped. Give a side more room when more of the marker's visible
@@ -154,7 +178,10 @@ protected:
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "World Marker|Visibility", meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> ShowAnimation;
 
-	/** Shown while clamped, rotated around its own center to point at the anchor. Draw it as it looks on screen, pointing down. */
+	/**
+	 * Shown while clamped, rotated around its own center to point at the anchor: the way from where the marker is placed, its anchor point
+	 * moved by Screen Offset, to the anchor. Draw it as it looks on screen, pointing down.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "World Marker|Screen", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> EdgeArrow;
 
@@ -172,9 +199,30 @@ private:
 	TWeakObjectPtr<UModularWorldMarker> Marker;
 
 	float VisibilityAlpha = 0.0f;
+	/** Whether the layer last asked for it shown. */
 	bool bShouldShow = false;
+	/** Asked to go while Is Transition Playing, so it waits where it is. */
+	bool bHideWaiting = false;
+	/** Whether Show Animation was last played forward. */
+	bool bShownByAnimation = false;
 	float EdgeAlpha = 1.0f;
 	bool bClampedToEdge = false;
 	bool bForceClamp = false;
 	bool bReleasingClamp = false;
 };
+
+
+namespace ModularUI
+{
+	/**
+	 * Moves a point given as its offset from the screen center back toward the center until it's Padding inside a screen of Half Size, the
+	 * padding of the sides it's toward. Returns true when it was further out and has moved.
+	 */
+	MODULARUI_API bool PinToScreenEdge(FVector2D& FromCenter, const FVector2D& HalfSize, const FMargin& Padding);
+
+	/** In degrees, 0 pointing right and 90 down: the way from From to To, or the way of Fallback when the two are too close to tell. */
+	MODULARUI_API float GetEdgeArrowAngle(const FVector2D& From, const FVector2D& To, const FVector2D& Fallback);
+
+	/** How far a point is from the screen center, from its position running -1 to 1 between opposite edges: 1 at the middle of each edge. */
+	MODULARUI_API float GetEdgeFadeDistance(const FVector2D& NormalizedPosition, EModularWorldMarkerEdgeFadeShape Shape);
+}

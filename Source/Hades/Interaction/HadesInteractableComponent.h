@@ -21,9 +21,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHadesInteractionSignature, AActor*,
 
 
 /**
- * Makes its actor interactable and shows a world marker while the player is nearby, which shows its interaction text and key while the
- * player looks at it. With Show Prompt Message, the interactor also shows its Prompt Title, Prompt Icon and interaction text as a message on
- * the interactor's Prompt Channel meanwhile, such as a banner near the bottom of the screen naming an item the player can pick up.
+ * Makes its actor interactable and shows a world marker while the player is nearby: an awareness icon, its Marker Picture or a ring, and while
+ * the player looks at it, the key that interacts beside its Prompt Icon and Prompt Title, such as the icon and name of an item to pick up.
  */
 UCLASS(Blueprintable, ClassGroup = (Interaction), meta = (BlueprintSpawnableComponent))
 class HADES_API UHadesInteractableComponent : public UActorComponent
@@ -60,19 +59,14 @@ public:
 	bool RequiresHold() const { return InteractionDuration > 0.0f; }
 
 	// Prompt
-	UFUNCTION(BlueprintCallable, Category = "Interaction")
-	void SetInteractionText(const FText& NewText);
-
-	UFUNCTION(BlueprintPure, Category = "Interaction")
-	FText GetInteractionText() const { return InteractionText; }
-
+	/** Shown in place of the Prompt Title while interaction is off, such as why it is. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	void SetDisabledText(const FText& NewText);
 
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	FText GetDisabledText() const { return DisabledText; }
 
-	/** What the prompt names, such as the item a pickup holds. */
+	/** What the prompt names, such as the item a pickup holds. It names the thing, not what interacting does. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	void SetPromptTitle(const FText& NewTitle);
 
@@ -86,22 +80,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	TSoftObjectPtr<UTexture2D> GetPromptIcon() const { return PromptIcon; }
 
-	/** What the prompt says it does: the interaction text, or the disabled text while interaction is off and there is one. */
-	UFUNCTION(BlueprintPure, Category = "Interaction")
-	FText GetPromptText() const;
-
-	/** Whether the interactor shows its prompt as a message while the player looks at it, such as an item's banner, or only its marker. */
+	/** The marker's awareness icon while the player is nearby, such as a picture of a door. Null shows the marker's ring. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
-	void SetShowPromptMessage(bool bShow);
+	void SetMarkerPicture(TSoftObjectPtr<UTexture2D> NewPicture);
 
 	UFUNCTION(BlueprintPure, Category = "Interaction")
-	bool ShowsPromptMessage() const { return bShowPromptMessage; }
-
-	/**
-	 * The prompt's title, icon or text changed, interaction was turned on or off, or Show Prompt Message changed, so a prompt showing it
-	 * shows it again.
-	 */
-	FSimpleMulticastDelegate OnPromptChanged;
+	TSoftObjectPtr<UTexture2D> GetMarkerPicture() const { return MarkerPicture; }
 
 	// Nearby and focus
 	UFUNCTION(BlueprintNativeEvent, Category = "Interaction")
@@ -178,29 +162,20 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Interaction")
 	bool bInteractionEnabled = true;
 
-	/** Shown beside the input glyph while focused. Leave empty to show only the glyph. */
-	UPROPERTY(EditAnywhere, Category = "Interaction|Prompt")
-	FText InteractionText;
-
-	/** Replaces the interaction text while disabled. Leave empty to keep the interaction text. */
-	UPROPERTY(EditAnywhere, Category = "Interaction|Prompt")
-	FText DisabledText;
-
 	/**
-	 * While the player looks at it, the interactor shows its Prompt Title, Prompt Icon and interaction text as a message on its Prompt
-	 * Channel, such as a banner naming the item a pickup holds. Off, only its marker shows what interacting does, as for doors and boxes.
-	 * Pickups turn it on.
+	 * What the prompt names beside the key while the player looks at it, such as "Green Herb": the thing, not what interacting does. A pickup
+	 * sets it to the item it holds. Leave it and Prompt Icon empty to show only the key, as for a door.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interaction|Prompt")
-	bool bShowPromptMessage = false;
-
-	/** What the prompt names while the player looks at it, such as "Green Herb". A pickup sets it to the item it holds. */
-	UPROPERTY(EditAnywhere, Category = "Interaction|Prompt", meta = (EditCondition = "bShowPromptMessage"))
 	FText PromptTitle;
 
-	/** Shown beside Prompt Title, such as the item's icon. A pickup sets it to the item it holds. */
-	UPROPERTY(EditAnywhere, Category = "Interaction|Prompt", meta = (EditCondition = "bShowPromptMessage"))
+	/** Shown beside the key, before Prompt Title, such as the item's icon. A pickup sets it to the item it holds. */
+	UPROPERTY(EditAnywhere, Category = "Interaction|Prompt")
 	TSoftObjectPtr<UTexture2D> PromptIcon;
+
+	/** Shown in place of Prompt Title while interaction is off, such as "Not enough space". Leave empty to keep Prompt Title. */
+	UPROPERTY(EditAnywhere, Category = "Interaction|Prompt")
+	FText DisabledText;
 
 	/** The collision the player looks at to focus this. Defaults to the actor's root. */
 	UPROPERTY(EditAnywhere, Category = "Interaction")
@@ -212,6 +187,13 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Interaction|Marker")
 	TSoftClassPtr<UModularWorldMarkerWidget> MarkerWidgetClass;
+
+	/**
+	 * The marker's awareness icon while the player is nearby, such as a line picture of a door, drawn in its own colours with the chevron
+	 * under it. Leave empty for the marker's ring, as for items to pick up.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Interaction|Marker")
+	TSoftObjectPtr<UTexture2D> MarkerPicture;
 
 	/** When false, the marker only shows while this is focused. */
 	UPROPERTY(EditAnywhere, Category = "Interaction|Marker")
@@ -236,6 +218,8 @@ private:
 
 	void SetStateTag(const FGameplayTag& Tag, bool bEnabled);
 	void UpdateMarkerVisibility();
+	/** The marker's widget shows the prompt and the picture again. */
+	void RefreshMarker();
 
 	/** Set while an interaction is in progress. */
 	UPROPERTY(Transient)

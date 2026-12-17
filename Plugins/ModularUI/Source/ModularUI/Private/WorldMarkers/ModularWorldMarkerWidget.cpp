@@ -14,6 +14,8 @@ void UModularWorldMarkerWidget::SetMarker(UModularWorldMarker* InMarker)
 	StopAnimation(ShowAnimation);
 	VisibilityAlpha = 0.0f;
 	bShouldShow = false;
+	bHideWaiting = false;
+	bShownByAnimation = false;
 	bForceClamp = false;
 	bReleasingClamp = false;
 	ResetEdgeState();
@@ -72,7 +74,7 @@ void UModularWorldMarkerWidget::NativeOnEventReceived(const FGameplayTag& EventT
 // Screen
 void UModularWorldMarkerWidget::UpdateEdgeFade(const FVector2D& NormalizedPosition)
 {
-	const float NewEdgeAlpha = 1.0f - FMath::SmoothStep(EdgeFadeStart, EdgeFadeEnd, static_cast<float>(NormalizedPosition.Size()));
+	const float NewEdgeAlpha = 1.0f - FMath::SmoothStep(EdgeFadeStart, EdgeFadeEnd, ModularUI::GetEdgeFadeDistance(NormalizedPosition, EdgeFadeShape));
 	if (EdgeAlpha != NewEdgeAlpha)
 	{
 		EdgeAlpha = NewEdgeAlpha;
@@ -92,8 +94,13 @@ void UModularWorldMarkerWidget::SetClampedToEdge(bool bClamped, float Angle)
 	if (bClampedToEdge != bClamped)
 	{
 		bClampedToEdge = bClamped;
-		OnEdgeClampChanged(bClamped);
+		NativeOnEdgeClampChanged(bClamped);
 	}
+}
+
+void UModularWorldMarkerWidget::NativeOnEdgeClampChanged(bool bClamped)
+{
+	OnEdgeClampChanged(bClamped);
 }
 
 void UModularWorldMarkerWidget::SetForceClamp(bool bInForceClamp)
@@ -142,15 +149,32 @@ bool UModularWorldMarkerWidget::UpdateShowHide(bool bShow, float DeltaTime)
 		UpdateClampRelease(DeltaTime);
 	}
 
+	if (bShow != bShouldShow)
+	{
+		bShouldShow = bShow;
+		bHideWaiting = !bShow;
+		NativeOnShowChanged(bShow);
+	}
+
+	// Starting to go, it waits where it is for a transition that should finish on screen, such as parts of the widget fading on their own.
+	if (bHideWaiting && !IsTransitionPlaying())
+	{
+		bHideWaiting = false;
+	}
+	if (bHideWaiting)
+	{
+		return true;
+	}
+
 	bool bShowing;
 	float NewVisibilityAlpha;
 	if (ShowAnimation)
 	{
 		// An animation started here can apply its first frame on the next tick, so stay transparent until it has.
-		const bool bStartingFromHidden = bShow && !bShouldShow && VisibilityAlpha == 0.0f;
-		if (bShow != bShouldShow)
+		const bool bStartingFromHidden = bShow && !bShownByAnimation && VisibilityAlpha == 0.0f;
+		if (bShow != bShownByAnimation)
 		{
-			bShouldShow = bShow;
+			bShownByAnimation = bShow;
 			if (bShow)
 			{
 				PlayAnimationForward(ShowAnimation);
@@ -180,7 +204,45 @@ bool UModularWorldMarkerWidget::UpdateShowHide(bool bShow, float DeltaTime)
 	return bShowing;
 }
 
+void UModularWorldMarkerWidget::NativeOnShowChanged(bool bShow)
+{
+	OnShowChanged(bShow);
+}
+
 void UModularWorldMarkerWidget::ApplyOpacity()
 {
 	SetRenderOpacity(FMath::SmoothStep(0.0f, 1.0f, VisibilityAlpha) * EdgeAlpha);
+}
+
+// Helpers
+bool ModularUI::PinToScreenEdge(FVector2D& FromCenter, const FVector2D& HalfSize, const FMargin& Padding)
+{
+	const FVector2D Bounds = (HalfSize - FVector2D(FromCenter.X > 0.0 ? Padding.Right : Padding.Left, FromCenter.Y > 0.0 ? Padding.Bottom : Padding.Top)).ComponentMax(FVector2D(1.0));
+	const double Overshoot = FMath::Max(FMath::Abs(FromCenter.X) / Bounds.X, FMath::Abs(FromCenter.Y) / Bounds.Y);
+	if (Overshoot <= 1.0)
+	{
+		return false;
+	}
+
+	// Pulled back toward the center until inside the padded screen.
+	FromCenter /= Overshoot;
+	return true;
+}
+
+float ModularUI::GetEdgeArrowAngle(const FVector2D& From, const FVector2D& To, const FVector2D& Fallback)
+{
+	// Closer than this, in pixels, the way between them is rounding.
+	constexpr double MinDistance = 0.01;
+
+	const FVector2D Way = (To - From).SizeSquared() > MinDistance * MinDistance ? To - From : Fallback;
+	return static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X)));
+}
+
+float ModularUI::GetEdgeFadeDistance(const FVector2D& NormalizedPosition, EModularWorldMarkerEdgeFadeShape Shape)
+{
+	if (Shape == EModularWorldMarkerEdgeFadeShape::Rectangle)
+	{
+		return static_cast<float>(FMath::Max(FMath::Abs(NormalizedPosition.X), FMath::Abs(NormalizedPosition.Y)));
+	}
+	return static_cast<float>(NormalizedPosition.Size());
 }

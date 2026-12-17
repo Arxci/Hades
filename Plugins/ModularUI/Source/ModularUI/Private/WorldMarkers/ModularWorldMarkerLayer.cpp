@@ -58,6 +58,7 @@ namespace
 
 		const FVector2D HalfSize = FVector2D(CanvasSize) * 0.5;
 		FVector2D FromCenter = Position - HalfSize;
+		const FVector2D ScreenOffset = Widget.GetScreenOffset() * Widget.GetMarkerScale();
 
 		switch (Widget.GetEdgeMode())
 		{
@@ -90,24 +91,17 @@ namespace
 				FromCenter = Direction * FVector2D(CanvasSize).Size();
 			}
 
-			const FMargin Padding = Widget.GetEdgePadding() * Widget.GetMarkerScale();
-			const FVector2D Bounds = (HalfSize - FVector2D(FromCenter.X > 0.0 ? Padding.Right : Padding.Left, FromCenter.Y > 0.0 ? Padding.Bottom : Padding.Top)).ComponentMax(FVector2D(1.0));
-			const double Overshoot = FMath::Max(FMath::Abs(FromCenter.X) / Bounds.X, FMath::Abs(FromCenter.Y) / Bounds.Y);
-			const bool bClamped = Overshoot > 1.0;
-
-			Widget.SetClampedToEdge(bClamped, static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(FromCenter.Y, FromCenter.X))));
-
-			if (bClamped)
-			{
-				// Pulled back toward the center until inside the padded screen.
-				FromCenter /= Overshoot;
-			}
+			const FVector2D Unpinned = HalfSize + FromCenter;
+			const bool bClamped = ModularUI::PinToScreenEdge(FromCenter, HalfSize, Widget.GetEdgePadding() * Widget.GetMarkerScale());
 			Position = HalfSize + FromCenter;
+
+			// From where the marker is placed, so an arrow around a marker raised by Screen Offset turns without a jump as it pins.
+			Widget.SetClampedToEdge(bClamped, ModularUI::GetEdgeArrowAngle(Position + ScreenOffset, Unpinned, FromCenter));
 			break;
 		}
 		}
 
-		const FVector2f SlotPosition(Position + Widget.GetScreenOffset() * Widget.GetMarkerScale());
+		const FVector2f SlotPosition(Position + ScreenOffset);
 		const float Distance = static_cast<float>(FVector::Dist(ProjectionData.ViewOrigin, AnchorLocation));
 
 		Slot.SetOffset(FMargin(SlotPosition.X, SlotPosition.Y, 0.0f, 0.0f));
@@ -184,15 +178,19 @@ EActiveTimerReturnType UModularWorldMarkerLayer::UpdateMarkers(double InCurrentT
 	{
 		// A copy: widget events can run Blueprint that adds markers and reallocates Entries.
 		const FModularWorldMarkerLayerEntry Entry = Entries[Index];
-		if (!Entry.Marker->GetAnchor())
+
+		// A marker whose anchor is destroyed goes as if removed, fading out where it was last drawn. One not drawn has nothing to fade.
+		const bool bAnchorLost = !Entry.Marker->GetAnchor();
+		if (bAnchorLost && Entry.Widget->GetVisibility() == ESlateVisibility::Collapsed)
 		{
 			RemoveEntry(Index);
 			continue;
 		}
 
-		const bool bShowing = Entry.Widget->UpdateShowHide(!Entry.bRemoving && Entry.Marker->IsVisible(), InDeltaTime);
+		const bool bRemoving = Entry.bRemoving || bAnchorLost;
+		const bool bShowing = Entry.Widget->UpdateShowHide(!bRemoving && Entry.Marker->IsVisible(), InDeltaTime);
 		const bool bPlaced = bShowing && bCanProject && PlaceMarker(*Entry.Marker, *Entry.Widget, *Entry.Slot, ProjectionData, CanvasSize);
-		if (Entry.bRemoving && !bPlaced)
+		if (bRemoving && !bPlaced)
 		{
 			RemoveEntry(Index);
 			continue;

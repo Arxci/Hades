@@ -16,14 +16,9 @@
 
 #include "Hades/Hades.h"
 #include "Hades/HadesCollisionChannels.h"
-#include "Hades/HadesGameplayTags.h"
 #include "Hades/Camera/HadesCameraLibrary.h"
-#include "Hades/Character/Hero/HadesHeroCharacter.h"
-#include "Hades/Input/HadesInputConfig.h"
 #include "Hades/Interaction/HadesInteractableComponent.h"
 
-#include "Messages/ModularMessageSubsystem.h"
-#include "ModularUIGameplayTags.h"
 #include "WorldMarkers/ModularWorldMarker.h"
 #include "WorldMarkers/ModularWorldMarkerManagerComponent.h"
 
@@ -83,8 +78,6 @@ UHadesInteractorComponent::UHadesInteractorComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
-
-	PromptChannel = ModularUIGameplayTags::UI_Message_Prompt;
 }
 
 void UHadesInteractorComponent::BeginPlay()
@@ -317,10 +310,8 @@ void UHadesInteractorComponent::SetFocusedInteractable(UHadesInteractableCompone
 	UE_LOG(LogHadesInteraction, Verbose, TEXT("[Interact] Focus %s -> %s%s."), *GetNameSafe(OldFocused ? OldFocused->GetOwner() : nullptr),
 		*GetNameSafe(NewFocused ? NewFocused->GetOwner() : nullptr), OldFocused && OldFocused->IsOccluded() ? TEXT(", as the last one is occluded") : TEXT(""));
 
-	HidePrompt();
 	if (OldFocused)
 	{
-		OldFocused->OnPromptChanged.RemoveAll(this);
 		OldFocused->TryStopInteraction(GetOwner());
 		OldFocused->OnFocusEnd();
 	}
@@ -328,79 +319,9 @@ void UHadesInteractorComponent::SetFocusedInteractable(UHadesInteractableCompone
 	if (NewFocused)
 	{
 		NewFocused->OnFocusBegin();
-		NewFocused->OnPromptChanged.AddUObject(this, &ThisClass::HandleFocusedPromptChanged);
-		ShowPrompt(*NewFocused);
 	}
 
 	OnFocusedInteractableChanged.Broadcast(NewFocused);
-}
-
-// Prompt
-namespace
-{
-	/** Tells one interactable's prompt from another's, so a newer one replaces it and only its own is hidden. */
-	FName MakePromptKey(const UHadesInteractableComponent& Interactable)
-	{
-		return FName(*FString::Printf(TEXT("Interactable_%u"), Interactable.GetUniqueID()));
-	}
-}
-
-void UHadesInteractorComponent::ShowPrompt(UHadesInteractableComponent& Interactable)
-{
-	// Only interactables that ask for it, such as pickups, show a message. The rest show what interacting does on their marker alone.
-	const APawn* Pawn = GetOwner<APawn>();
-	APlayerController* Viewer = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
-	UModularMessageSubsystem* Messages = PromptChannel.IsValid() ? UModularMessageSubsystem::GetForPlayer(Viewer) : nullptr;
-	if (!Messages || !Interactable.ShowsPromptMessage())
-	{
-		HidePrompt();
-		return;
-	}
-
-	// The key shown is the one the player has bound to interacting, which follows rebinding.
-	const AHadesHeroCharacter* Hero = Cast<AHadesHeroCharacter>(Pawn);
-	const UHadesInputConfig* InputConfig = Hero ? Hero->GetInputConfig() : nullptr;
-
-	FModularMessage Prompt;
-	Prompt.Channel = PromptChannel;
-	Prompt.Key = MakePromptKey(Interactable);
-	Prompt.Title = Interactable.GetPromptTitle();
-	Prompt.Body = Interactable.GetPromptText();
-	Prompt.Icon = Interactable.GetPromptIcon();
-	Prompt.InputAction = Interactable.IsInteractionEnabled() && InputConfig ? InputConfig->FindInputActionForTag(HadesGameplayTags::Input_Interact, false) : nullptr;
-	Prompt.Duration = 0.0f;
-	Prompt.Payload = Interactable.GetOwner();
-	if (Prompt.Title.IsEmpty() && Prompt.Body.IsEmpty())
-	{
-		HidePrompt();
-		return;
-	}
-	Messages->ShowMessage(Prompt);
-	ShownPromptKey = Prompt.Key;
-	PromptViewer = Viewer;
-}
-
-void UHadesInteractorComponent::HidePrompt()
-{
-	if (ShownPromptKey.IsNone())
-	{
-		return;
-	}
-
-	if (UModularMessageSubsystem* Messages = UModularMessageSubsystem::GetForPlayer(PromptViewer.Get()))
-	{
-		Messages->HideMessage(PromptChannel, ShownPromptKey);
-	}
-	ShownPromptKey = NAME_None;
-	PromptViewer.Reset();
-}
-
-void UHadesInteractorComponent::HandleFocusedPromptChanged()
-{
-	if (UHadesInteractableComponent* Interactable = FocusedInteractable.Get())
-	{
-		ShowPrompt(*Interactable);
-	}
 }
 
 void UHadesInteractorComponent::ClearInteractables()

@@ -5,6 +5,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
 #include "Hades/Hades.h"
@@ -18,6 +19,9 @@
 #include "InventoryComponent.h"
 #include "InventorySubsystem.h"
 
+#include "Messages/ModularMessageSubsystem.h"
+#include "ModularUIGameplayTags.h"
+
 #define LOCTEXT_NAMESPACE "HadesItemPickup"
 
 AHadesItemPickup::AHadesItemPickup()
@@ -29,15 +33,13 @@ AHadesItemPickup::AHadesItemPickup()
 	Mesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	SetRootComponent(Mesh);
 
-	// A banner names the item while the player looks at it, along with its marker.
+	// Its marker names the item while the player looks at it.
 	Interactable = CreateDefaultSubobject<UHadesInteractableComponent>(TEXT("Interactable"));
 	Interactable->SetDisabledText(LOCTEXT("NoRoomPrompt", "Not enough space"));
-	Interactable->SetShowPromptMessage(true);
 
 	Inventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("Inventory"));
 
-	TakeText = LOCTEXT("TakePrompt", "Take");
-	SwapText = LOCTEXT("SwapPrompt", "Swap");
+	SwapFormat = LOCTEXT("SwapFormat", "Swap: {Item}");
 }
 
 void AHadesItemPickup::OnConstruction(const FTransform& Transform)
@@ -98,14 +100,25 @@ void AHadesItemPickup::HandleInteractionCompleted(AActor* Interactor)
 	bool bSwapped = false;
 	for (const FInventoryItemHandle& Item : GetItems())
 	{
+		// Read before it moves: topping up a stack the taker has can use it up.
+		const UInventoryItemDefinition* Definition = Subsystem->GetItemDefinition(Item);
+		const int32 CountBefore = Subsystem->GetItemCount(Item);
+
 		EInventoryError Error;
-		if (Taker->TakeItem(Item, 0, true, Error))
+		bool bTaken = Taker->TakeItem(Item, 0, true, Error);
+		if (!bTaken)
 		{
-			continue;
+			const FGameplayTag SwapSlot = TakerEquipment ? FindSwapSlot(*Taker, Item) : FGameplayTag();
+			bTaken = SwapSlot.IsValid() && TakerEquipment->EquipItem(Item, SwapSlot, Error);
+			bSwapped |= bTaken;
 		}
 
-		const FGameplayTag SwapSlot = TakerEquipment ? FindSwapSlot(*Taker, Item) : FGameplayTag();
-		bSwapped |= SwapSlot.IsValid() && TakerEquipment->EquipItem(Item, SwapSlot, Error);
+		// What didn't fit stays here.
+		if (bTaken && Definition)
+		{
+			const int32 CountLeft = Inventory->OwnsItem(Item) ? Subsystem->GetItemCount(Item) : 0;
+			ShowTaken(Interactor, *Definition, CountBefore - CountLeft);
+		}
 	}
 
 	if (Inventory->CountItems(FInventoryItemQuery()) == 0)
@@ -116,6 +129,24 @@ void AHadesItemPickup::HandleInteractionCompleted(AActor* Interactor)
 	{
 		AHadesPlayerController::ShowMessageTo(Interactor, LOCTEXT("NoRoomForRest", "Not enough space for the rest."));
 	}
+}
+
+void AHadesItemPickup::ShowTaken(const AActor* Taker, const UInventoryItemDefinition& Definition, int32 Count) const
+{
+	const APawn* Pawn = Cast<APawn>(Taker);
+	UModularMessageSubsystem* Messages = UModularMessageSubsystem::GetForPlayer(Pawn ? Pawn->GetController<APlayerController>() : nullptr);
+	if (!Messages || Count <= 0)
+	{
+		return;
+	}
+
+	// No key, so taking the same again while its toast shows adds to its count, such as a second herb.
+	FModularMessage Toast;
+	Toast.Channel = ModularUIGameplayTags::UI_Message_Toast;
+	Toast.Title = Definition.DisplayName;
+	Toast.Icon = Definition.Cosmetics ? Definition.Cosmetics->Icon : TSoftObjectPtr<UTexture2D>();
+	Toast.Count = Count;
+	Messages->ShowMessage(Toast);
 }
 
 void AHadesItemPickup::HandleStateTagChanged(FGameplayTag Tag, bool bAdded)
@@ -157,23 +188,48 @@ void AHadesItemPickup::RefreshRoom()
 	// Taken while the player has room for any of it, a pouch counting as room while the inventory can still grow, as taking it applies it.
 	// Swapped while what doesn't fit can take the place of what's in one of the player's equipment slots, such as a second light source.
 	const UInventoryComponent* Taker = WatchedTaker.Get();
-	bool bCanTake = !Taker || !UInventorySubsystem::Get(this);
-	bool bCanSwap = false;
-	if (!bCanTake)
+	const UInventorySubsystem* Subsystem = UInventorySubsystem::Get(this);
+	const TArray<FInventoryItemHandle> Items = GetItems();
+	FInventoryItemHandle TakenItem;
+	FInventoryItemHandle SwappedItem;
+	if (Taker && Subsystem)
 	{
-		for (const FInventoryItemHandle& Item : GetItems())
+		for (const FInventoryItemHandle& Item : Items)
 		{
-			bCanTake |= Taker->CanTakeItem(Item, 0, true);
-			bCanSwap |= !bCanTake && FindSwapSlot(*Taker, Item).IsValid();
+			if (Taker->CanTakeItem(Item, 0, true))
+			{
+				TakenItem = Item;
+				break;
+			}
+			if (!SwappedItem.IsSet() && FindSwapSlot(*Taker, Item).IsValid())
+			{
+				SwappedItem = Item;
+			}
+		}
+	}
+	const bool bCanTake = !Taker || !Subsystem || TakenItem.IsSet();
+	const bool bSwaps = !bCanTake && SwappedItem.IsSet();
+
+	// It names the item interacting takes, or the one it swaps, and otherwise the first, which is the one shown while there's no room for it.
+	const FInventoryItemHandle NamedItem = bSwaps ? SwappedItem : TakenItem.IsSet() ? TakenItem : Items.IsEmpty() ? FInventoryItemHandle() : Items[0];
+	if (const UInventoryItemDefinition* Definition = Subsystem && NamedItem.IsSet() ? Subsystem->GetItemDefinition(NamedItem) : nullptr)
+	{
+		const FText Title = bSwaps ? FText::FormatNamed(SwapFormat, TEXT("Item"), Definition->DisplayName) : Definition->DisplayName;
+		if (!Interactable->GetPromptTitle().EqualTo(Title))
+		{
+			Interactable->SetPromptTitle(Title);
+		}
+
+		const UInventoryItemCosmetics* Cosmetics = Definition->Cosmetics;
+		const TSoftObjectPtr<UTexture2D> Icon = Cosmetics ? Cosmetics->Icon : TSoftObjectPtr<UTexture2D>();
+		if (Interactable->GetPromptIcon() != Icon)
+		{
+			Interactable->SetPromptIcon(Icon);
 		}
 	}
 
-	const FText& Text = bCanTake || !bCanSwap ? TakeText : SwapText;
-	if (!Interactable->GetInteractionText().EqualTo(Text))
-	{
-		Interactable->SetInteractionText(Text);
-	}
-	Interactable->SetInteractionEnabled(bCanTake || bCanSwap);
+	// After the name, so the marker shows what it says about having no room at once.
+	Interactable->SetInteractionEnabled(bCanTake || bSwaps);
 }
 
 FGameplayTag AHadesItemPickup::FindSwapSlot(const UInventoryComponent& Taker, FInventoryItemHandle Item) const
@@ -210,18 +266,8 @@ void AHadesItemPickup::ShowFirstItem()
 		return;
 	}
 
-	// The prompt names the item and shows its icon, as the player looks at it. What interacting does is Refresh Room's.
-	const UInventoryItemCosmetics* Cosmetics = Definition->Cosmetics;
-	if (!Definition->DisplayName.IsEmpty())
-	{
-		Interactable->SetPromptTitle(Definition->DisplayName);
-	}
-	if (Cosmetics && !Cosmetics->Icon.IsNull())
-	{
-		Interactable->SetPromptIcon(Cosmetics->Icon);
-	}
-
 	// The mesh shows the first item: as set in the editor for its starting item, and loaded once another comes first, such as one swapped in.
+	const UInventoryItemCosmetics* Cosmetics = Definition->Cosmetics;
 	const bool bShownAlready = ShownMeshDefinition.Get() == Definition || (!ShownMeshDefinition.IsValid() && Mesh->GetStaticMesh());
 	if (bShownAlready || !Cosmetics || Cosmetics->WorldMesh.IsNull())
 	{

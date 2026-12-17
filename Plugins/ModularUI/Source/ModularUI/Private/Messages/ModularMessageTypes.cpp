@@ -9,6 +9,7 @@
 #include "InputAction.h"
 
 #include "Widgets/ModularInputKeyWidget.h"
+#include "Widgets/ModularWipeBox.h"
 
 namespace
 {
@@ -19,6 +20,53 @@ namespace
 			TextBlock->SetText(Text);
 			TextBlock->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 		}
+	}
+
+	/** With an Icon Box, as large as fits inside it in the texture's own shape; otherwise at the Image Size it has. */
+	void ShowIcon(UImage& Image, UTexture2D& Texture, const FVector2D& IconBox)
+	{
+		Image.SetBrushFromTexture(&Texture, /*bMatchSize*/ false);
+		if (IconBox.X > 0.0 && IconBox.Y > 0.0)
+		{
+			Image.SetDesiredSizeOverride(ModularUI::FitInside(FVector2D(Texture.GetSizeX(), Texture.GetSizeY()), IconBox));
+		}
+		Image.SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+}
+
+// Helpers
+FVector2D ModularUI::FitInside(const FVector2D& Size, const FVector2D& Box)
+{
+	if (Size.X <= 0.0 || Size.Y <= 0.0)
+	{
+		return Box;
+	}
+	const double Scale = FMath::Min(Box.X / Size.X, Box.Y / Size.Y);
+	return Size * Scale;
+}
+
+void ModularUI::GetMessageListOffsets(TConstArrayView<FMessageListPlace> Places, bool bNewestFirst, TArray<float>& OutOffsets)
+{
+	const int32 Num = Places.Num();
+	OutOffsets.SetNumZeroed(Num);
+
+	// Where the panel lays each out: after those before it, in the order they came.
+	TArray<float, TInlineAllocator<8>> LaidOutAt;
+	LaidOutAt.SetNumUninitialized(Num);
+	float Along = 0.0f;
+	for (int32 Index = 0; Index < Num; ++Index)
+	{
+		LaidOutAt[Index] = Along;
+		Along += Places[Index].LayoutSize;
+	}
+
+	// Where each is seen: after those seen before it, each taking the room it takes as seen.
+	float Seen = 0.0f;
+	for (int32 Step = 0; Step < Num; ++Step)
+	{
+		const int32 Index = bNewestFirst ? Num - 1 - Step : Step;
+		OutOffsets[Index] = Seen - LaidOutAt[Index] + Places[Index].Carry;
+		Seen += Places[Index].ShownSize;
 	}
 }
 
@@ -47,11 +95,18 @@ void FModularMessageDisplay::CancelLoad()
 	IconHandle.Reset();
 }
 
+void FModularMessageDisplay::SetIconImage(UImage* InIconImage)
+{
+	IconImage = InIconImage;
+	IconBox = InIconImage ? FVector2D(InIconImage->GetBrush().ImageSize) : FVector2D::ZeroVector;
+}
+
 void FModularMessageDisplay::Show(const FModularMessage& Message)
 {
 	ShowText(TitleText.Get(), Message.Title);
 	ShowText(MessageText.Get(), Message.Body);
-	ShowText(CountText.Get(), Message.Count > 0 ? FText::FormatNamed(CountFormat, TEXT("Count"), FText::AsNumber(Message.Count)) : FText::GetEmpty());
+	const bool bShowsCount = Message.Count > (bHideCountOfOne ? 1 : 0);
+	ShowText(CountText.Get(), bShowsCount ? FText::FormatNamed(CountFormat, TEXT("Count"), FText::AsNumber(Message.Count)) : FText::GetEmpty());
 
 	if (UModularInputKeyWidget* Key = KeyWidget.Get())
 	{
@@ -69,10 +124,10 @@ void FModularMessageDisplay::Show(const FModularMessage& Message)
 		Image->SetVisibility(ESlateVisibility::Collapsed);
 		return;
 	}
+	const FVector2D FitBox = bKeepIconShape ? IconBox : FVector2D::ZeroVector;
 	if (UTexture2D* Loaded = Message.Icon.Get())
 	{
-		Image->SetBrushFromTexture(Loaded, /*bMatchSize*/ false);
-		Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+		ShowIcon(*Image, *Loaded, FitBox);
 		return;
 	}
 
@@ -80,14 +135,13 @@ void FModularMessageDisplay::Show(const FModularMessage& Message)
 	Image->SetVisibility(ESlateVisibility::Hidden);
 	const TWeakObjectPtr<UImage> WeakImage = Image;
 	const TSoftObjectPtr<UTexture2D> Icon = Message.Icon;
-	IconHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Icon.ToSoftObjectPath(), FStreamableDelegate::CreateLambda([WeakImage, Icon]()
+	IconHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Icon.ToSoftObjectPath(), FStreamableDelegate::CreateLambda([WeakImage, Icon, FitBox]()
 	{
 		UImage* LoadedInto = WeakImage.Get();
 		UTexture2D* Texture = Icon.Get();
 		if (LoadedInto && Texture)
 		{
-			LoadedInto->SetBrushFromTexture(Texture, /*bMatchSize*/ false);
-			LoadedInto->SetVisibility(ESlateVisibility::HitTestInvisible);
+			ShowIcon(*LoadedInto, *Texture, FitBox);
 		}
 	}));
 }
@@ -101,11 +155,12 @@ FModularMessageMotion::~FModularMessageMotion()
 	}
 }
 
-void FModularMessageMotion::Init(UUserWidget& InOwner, UWidget& InTarget, UWidgetAnimation* InShowAnimation, UWidgetAnimation* InHideAnimation)
+void FModularMessageMotion::Init(UUserWidget& InOwner, UWidget& InTarget, UWidgetAnimation* InShowAnimation, UWidgetAnimation* InHideAnimation, UModularWipeBox* InTitleWipe)
 {
 	Owner = &InOwner;
 	ShowAnimation = InShowAnimation;
 	HideAnimation = InHideAnimation;
+	TitleWipe = InTitleWipe;
 	Player.Init(&InTarget, &InTarget);
 }
 
@@ -113,6 +168,11 @@ void FModularMessageMotion::PlayShow(const FModularUITransition& ShowTransition)
 {
 	Stop();
 	Player.PlayIn(ShowTransition);
+	if (UModularWipeBox* Wipe = TitleWipe.Get())
+	{
+		Wipe->SetShownWidth(0.0f);
+		Wipe->WipeIn(ShowTransition.Delay);
+	}
 	UUserWidget* OwnerWidget = Owner.Get();
 	UWidgetAnimation* Show = ShowAnimation.Get();
 	if (OwnerWidget && Show)
