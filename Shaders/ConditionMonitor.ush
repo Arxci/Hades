@@ -1,0 +1,194 @@
+﻿// The trace on the condition panel, for UHadesHealthWidget's Condition Visual.
+//
+// A glowing line that writes itself from left to right like a heart monitor: one tall spike for each beat of the heart that
+// UHadesConditionComponent keeps. Calm, the beats are low, even and wide apart. As Agitation rises they grow taller and sharper, the
+// line thickens and glows, and Mess makes them uneven: early, late, tall, short, with an extra blip now and then, on a ragged line.
+// A hit leaves a short burst in the line. The line fades toward its old end, and fades out before the panel's left edge, where the
+// words are.
+//
+// Unreal maps <Project>/Shaders to /Project, so a material includes this file as /Project/ConditionMonitor.ush.
+//
+// Material, set as the Brush of Condition Visual in the widget:
+//   Material Domain: User Interface, Blend Mode: Translucent
+//   One Custom node:
+//     Output Type: CMOT Float 4
+//     Include File Paths: /Project/ConditionMonitor.ush
+//     Code: return HadesConditionMonitor(UV, Heart, Look, Tint);
+//     Inputs:
+//       UV     TexCoord[0]
+//       Heart  Vector Parameter named Heart, RGBA pin. Default (2.6, 1000, 0, 0)
+//       Look   Vector Parameter named Look, RGBA pin. Default (0, 0.35, 700, 132)
+//       Tint   Vector Parameter named Tint, RGB pin. Default (0.80, 0.76, 0.66)
+//   The Custom node into a Component Mask of R, G and B, into Final Color.
+//   The Custom node into a Component Mask of A, into Opacity.
+//   If a Vector Parameter has no RGBA pin in your engine version, Append its RGB and A pins.
+//
+// What the widget puts in the parameters, every frame:
+//   Heart.r  Phase: the heart's beats so far. A whole number is the top of a beat's spike. It wraps from 4095 to 0.
+//   Heart.g  Hit Age: beats since the last hit. 1000 when there has been none.
+//   Heart.b  Beat: 1 at the top of a beat, falling to 0 between beats. It swells the dot at the writing end.
+//   Heart.a  Flare: 1 at a hit, fading to 0. It brightens the line.
+//   Look.r   Agitation: 0 calm, 1 erratic.
+//   Look.g   Mess: how uneven and ragged the line gets at full Agitation, 0 to 1.
+//   Look.b   The image's width on screen, in Slate units.
+//   Look.a   The image's height on screen, in Slate units.
+//   Tint     The status's color.
+// The defaults above are what the designer and the material editor show: a calm line, part of the way across.
+//
+// After editing this file, run "recompileshaders changed" in the editor console to see the change.
+
+#pragma once
+
+#ifndef HADES_CONDITION_MONITOR_USH
+#define HADES_CONDITION_MONITOR_USH
+
+// How many beats the line shows from its left end to its right.
+#define HADES_CONDITION_MONITOR_WINDOW 3.0
+
+// Where Phase wraps to 0. Everything drawn from Phase repeats over this many beats, so the line doesn't change as it wraps: the beats
+// just before 0 are the last ones before 4095. It is a multiple of the window, so the writing end doesn't jump either.
+// UHadesConditionComponent wraps its phase at the same number.
+#define HADES_CONDITION_MONITOR_WRAP 4095.0
+
+// The line is found as the nearest of this many short strokes on each side of a pixel, one pixel apart.
+#define HADES_CONDITION_MONITOR_REACH 5
+
+float HadesConditionMonitor_Hash(float N)
+{
+	return frac(sin(N * 127.1 + 3.7) * 43758.5453);
+}
+
+// X brought into 0 to Period, so that whatever is drawn from it repeats every Period.
+float HadesConditionMonitor_Wrap(float X, float Period)
+{
+	return X - Period * floor(X / Period);
+}
+
+// Smooth noise that repeats every Period.
+float HadesConditionMonitor_Noise(float X, float Period)
+{
+	const float Cell = floor(X);
+	float Blend = frac(X);
+	Blend = Blend * Blend * (3.0 - 2.0 * Blend);
+	return lerp(HadesConditionMonitor_Hash(HadesConditionMonitor_Wrap(Cell, Period)), HadesConditionMonitor_Hash(HadesConditionMonitor_Wrap(Cell + 1.0, Period)), Blend);
+}
+
+float HadesConditionMonitor_Bump(float X, float Center, float Width)
+{
+	const float D = (X - Center) / Width;
+	return exp(-D * D);
+}
+
+float HadesConditionMonitor_SegmentDistance(float2 P, float2 A, float2 B)
+{
+	const float2 PA = P - A;
+	const float2 BA = B - A;
+	const float H = saturate(dot(PA, BA) / max(dot(BA, BA), 0.000001));
+	return length(PA - BA * H);
+}
+
+// One heartbeat, centred on its tall spike. Beat Number is which beat it is, and P runs from -0.5 to 0.5 through it.
+float HadesConditionMonitor_Heartbeat(float BeatNumber, float P, float Agitation, float Mess)
+{
+	const float Uneven = Agitation * Mess;
+	const float R1 = HadesConditionMonitor_Hash(BeatNumber);
+	const float R2 = HadesConditionMonitor_Hash(BeatNumber + 17.3);
+	const float R3 = HadesConditionMonitor_Hash(BeatNumber + 41.7);
+
+	// Early or late, and taller or shorter, as Uneven says.
+	const float Q = P - (R1 - 0.5) * 0.14 * Uneven;
+	const float Height = 1.0 + (R2 - 0.5) * 0.9 * Uneven;
+
+	// A low bump, a small dip, the tall spike, a deeper dip, then a slow wave that sinks as agitation rises.
+	float Y = 0.10 * (1.0 - 0.7 * Agitation) * HadesConditionMonitor_Bump(Q, -0.19, 0.045);
+	Y -= 0.10 * Height * HadesConditionMonitor_Bump(Q, -0.032, 0.013);
+	Y += Height * HadesConditionMonitor_Bump(Q, 0.0, lerp(0.017, 0.012, Agitation));
+	Y -= lerp(0.16, 0.42, Agitation) * Height * HadesConditionMonitor_Bump(Q, 0.034, 0.015);
+	Y += lerp(0.20, -0.08, Agitation) * HadesConditionMonitor_Bump(Q, 0.24, 0.07);
+
+	// Now and then an extra blip before the next beat, more often as Uneven rises.
+	const float Extra = step(1.0 - 0.38 * Uneven, R3);
+	Y += Extra * (0.5 * HadesConditionMonitor_Bump(Q, 0.40, 0.03) - 0.8 * HadesConditionMonitor_Bump(Q, 0.445, 0.022));
+	return Y;
+}
+
+// The burst a hit leaves in the line, from Hit Phase on.
+float HadesConditionMonitor_HitMark(float P, float HitPhase)
+{
+	const float D = P - HitPhase;
+	return step(0.0, D) * exp(-max(D, 0.0) * 4.5) * sin(D * 46.0) * 0.85;
+}
+
+// The height of the line at phase P, from about -0.6 to 1.5. 126945 is 31 x 4095, and 1.8995320 is 2 pi x 1238 / 4095, so the
+// raggedness and the slow sway both repeat over the wrap.
+float HadesConditionMonitor_Trace(float P, float Agitation, float Mess, float HitPhase)
+{
+	const float BeatNumber = floor(P + 0.5);
+	const float Wrapped = HadesConditionMonitor_Wrap(P, HADES_CONDITION_MONITOR_WRAP);
+	float Y = HadesConditionMonitor_Heartbeat(HadesConditionMonitor_Wrap(BeatNumber, HADES_CONDITION_MONITOR_WRAP), P - BeatNumber, Agitation, Mess);
+	Y += 0.04 * Agitation * sin(Wrapped * 1.8995320);
+	Y += 0.10 * Agitation * Mess * (HadesConditionMonitor_Noise(Wrapped * 31.0, 126945.0) - 0.5) * 2.0;
+	Y *= lerp(0.5, 1.0, Agitation);
+	return Y + HadesConditionMonitor_HitMark(P, HitPhase) * lerp(0.6, 1.0, Agitation);
+}
+
+// The line's color, and how much of it shows, at a point of the image. UV is (0, 0) at the image's top left and (1, 1) at its bottom right.
+float4 HadesConditionMonitor(float2 UV, float4 Heart, float4 Look, float3 Tint)
+{
+	const float Phase = Heart.x;
+	const float HitPhase = Phase - max(Heart.y, 0.0);
+	const float Beat = saturate(Heart.z);
+	const float Flare = saturate(Heart.w);
+	const float Agitation = saturate(Look.x);
+	const float Mess = saturate(Look.y);
+
+	// In Slate units, from the bottom left. The line takes the right 71% of the image, around a level 44% of the way up.
+	const float2 PanelSize = max(Look.zw, float2(1.0, 1.0));
+	const float2 Pixel = float2(UV.x, 1.0 - UV.y) * PanelSize;
+	const float BaseY = PanelSize.y * 0.44;
+	const float TraceHeight = PanelSize.y * 0.33;
+	const float StartX = PanelSize.x * 0.29;
+	const float TraceWidth = PanelSize.x - StartX;
+	const float X = (Pixel.x - StartX) / TraceWidth;
+
+	// The writing end sweeps left to right once every window. Age is how long ago this column was written, in sweeps.
+	const float Head = frac(Phase / HADES_CONDITION_MONITOR_WINDOW);
+	const float Age = frac(Head - X);
+
+	// How far this pixel is from the line: the nearest of the short strokes between the line's points around this column.
+	float Nearest = 100000.0;
+	float2 Previous = float2(0.0, 0.0);
+	for (int Index = -HADES_CONDITION_MONITOR_REACH; Index <= HADES_CONDITION_MONITOR_REACH; Index++)
+	{
+		const float Along = float(Index);
+		const float PointPhase = Phase - max(Age - Along / TraceWidth, 0.0) * HADES_CONDITION_MONITOR_WINDOW;
+		const float2 TracePoint = float2(Pixel.x + Along, BaseY + TraceHeight * HadesConditionMonitor_Trace(PointPhase, Agitation, Mess, HitPhase));
+		if (Index > -HADES_CONDITION_MONITOR_REACH)
+		{
+			Nearest = min(Nearest, HadesConditionMonitor_SegmentDistance(Pixel, Previous, TracePoint));
+		}
+		Previous = TracePoint;
+	}
+
+	// The line, thicker and with more glow as agitation rises, fading toward its old end, with a gap ahead of the writing end.
+	const float HalfWidth = lerp(0.55, 0.8, Agitation);
+	const float Fade = lerp(0.16, 1.0, pow(max(1.0 - Age, 0.0), 1.8)) * (1.0 - smoothstep(0.90, 0.97, Age));
+	const float LineAmount = 1.0 - smoothstep(HalfWidth - 0.25, HalfWidth + 0.85, Nearest);
+	const float Glow = exp(-Nearest * Nearest / lerp(10.0, 26.0, Agitation)) * lerp(0.22, 0.42, Agitation);
+
+	// The bright dot at the writing end, and the halo that swells around it on each beat.
+	const float2 HeadPoint = float2(StartX + Head * TraceWidth, BaseY + TraceHeight * HadesConditionMonitor_Trace(Phase, Agitation, Mess, HitPhase));
+	const float HeadDistance = length(Pixel - HeadPoint);
+	const float HeadDot = 1.0 - smoothstep(1.3, 2.4, HeadDistance);
+	const float Halo = exp(-HeadDistance * HeadDistance / lerp(40.0, 110.0, Beat)) * (0.35 + 0.65 * Beat);
+
+	// A faint dotted level line under it all.
+	const float Baseline = step(abs(Pixel.y - BaseY), 0.5) * step(frac(Pixel.x / 6.0), 0.34) * 0.11;
+
+	const float Kick = 1.0 + 0.6 * Flare;
+	const float Amount = saturate(((LineAmount + Glow) * Fade * Kick + Baseline) * smoothstep(0.0, 0.07, X) + HeadDot + Halo * 0.8);
+	const float3 TraceColor = lerp(Tint, float3(1.0, 1.0, 1.0), saturate(HeadDot + Halo * 0.5 + LineAmount * Fade * 0.25) * 0.75);
+	return float4(TraceColor, Amount);
+}
+
+#endif // HADES_CONDITION_MONITOR_USH

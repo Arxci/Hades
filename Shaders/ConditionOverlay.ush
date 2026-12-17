@@ -1,0 +1,148 @@
+﻿// The low-health look on the HUD, for UHadesConditionOverlayWidget's Overlay Image.
+//
+// Three layers over the game picture, all growing in from the screen's edges and leaving the middle clear:
+//   Blood stains: soft dark red blotches along the border, with a few droplets.
+//   Edge glow: uneven red light leaking in, swelling a little with each beat of the heart.
+//   Hit flare: a short red flare from the side a hit came from, whatever the health.
+// The rest of the low-health look (darkening, color drain, color fringe, grain, edge blur, double vision) changes the game picture
+// itself, so it is post-processing: UHadesConditionComponent's Low Health Look and /Project/ConditionBlur.ush.
+//
+// Unreal maps <Project>/Shaders to /Project, so a material includes this file as /Project/ConditionOverlay.ush.
+//
+// Material, set as the Brush of Overlay Image in the widget:
+//   Material Domain: User Interface, Blend Mode: Translucent
+//   One Custom node:
+//     Output Type: CMOT Float 4
+//     Include File Paths: /Project/ConditionOverlay.ush
+//     Code: return HadesConditionOverlay(UV, Time, Pulse, Layers, Hit);
+//     Inputs:
+//       UV      TexCoord[0]
+//       Time    Scalar Parameter named Time. Default 0
+//       Pulse   Vector Parameter named Pulse, RGBA pin. Default (0, 0, 0.25, 1)
+//       Layers  Vector Parameter named Layers, RGBA pin. Default (0.43, 0.81, 0.38, 1.7778)
+//       Hit     Vector Parameter named Hit, RGB pin. Default (0, 0, 0)
+//   The Custom node into a Component Mask of R, G and B, into Final Color.
+//   The Custom node into a Component Mask of A, into Opacity.
+//   If a Vector Parameter has no RGBA pin in your engine version, Append its RGB and A pins.
+//
+// What fills the parameters, every frame:
+//   Time      Real seconds, from the Modular Driven Image itself. The glow drifts with it.
+//   Pulse.r   Strength: how far the low-health look has come in, 0 to 1.
+//   Pulse.g   Beat: the heart's beat, about 1 at a beat, 0 between beats.
+//   Pulse.b   Throb: how much the glow swells with each beat, 0 to 1.
+//   Pulse.a   Effects: the player's Screen Effects setting, 0 to 1. At 0 nothing throbs or drifts, and the glow and flare are weaker.
+//   Layers.r  Edge glow, 0 to 1.
+//   Layers.g  Blood stains, 0 to 1.
+//   Layers.b  Reach: how far in from the edges the layers grow, 0 to 1.
+//   Layers.a  The image's width divided by its height.
+//   Hit.r, g  The side the last hit came from: (-1, 0) left, (1, 0) right, (0, -1) below, (0, 1) above. (0, 0) lights every side.
+//   Hit.b     The hit's flare, 1 at the hit, fading to 0.
+// With the defaults above the material draws nothing, so a HUD layout stays clear in the designer. To look at it in the material
+// editor, raise Pulse's R.
+//
+// After editing this file, run "recompileshaders changed" in the editor console to see the change.
+
+#pragma once
+
+#ifndef HADES_CONDITION_OVERLAY_USH
+#define HADES_CONDITION_OVERLAY_USH
+
+// How bright the game picture is taken to be, from 0 to 1. A UI material can't see the picture it is drawn over, and light adds to
+// what is under it without hiding it, which one opacity can only do exactly for one color. So red is exact, and green and blue are
+// worked out for a picture this bright: right for a dark game, a little heavy over a bright scene.
+#define HADES_CONDITION_OVERLAY_PICTURE_LEVEL 0.14
+
+float HadesConditionOverlay_Hash(float2 P)
+{
+	return frac(sin(dot(P, float2(127.1, 311.7))) * 43758.5453);
+}
+
+float HadesConditionOverlay_Noise(float2 P)
+{
+	const float2 Cell = floor(P);
+	float2 Blend = frac(P);
+	Blend = Blend * Blend * (3.0 - 2.0 * Blend);
+	const float Low = lerp(HadesConditionOverlay_Hash(Cell), HadesConditionOverlay_Hash(Cell + float2(1.0, 0.0)), Blend.x);
+	const float High = lerp(HadesConditionOverlay_Hash(Cell + float2(0.0, 1.0)), HadesConditionOverlay_Hash(Cell + float2(1.0, 1.0)), Blend.x);
+	return lerp(Low, High, Blend.y);
+}
+
+// Four layers of noise, each finer and fainter, from 0 to 1.
+float HadesConditionOverlay_Clouds(float2 P)
+{
+	float Sum = 0.0;
+	float Amplitude = 0.5;
+	for (int Index = 0; Index < 4; Index++)
+	{
+		Sum += Amplitude * HadesConditionOverlay_Noise(P);
+		P = P * 2.03 + 17.0;
+		Amplitude *= 0.5;
+	}
+	return Sum / 0.9375;
+}
+
+// The overlay's color, and how much of it shows, at a point of the screen. UV is (0, 0) at the top left and (1, 1) at the bottom right.
+float4 HadesConditionOverlay(float2 UV, float Time, float4 Pulse, float4 Layers, float3 Hit)
+{
+	const float Level = saturate(Pulse.x);
+	const float Beat = Pulse.y;
+	const float Throb = Pulse.z;
+	const float Calm = saturate(Pulse.w);
+	const float Glow = Layers.x;
+	const float Blood = Layers.y;
+	const float Reach = saturate(Layers.z);
+	const float Aspect = max(Layers.w, 0.01);
+	const float PictureLevel = HADES_CONDITION_OVERLAY_PICTURE_LEVEL;
+
+	// From the middle of the screen, y up. Edge is 0 in the middle and 1 in the corners, whatever the screen's shape.
+	const float2 Middle = float2(UV.x - 0.5, 0.5 - UV.y);
+	const float2 Shaped = float2(Middle.x * Aspect, Middle.y);
+	const float Edge = length(Shaped) / length(float2(Aspect * 0.5, 0.5));
+	const float2 Outward = normalize(Shaped + 0.00001);
+
+	const float Swell = 1.0 + Throb * Calm * (Beat * 0.6 - 0.14);
+	const float Inner = lerp(0.80, 0.26, Reach);
+
+	// A hit lights the side it came from. A hit with no side lights every side.
+	const float2 HitFrom = Hit.xy;
+	const float HitEverywhere = step(length(HitFrom), 0.5);
+	const float HitWeight = lerp(pow(max(dot(Outward, HitFrom), 0.0), 1.3) * 1.9, 1.0, HitEverywhere) * saturate(Hit.z);
+
+	// Blood stains: soft blotches along the border, darker where thick, with a few droplets.
+	const float Border = lerp(Edge, max(abs(Middle.x), abs(Middle.y)) * 2.0, 0.55);
+	float2 StainAt = Shaped * 1.7;
+	StainAt += 0.35 * float2(HadesConditionOverlay_Clouds(StainAt * 1.2 + 7.0), HadesConditionOverlay_Clouds(StainAt * 1.2 + 19.0));
+	const float StainNoise = HadesConditionOverlay_Clouds(StainAt * 1.6 + 11.0);
+	const float StainReach = smoothstep(Inner - 0.16, 1.02, Border);
+	const float StainLevel = saturate(Blood * Level * 1.15);
+	const float Threshold = lerp(1.02, 0.30, StainReach * StainLevel);
+	const float Stain = smoothstep(Threshold, Threshold + 0.30, StainNoise);
+	const float Droplets = smoothstep(0.70, 0.80, HadesConditionOverlay_Clouds(Shaped * 9.0 + 31.0)) * smoothstep(Threshold - 0.14, Threshold + 0.10, StainNoise) * 0.6;
+	const float StainCover = saturate(Stain + Droplets * (1.0 - Stain)) * 0.9 * smoothstep(0.0, 0.2, StainLevel);
+	const float3 StainColor = lerp(float3(0.42, 0.03, 0.03), float3(0.11, 0.0, 0.004), smoothstep(0.25, 1.0, Stain)) * (0.55 + 0.6 * PictureLevel);
+
+	// Edge glow: uneven red light leaking in, brighter on the side a hit came from.
+	const float Uneven = 0.45 + 1.25 * HadesConditionOverlay_Clouds(Outward * 1.35 + float2(Time * 0.045, -Time * 0.03) * Calm + 4.0);
+	float GlowLevel = smoothstep(Inner - 0.22, 1.05, Edge * lerp(1.0, Uneven, 0.75));
+	GlowLevel = saturate(pow(GlowLevel, 1.35) * Glow * Level * Swell * (1.0 + 1.2 * HitWeight) * lerp(0.8, 1.0, Calm) * 1.25);
+	const float3 GlowLight = lerp(float3(0.58, 0.02, 0.02), float3(0.95, 0.14, 0.08), GlowLevel) * GlowLevel;
+
+	// A hit: a short flare from its side, whatever the health.
+	const float FlareLevel = saturate(HitWeight * smoothstep(0.12, 1.05, Edge) * lerp(0.5, 1.0, Calm));
+	const float3 FlareLight = float3(0.92, 0.07, 0.04) * FlareLevel * 0.62;
+
+	// One color and one opacity that draw the stains over the picture, then add the two lights to it.
+	float Through = 1.0 - StainCover;
+	float3 Paint = StainColor * StainCover;
+	Paint = Paint * (1.0 - GlowLight) + GlowLight + PictureLevel * Through * (GlowLight.r - GlowLight);
+	Through *= 1.0 - GlowLight.r;
+	Paint = Paint * (1.0 - FlareLight) + FlareLight + PictureLevel * Through * (FlareLight.r - FlareLight);
+	Through *= 1.0 - FlareLight.r;
+	const float Amount = 1.0 - Through;
+	const float3 Shown = saturate(Paint / max(Amount, 0.0001));
+
+	// The colors above are as seen on screen. A UI material's color is linear, so they are turned into linear color here.
+	return float4(pow(Shown, 2.2), Amount);
+}
+
+#endif // HADES_CONDITION_OVERLAY_USH

@@ -1,0 +1,92 @@
+﻿// The edge blur and double vision of the low-health look, for UHadesConditionComponent's Blur Material.
+//
+// A post-process material: it redraws the game picture, so the HUD over it stays sharp.
+//   Edge blur: the picture smeared toward the middle of the screen, more the nearer the edge, swelling a little with each beat.
+//   Double vision: a second, fainter picture a little to one side, drifting slowly.
+// This file works out where to read the picture. Reading it is the engine's job, so those calls are in the Custom node's Code below.
+//
+// Unreal maps <Project>/Shaders to /Project, so a material includes this file as /Project/ConditionBlur.ush.
+//
+// Material, set as Blur Material on the Hades Condition Component:
+//   Material Domain: Post Process. Blendable Location: Scene Color After Tonemapping, as it is by default.
+//   One Custom node:
+//     Output Type: CMOT Float 4
+//     Include File Paths: /Project/ConditionBlur.ush
+//     Inputs:
+//       SceneColor  SceneTexture node with Scene Texture Id PostProcessInput0, Color pin
+//       UV          ScreenPosition node, ViewportUV pin
+//       ViewSize    ViewSize node
+//       Pulse       Vector Parameter named Pulse, RGBA pin. Default (0, 0, 0.25, 1)
+//       Blur        Vector Parameter named Blur, RGBA pin. Default (0.37, 0.10, 0.38, 0)
+//     Code:
+//       float2 Amounts = HadesConditionBlur_Amounts(UV, ViewSize, Pulse, Blur);
+//       float3 Sum = float3(0.0, 0.0, 0.0);
+//       for (int Index = 0; Index < HADES_CONDITION_BLUR_SAMPLES; Index++)
+//       {
+//           Sum += SceneTextureLookup(ViewportUVToSceneTextureUV(HadesConditionBlur_SampleUV(UV, ViewSize, Amounts.x, Index), 14), 14, false).rgb;
+//       }
+//       float3 Ghost = SceneTextureLookup(ViewportUVToSceneTextureUV(HadesConditionBlur_GhostUV(UV, Blur.w, Amounts.y), 14), 14, false).rgb;
+//       return float4(lerp(Sum / float(HADES_CONDITION_BLUR_SAMPLES), Ghost, 0.38 * Amounts.y), SceneColor.a);
+//   The Custom node into a Component Mask of R, G and B, into Emissive Color.
+//   If a Vector Parameter has no RGBA pin in your engine version, Append its RGB and A pins.
+//   14 is the engine's number for PostProcessInput0. The SceneTexture node has to stay wired to the Custom node: it is what makes the
+//   engine hand the picture to this material.
+//
+// What the component puts in the parameters, every frame, while the look shows:
+//   Pulse.r  Strength: how far the low-health look has come in, 0 to 1.
+//   Pulse.g  Beat: the heart's beat, about 1 at a beat, 0 between beats.
+//   Pulse.b  Throb: how much the blur swells with each beat, 0 to 1.
+//   Pulse.a  Effects: the player's Screen Effects setting, 0 to 1. At 0 there is no blur and no double vision.
+//   Blur.r   Edge blur, 0 to 1.
+//   Blur.g   Double vision, 0 to 1.
+//   Blur.b   Reach: how far in from the edges the blur grows, 0 to 1.
+//   Blur.a   Real seconds, for the second picture's drift.
+// With the defaults above the material changes nothing, as Strength is 0.
+//
+// After editing this file, run "recompileshaders changed" in the editor console to see the change.
+
+#pragma once
+
+#ifndef HADES_CONDITION_BLUR_USH
+#define HADES_CONDITION_BLUR_USH
+
+// How many times the picture is read for the smear. Each pixel starts its readings at a different point, which turns the steps
+// between them into fine grain, so a handful is enough.
+#define HADES_CONDITION_BLUR_SAMPLES 8
+
+float HadesConditionBlur_Hash(float2 P)
+{
+	return frac(sin(dot(P, float2(127.1, 311.7))) * 43758.5453);
+}
+
+// X: how far the picture smears toward the middle at this point, as a part of its distance from the middle.
+// Y: how strong the second picture is, from 0 to 1.
+float2 HadesConditionBlur_Amounts(float2 UV, float2 ViewSize, float4 Pulse, float4 Blur)
+{
+	const float Level = saturate(Pulse.x);
+	const float Calm = saturate(Pulse.w);
+	const float Swell = 1.0 + Pulse.z * Calm * (Pulse.y * 0.6 - 0.14);
+	const float Inner = lerp(0.80, 0.26, saturate(Blur.z));
+
+	// Edge is 0 in the middle of the screen and 1 in the corners, whatever the screen's shape.
+	const float Aspect = ViewSize.x / max(ViewSize.y, 1.0);
+	const float2 Middle = UV - 0.5;
+	const float Edge = length(float2(Middle.x * Aspect, Middle.y)) / length(float2(Aspect * 0.5, 0.5));
+
+	return float2(max(Blur.x * Level * smoothstep(Inner, 1.02, Edge) * 0.085 * Swell * Calm, 0.0), saturate(Blur.y * Level * Calm));
+}
+
+// Where reading Index of the smear reads the picture, in viewport UV.
+float2 HadesConditionBlur_SampleUV(float2 UV, float2 ViewSize, float BlurAmount, int Index)
+{
+	const float Along = (float(Index) + HadesConditionBlur_Hash(UV * ViewSize + float(Index) * 7.3)) / float(HADES_CONDITION_BLUR_SAMPLES);
+	return clamp(0.5 + (UV - 0.5) * (1.0 - BlurAmount * Along), 0.001, 0.999);
+}
+
+// Where the second picture is read, in viewport UV.
+float2 HadesConditionBlur_GhostUV(float2 UV, float Time, float Doubled)
+{
+	return clamp(UV + float2(0.013, -0.005) * Doubled * (1.0 + 0.5 * sin(Time * 0.9)), 0.001, 0.999);
+}
+
+#endif // HADES_CONDITION_BLUR_USH
