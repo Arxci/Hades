@@ -40,6 +40,7 @@ const FInstancedStruct* UInventoryItemDefinition::FindFragment(const UScriptStru
 
 #include "Data/InventoryCapacityUpgrade.h"
 #include "Data/InventoryContainerLayout.h"
+#include "Data/InventoryItemUse.h"
 #include "InventoryValidation.h"
 
 #define LOCTEXT_NAMESPACE "InventoryItemDefinition"
@@ -117,6 +118,15 @@ EDataValidationResult UInventoryItemDefinition::IsDataValid(FDataValidationConte
 	if (bUpgradeAsInstance)
 	{
 		Context.AddWarning(LOCTEXT("UpgradeAsInstanceFragment", "The Inventory Capacity Upgrade is under Instance Fragments, where it does nothing. Move it to Fragments."));
+	}
+
+	// The reason only shows while User Requirements keep the item from being used.
+	if (const FInventoryItemUse* Use = FindFragment<FInventoryItemUse>())
+	{
+		if (!Use->UnmetRequirementsReason.IsEmpty() && Use->UserRequirements.IsEmpty())
+		{
+			Context.AddWarning(LOCTEXT("ReasonWithoutRequirements", "The Inventory Item Use has an Unmet Requirements Reason but no User Requirements, so the reason never shows. Add the User Requirements it explains, or clear the reason."));
+		}
 	}
 
 	Result = CombineDataValidationResults(Result, InventoryValidation::ValidateFragments(Fragments, LOCTEXT("Fragments", "Fragments"), Context));

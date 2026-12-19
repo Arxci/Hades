@@ -1,4 +1,4 @@
-﻿// The low-health look on the HUD, for UHadesConditionOverlayWidget's Overlay Image.
+﻿﻿// The low-health look on the HUD, for UHadesConditionOverlayWidget's Overlay Image.
 //
 // Three layers over the game picture, all growing in from the screen's edges and leaving the middle clear:
 //   Blood stains: soft dark red blotches along the border, with a few droplets.
@@ -37,7 +37,7 @@
 //   Layers.a  The image's width divided by its height.
 //   Hit.r, g  The side the last hit came from: (-1, 0) left, (1, 0) right, (0, -1) below, (0, 1) above. (0, 0) lights every side.
 //   Hit.b     The hit's flare, 1 at the hit, fading to 0.
-// With the defaults above the material draws nothing, so a HUD layout stays clear in the designer. To look at it in the material
+// With the defaults above the material draws nothing, so its widget stays clear in the designer. To look at it in the material
 // editor, raise Pulse's R.
 //
 // After editing this file, run "recompileshaders changed" in the editor console to see the change.

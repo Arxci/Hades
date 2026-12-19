@@ -13,6 +13,7 @@
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/AbilitySystem/HadesAbilitySystemComponent.h"
 #include "Hades/Camera/HadesCameraLagComponent.h"
+#include "Hades/Condition/HadesConditionComponent.h"
 #include "Hades/Input/HadesInputComponent.h"
 #include "Hades/Interaction/HadesInteractorComponent.h"
 #include "Hades/Inventory/HadesInventoryComponent.h"
@@ -58,6 +59,7 @@ AHadesHeroCharacter::AHadesHeroCharacter(const FObjectInitializer& ObjectInitial
 	InventoryComponent = CreateDefaultSubobject<UHadesInventoryComponent>(TEXT("InventoryComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UInventoryEquipmentComponent>(TEXT("EquipmentComponent"));
 	QuickSlotComponent = CreateDefaultSubobject<UHadesQuickSlotComponent>(TEXT("QuickSlotComponent"));
+	ConditionComponent = CreateDefaultSubobject<UHadesConditionComponent>(TEXT("ConditionComponent"));
 }
 
 void AHadesHeroCharacter::PostInitializeComponents()
@@ -179,7 +181,7 @@ void AHadesHeroCharacter::Input_Move(const FInputActionValue& Value)
 	const FVector2D Input = Value.Get<FVector2D>();
 	AddMovementInput(GetActorForwardVector(), Input.Y);
 	AddMovementInput(GetActorRightVector(), Input.X);
-} 
+}
 
 void AHadesHeroCharacter::Input_Look(const FInputActionValue& Value)
 {

@@ -194,6 +194,11 @@ public:
 	// Sockets and attachments
 	/** Tag value plus bonuses from the sockets of neighbouring items and from attachments. */
 	float GetEffectiveTagValue(FInventoryItemHandle Item, const FGameplayTag& Tag) const;
+	/**
+	 * Every tag value the item has, its definition's and its own, each tag once, at its effective value: the tags Has Tag Value accepts.
+	 * A tag that only a socket or an attachment adds to isn't listed.
+	 */
+	TArray<FInventoryTagValue> GetEffectiveTagValues(FInventoryItemHandle Item) const;
 	/** Item tags plus tags granted by the sockets of neighbouring items and by attachments. */
 	FGameplayTagContainer GetEffectiveTags(FInventoryItemHandle Item) const;
 	/** Items whose sockets currently affect Item. */

@@ -36,6 +36,7 @@ namespace HadesGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickSlot_2, "Input.QuickSlot.2");
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickSlot_3, "Input.QuickSlot.3");
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickSlot_4, "Input.QuickSlot.4");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_QuickHeal, "Input.QuickHeal", "Uses the best healing item the player carries.");
 
 	UE_DEFINE_GAMEPLAY_TAG(Container_Inventory,  "Container.Inventory");
 	UE_DEFINE_GAMEPLAY_TAG(Container_KeyItems, "Container.KeyItems");
@@ -54,5 +55,12 @@ namespace HadesGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_Capacity, "Item.Stat.Capacity", "Rounds a gun holds when full. Attachments can add to it, such as an extended magazine.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_SpareRounds, "Item.Stat.SpareRounds", "Names a number a Hades Stat Widget works out, for a stat whose Source is Custom: the rounds in the inventory that would load a gun, not counting those in it. Never a tag value on an item.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_Charge,   "Item.Stat.Charge",   "What a light source has left to burn, such as a battery or fuel. Its definition's value is full.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_Stat_Healing,  "Item.Stat.Healing",  "Tag value on a healing item: the health it gives back. Quick heal compares items by it, and the item's effect can read it as a Set By Caller magnitude.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Item_State_LightOn, "Item.State.LightOn", "Tag value on a light source: 1 while its light is on. Give its definition 1 for one found on.");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Stable,   "Status.Health.Stable",   "Health status: the healthiest of the three. One of the health definition's Statuses.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Wounded,  "Status.Health.Wounded",  "Health status: hurt, between Stable and Critical. One of the health definition's Statuses.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Critical, "Status.Health.Critical", "Health status: the lowest of the three, where the heal prompt shows. One of the health definition's Statuses.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Full,  "Status.Health.Full",  "On the hero while health is full: the health definition's Full Tag. A healing item's User Requirements rule it out.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Empty, "Status.Health.Empty", "On the hero while health is empty: the health definition's Empty Tag.");
 }

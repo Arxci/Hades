@@ -93,9 +93,11 @@ A data-driven inventory system for Unreal Engine 5.7. Items live in grid, slot o
 
 1. Copy the `ModularInventory` folder into your project's `Plugins` folder, so you have `YourProject/Plugins/ModularInventory/ModularInventory.uplugin`.
 2. If your C++ code uses the plugin, add the modules to your module's `.Build.cs`:
+
    ```csharp
    PublicDependencyModuleNames.AddRange(new string[] { "ModularInventory", "ModularInventoryUI" });
    ```
+
    `ModularInventoryUI` is only needed if your C++ touches the widgets or the UI subsystem.
 3. Close the editor. Right-click your `.uproject` and choose **Generate Visual Studio project files**.
 4. Build the **Development Editor** configuration in your IDE.
@@ -118,6 +120,7 @@ Click **Yes**. The question then never comes back. If it keeps coming back, the 
 1. Open **Project Settings > Game > Asset Manager**.
 2. Next to **Primary Asset Types to Scan**, click **+**.
 3. Expand the new element and set:
+
    | Field | Value |
    | --- | --- |
    | Primary Asset Type | `GameFeatureData` |
@@ -126,6 +129,7 @@ Click **Yes**. The question then never comes back. If it keeps coming back, the 
    | Is Editor Only | off |
    | Directories | `/Game/Unused` (any folder works; Game Feature data is found per plugin) |
    | Rules > Cook Rule | Always Cook |
+
 4. Restart the editor.
 
 **InventoryItem**, which gives every item definition an ID. There's nothing to do: as soon as the project has an item definition, the editor adds this entry by itself and says so in a notification. Commit `Config/DefaultGame.ini` afterwards.
@@ -170,12 +174,14 @@ Only needed for the widgets. Every key the screens and item menus bind is an Enh
 - **Move, Item Menu, Rotate, Split, Transfer, Take All and Sort** are input actions on the inventory screen ([11.3](#113-building-an-inventory-screen)), and each item action can have one of its own ([11.8](#118-item-menus-and-item-actions)). For each:
   1. Create an Input Action, such as `IA_UI_Rotate`: **Value Type** Digital (bool), a **Description**, which action bars show as its name, and **Consume Lower Priority Enhanced Input Mappings** unticked. Give it **Player Mappable Key Settings** with a unique **Name**, so players can rebind it.
   2. Map its keys in `IMC_UI`, such as:
+
      | Input action | Example keys |
      | --- | --- |
      | `IA_UI_Rotate` | R; Gamepad Face Button Top |
      | `IA_UI_Split` | Left Shift; Gamepad Left Shoulder |
      | `IA_UI_ItemMenu` | Tab; Gamepad Face Button Left |
      | `IA_UI_Transfer` | T; Gamepad Right Shoulder |
+
   3. Set it in the screen's field, such as **Rotate Input Action**.
 - **The key that opens the screen**, such as an inventory key, closes it too when it's in the screen's **Close Input Actions**, and a tab's **Shortcut Input Action** opens that tab ([11.14](#1114-pages-tabs-on-an-inventory-screen)). Set the same input action in each place it should work.
 - **A hold**, such as sorting only once the key has been held for a moment, is a **Hold** trigger on the input action itself, with its **Hold Time Threshold**: a trigger on its mapping in `IMC_UI` isn't read. A Modular Bound Action Button in the action bar shows it filling ([11.3](#113-building-an-inventory-screen)). An item action's key presses its button: Modular UI doesn't time a Hold trigger on it.
@@ -223,6 +229,7 @@ This builds a working inventory: a character that starts with a flashlight in ha
 Items made from a mesh get an icon rendered from it. After changing an item's Size, right-click it and choose **Generate Item Icons** so the icon takes the new shape ([12.3](#123-item-icons)).
 
 Open `DA_Flashlight_Cosmetics`. Under **Pieces**, add a **Static Mesh** piece and set:
+
 - Mesh: the flashlight mesh;
 - Attach Component: the name of your first-person mesh component;
 - Attach Socket: the hand socket;
@@ -519,7 +526,7 @@ What a kind of item is. Every item record points at one.
 
 - **Asset Manager ID:** `InventoryItem:<asset name>`, so item definition names must be unique across the project.
 - **Stack size:** taken from the Stack Rules. It is always 1 without Stack Rules, or when the item carries containers.
-- **Validation** checks the size, container layouts, duplicate container tags, empty sockets, fragments, capacity upgrades without a container, and Asset Manager registration. The editor also checks for items sharing a name, and for missing or wrongly shaped icons ([12.9](#129-data-validation)).
+- **Validation** checks the size, container layouts, duplicate container tags, empty sockets, fragments, capacity upgrades without a container, an item use's Unmet Requirements Reason without User Requirements ([16.9](#169-a-consumable)), and Asset Manager registration. The editor also checks for items sharing a name, and for missing or wrongly shaped icons ([12.9](#129-data-validation)).
 
 ### 5.2 Item Cosmetics
 
@@ -741,6 +748,7 @@ Equipment slots are skipped unless their container's New Items is **Take**, and 
 | Add Container Capacity / Set Container Capacity (Container Tag, Count) | Adds room to the container, or sets it, such as two cells for a story reward. Adding fails with At Max Capacity when it can't grow any more. |
 | Add Container Stack Bonus (Container Tag, Item Query, Amount) | Lets matching items stack Amount higher in the container. |
 | Apply Capacity Upgrade (Item) / Can Apply Capacity Upgrade (Item) | Applies the item's Inventory Capacity Upgrade to the container its Container Tag names and uses one of the item up, wherever it is. Upgrades with Apply When Taken apply as they're picked up, so this is for the others, such as from the Apply Capacity Upgrade item action. |
+| Use Item (Item) / Can Use Item (Item) / Get Use Blocked Reason (Item) | Uses the item as its Inventory Item Use says, whether that would work now, and why not when only its User Requirements stop it ([16.9](#169-a-consumable)). |
 | Get Carried / Get Max Carried / Set Max Carried / Get Carry Room / Is Over Carry Limit | The carry limit ([4.9](#49-carry-limit)). |
 | Can Craft / Craft / Craft Preferring / Get Craft Error / Get Craftable Times / Get Craftable Recipes / Get Recipes Using | See [10](#10-crafting). |
 | **On Inventory Changed** (event) | Fires once per committed change touching any of its containers, nested ones included. |
@@ -829,6 +837,7 @@ Show the slots with Inventory Shortcut Widgets ([11.12](#1112-shortcut-widgets))
 5. **Else, with Anywhere In Grid,** each item still without a spot goes to the free spot nearest where it was, counting columns plus rows between top-left cells, ties going to the first in reading order. Otherwise the result is **No Space**, and nothing moves.
 
 Always:
+
 - The moved item lands exactly on the spot given, never on a locked cell, which is Out Of Bounds even with an item in the way.
 - Nothing in the way turns, joins a stack or leaves its grid.
 - Items in the way stay within the rows the grid has, plus, for a grid growing To Fit Items, as many rows below its last as the moved item is tall.
@@ -1090,6 +1099,7 @@ The screen, item menu, shortcut, recipe menu and equipped item widgets are cover
 ### 11.3 Building an inventory screen
 
 **1. Item widget.** A Widget Blueprint with parent **Inventory Item Widget**, named `W_InventoryItem`.
+
 - Root: an **Overlay**.
 - Add an **Image** named `Icon`, straight inside the Overlay. Set both alignments to **Center**, not Fill: the grid sizes the icon to the item's cells and turns it with the item. Anywhere else, the icon takes its texture's size, so long items stay long. Put the item widget in a **Scale Box** set to **Scale to Fit** to fit it into a slot. A shortcut slot or a shortcut menu's entry can size it to the item's cells instead, with Item Cell Size ([11.12](#1112-shortcut-widgets)): leave the Scale Box out there.
 - For a stack's count, place an **Inventory Stat Widget** of your own, such as a `W_ItemStat` holding a Text Block named `ValueText`, aligned bottom right, with one entry in its **Stats**: Source Stack Count ([11.9](#119-numbers-on-items-the-stat-widget)). It shows a stack's count, a count of one included, and is collapsed for items that don't stack.
@@ -1098,6 +1108,7 @@ The screen, item menu, shortcut, recipe menu and equipped item widgets are cover
 - Optionally, for Make Room ([11.5](#115-placement-preview-and-making-room)), a short fade as an item moves aside: a widget animation, such as one named `MovedAside`, 0.07 s long, taking Render Opacity from 1 to 0.7 and back, played from **On Moved Aside** when Is Moved Aside is true.
 
 **2. Cell widget.** Parent **Inventory Cell Widget**, named `W_InventoryCell`.
+
 - It's a Common UI button. Create a **Common Button Style** (Add › Blueprint Class › CommonButtonStyle) with normal, pressed and disabled looks, and set it as the cell's **Style**: the look of a cell that isn't the highlight. The normal looks are what empty cells show, and the disabled look is what locked cells show: for example, a cross on a dark tile for an empty cell, and a plain darker tile for a locked one. Give its Normal Hovered the same look as its Normal Base: the pointer lights a cell by making it the highlight, so a cell under a still pointer that isn't the highlight mustn't look lit.
 - Create a second style, such as Style with a lit outline, and set it as **Highlight Style**, beside Style: the look of the one cell showing the highlight while nothing is held. In a grid, that's an empty cell, as an item shows the highlight with its own `Highlight`. Give its Normal Base and Normal Hovered the lit look alike: Common UI draws Normal Hovered only while the pointer, or the cursor hidden on the highlight, is on the cell, and Normal Base while the pointer is in the cell's half of a gap in a grid, or, with Always Show Highlight on, anywhere else, such as off the grid. Compiling the cell notes the two differing, and an empty Highlight Style while Always Show Highlight is on, as the cell with the highlight then looks lit only while the pointer is on it. A style with Common UI's **Single Material** ticked is drawn with its one material in every state, so its Normal Base and Normal Hovered aren't used, and compiling doesn't check them: anything that changes its look under the pointer is up to the cell's graph and the material. Make the change easy to see: at least 3:1 contrast with Style, over at least a 2-pixel outline or a fill, as WCAG 2.4.13 (Focus Appearance) asks.
 - Optionally a **Holding Style**: every cell's look while an item is held, such as cells whose outlines only show then, as the held item, drawn where it would land, is the highlight. Keep its Normal Hovered the same as its Normal Base too.
@@ -1107,6 +1118,7 @@ The screen, item menu, shortcut, recipe menu and equipped item widgets are cover
 - Leave Common UI's **Selectable**, **Locked** and **Requires Hold** unticked, **Is Focusable** ticked, and no **Triggering Input Action**: compiling the cell warns about each otherwise ([11.2](#112-widget-reference)).
 
 **3. Grid widget.** Parent **Inventory Grid Widget**, named `W_InventoryGrid`.
+
 - Root: a **Canvas Panel** named `GridCanvas`.
 - Directly inside it, a **Border** named `PlacementPreview` with a white brush. Its position and size don't matter; the grid moves it.
 - Class Defaults: Container Tag `Container.Inventory`, Cell Size `64`, Cell Class `W_InventoryCell`, Item Class `W_InventoryItem`. Optionally a **Glide Speed**, such as 20, so items glide to new cells rather than jump.
@@ -1117,6 +1129,7 @@ The screen, item menu, shortcut, recipe menu and equipped item widgets are cover
 **5. Equipment slot** (optional). Parent **Inventory Slot Widget**, named `W_EquipmentSlot`: an Overlay with a background, and a Size Box (64 × 64) holding a Scale Box (Scale to Fit, Down Only) holding an Overlay with two `W_InventoryItem`: `ItemWidget`, and over it `HeldItemWidget`, which shows the held item while it's aimed at the slot, where it would land. Give it the cells' Style, Highlight Style and Holding Style, Container Tag `Container.Equipment`, and set **Slot Tag** on each one you place.
 
 **6. The screen.** A Widget Blueprint with parent **Inventory Screen Widget**, which is a Modular Activatable Widget, so it can pause the game and play an open reveal.
+
 - Place `W_InventoryGrid`, named **`MainGrid`**, so the highlight starts on its first cell, for every input. Without one, it starts on the first grid cell, list entry or slot of the page that opens, in designer order, and compiling the screen notes it. Place your slots and `W_ItemDetails` beside it.
 - Give the screen a background that takes clicks, such as an Image filling it with Visibility set to Visible. A click on empty space only reaches the screen through something there that's hit-testable, so without it, a right-click there doesn't go Back with Right Mouse Button in Modular UI's Extra Back Keys, nor put back or turn the held item as Held Right Click says, with or without a mouse drag ([11.4](#114-input-and-interaction-style)). With Keep Focus on, as it is by default, or Always Show Highlight, a press there that nothing uses keeps focus, and the highlight with it, where it is.
 - For item menus, add a **Common Activatable Widget Stack** named `ItemMenuStack` over the rest of the screen, filling it, and set **Item Menu Class** ([11.8](#118-item-menus-and-item-actions)).
@@ -1178,6 +1191,7 @@ Held items in a grid land as close to where they're aimed as fits, never partly 
 **Keyboard and gamepad navigation over items.** In a grid, each cell is a focus stop, but an item bigger than one cell is one stop while nothing is held: from any of its cells, the arrow keys, the D-pad and the stick go where Slate's own navigation would go from the item's far edge, in the row or column focus is in, so one press leaves the item; Tab and Shift+Tab skip the rest of its cells in that row, and go on from its last cell there, or its first, bounded as Slate's own navigation bounds them from that cell, so they leave an item bigger than one cell for where they'd go from a one-cell item at that spot. Arriving, focus lands on the item's cell nearest where it came from, and the whole item lights. At the grid's edges, presses go as its Horizontal Navigation Edge and Vertical Navigation Edge say, leaving an item included, for the arrow keys, a gamepad, Tab and Shift+Tab alike, and never past the screen while its Navigation Edge is Stop, the default. Where an edge stops Tab or Shift+Tab with nothing further in tab order, the press does nothing, as an arrow key toward that edge does. A press on an item with the mouse gives focus to the cell under it, so keys go on from there.
 
 **Stepping a held item.** While an item is held and aimed at a grid, with focus on one of that grid's cells, each press of the arrow keys, the D-pad or the stick moves it to the next spot that way where it's drawn somewhere new and covers no locked cell. In open space that's the next cell. A press passes over the spots where the held item would land where it's drawn already, or cover a locked cell, to the next one that moves it, so a press away from the grid's edge moves it at once, however far toward the edge it was aimed. Next to an item of its size that it would join or trade places with, one press puts it on that item, as it lands exactly on such an item, and the next takes it off, except with Make Room, where it lands where it's aimed. Once no such spot is left that way in the grid, the grid's Horizontal Navigation Edge and Vertical Navigation Edge act: Leave goes on to what's beside the grid, Wrap goes round to the first such spot from the other end, or keeps the held item where it is if there's none, and Stop keeps it where it is. Tab and Shift+Tab go cell by cell, aiming the held item at each cell in turn, as the pointer does, so a press of them can leave it drawn where it was, or partly over locked cells. No marker shows which of the held item's cells holds it: each press moves the whole item, so the player never needs to know, and taking the mouse back shows the cursor on the cell with focus, the one the held item is aimed at, which is on the held item, or can be beside it after it snapped onto an item of its size. Each step plays Move Held, as Sounds below says. Known limits:
+
 - once it snapped onto an item of its size, the next step goes on from the cell it's aimed at, not from where it's drawn, so it can move the held item diagonally;
 - a turn, or arriving from outside the grid, such as from a slot, can leave it over locked cells, refused, until a step moves it off them;
 - Leave to a widget that isn't an inventory cell or slot, such as a quick slot or a button, moves focus there while the held item stays drawn in the grid where it was, without Move Held;
@@ -1185,6 +1199,7 @@ Held items in a grid land as close to where they're aimed as fits, never partly 
 - an item longer or wider than the grid never steps in it, as no spot there covers only the grid's unlocked cells: each press does what the edge says.
 
 **One highlight for the mouse, the keys and a gamepad.** The items follow Modular UI's highlight rule, as every Modular UI menu does (Modular UI's guide, under The highlight): the highlight is the grid cell, slot or list entry with keyboard and gamepad focus. The pointer moves it, a click puts it where it clicks, and the arrow keys, Tab and a gamepad step it one stop at a time. Its item is the **hovered item**, which the details panel shows and Accept, Confirm, Move, Item Menu, Split and Transfer act on; an empty spot has none. The hovered item can stay while the highlight is somewhere else, such as on the item's menu, so the details panel keeps showing it, but the hover doesn't light it then: the menu has the highlight. With its menu open, the item is the one acted on, so it shows Selected Marker, if it has one, and Highlight too while Highlight When Selected is on, the default ([11.2](#112-widget-reference)). As the menu closes, Common UI gives focus back a frame later: with Always Show Highlight on, while the player steps with the keys or a gamepad, and while the player points with the pointer resting on the item, the item stays the one acted on until the highlight shows again, so it doesn't go dark in between. The screen asks again each frame meanwhile, and lets the item go once none of those holds, such as when the pointer leaves the item before the highlight is back, so it never stays lit with nothing about to highlight it. While the player points with Always Show Highlight off and the pointer isn't on the item, it stops being the one acted on as the menu closes. The keyboard works as a gamepad does here; only the prompts differ, as Common UI counts the keyboard as the mouse and keyboard.
+
 - **The pointer** gives the highlight to the spot it really moves onto, so content appearing or sliding under a still pointer never takes it, and neither does a move with a mouse button held. In a grid, the grid says which cell the pointer is on: each cell takes half of the gap on each side of it, and an item covers its cells, so the highlight moves on as the pointer crosses the middle of a gap, and an item bigger than one cell takes it by the cell under the pointer, and keeps it as the pointer crosses its other cells: an item's cells are one place for the pointer, so the item stays lit, its On Hovered Changed doesn't fire again, and Hover Item doesn't play again, with Always Show Highlight on or off. Nothing under a menu or dialog drawn over the grid takes it, a locked cell never does, the pointer over one being as over a gap, and an empty spot does only with Pointer Highlights Empty Spots.
 - **Over nothing**, such as beside the grid, Modular UI's **Always Show Highlight**, in Project Settings › Plugins › Modular UI, under Highlight, decides for the whole game. On, the default, the highlight stays where it was: still lit, still the hovered item, in the details panel, and what Accept acts on, as console inventories keep it. Off, nothing is highlighted while the pointer is over nothing: the highlight's look, the hovered item and the details panel clear together, and the spot the pointer then moves onto plays its Hover Item or Hover Empty Spot, the spot it left included, as the player brings the highlight back.
 - **The keys and a gamepad** always show the highlight. Only the arrow keys, Tab and a gamepad's D-pad and stick start stepping; shortcut keys, such as I, Escape, the tab keys or Sort, never do, so a screen opened with one goes on with the input the player had. While the player steps, the cursor goes onto the highlight and hides there, as Common UI does for a gamepad; moving the mouse 2 pixels, a mouse button or the wheel shows it there again, and the player points again.
@@ -1203,6 +1218,7 @@ Held items in a grid land as close to where they're aimed as fits, never partly 
 | **Held Right Click**, in Interaction Style | **Right Click**, in Interaction Style; **Right Click Clears**, on a shortcut slot; Modular UI's **Extra Back Keys** | While an item is held, Held Right Click comes first: its Put Back and Rotate answer a right-click anywhere on the screen, and nothing else sees it. With As Usual, and while nothing is held, the spot under the cursor answers: Right Click on an item, and Right Click Clears on a shortcut slot that has an item. Only a right-click nothing used goes on to Extra Back Keys, which go Back with Right Mouse Button among them. An item menu open over the screen answers with its own Right Click setting, as every context menu does. |
 
 **Where the highlight starts and comes back.** Wherever the game puts the highlight, it plays no sound, and shows at once while the player steps with the keys or a gamepad, and while they point with Always Show Highlight on; with it off, nothing is lit for the pointer until it's on a spot, and the player's pointer moving onto that spot then plays its sound, as it brings the highlight there.
+
 - **As the screen opens**, on Main Grid's first cell, or with **Start On Last Highlight**, under Inventory Screen › Navigation, on the spot highlighted when the screen last closed: the item, wherever it is now, or the empty spot, while it's still there on the page that opens. Closed on a page without items, the spot highlighted as the items were left counts. An item that went, such as one used up, starts on Main Grid's first cell.
 - **As an item menu closes**, on its item's cell, or the cell aimed at last if the item went, for every input. While the player points, the spot under the still pointer then takes it, with either Always Show Highlight setting, once a frame has been drawn, as the pointer gives it, but without a sound, as the player pointed there last; over a spot that doesn't take it from the pointer, or over nothing, it stays on the cell it came back to. The same goes as any menu or dialog over the screen closes, as Modular UI's guide says under The highlight.
 - **As a page with items shows again**, where the highlight was on that page: each page that shows items keeps its own.
@@ -1213,6 +1229,7 @@ The screen's **Aim At Start** is deprecated: the highlight starts by itself. Cal
 **The highlight's look.** The cell showing the highlight shows its **Highlight Style** while nothing is held: an empty grid cell, or a slot or list entry, with its item or without one. A grid cell under an item never does: the item's own `Highlight` shows the highlight in the item's shape, the whole item lit whichever of its cells has focus, and still lit as the pointer crosses its cells. A slot or list entry with a Highlight Style hides only its item's hover highlight, so the item acted on still shows there, as Highlight When Selected and Selected Marker say. While an item is held, every cell shows Holding Style, and the held item, drawn where it would land, is the highlight. Without a Highlight Style, a cell shows the highlight only through Style's hovered look, while the pointer, or the cursor hidden on the highlight, is on it: with Always Show Highlight on, it keeps the highlight once the pointer leaves it, such as off the grid, but looks like a cell without it then, and compiling the cell notes this. Give Highlight Style the same lit look in Normal Base and Normal Hovered, as Common UI draws Normal Base while the pointer is in a grid cell's half of a gap, or off the cell. **Is Highlighted** and **On Highlight Changed** say when a cell shows Highlight Style, for anything a style can't show. A grid cell under an item never does: its item's On Highlight Changed fires instead.
 
 **A cue beside color.** Give the highlight, the item acted on and the held item a cue beside color, such as an outline, a marker or a shape, so players who can't tell the colors apart still see which is which, as WCAG 1.4.1 (Use of Color) asks:
+
 - the highlight: an outline in the cells' Highlight Style and the item widget's `Highlight`, not only a tint;
 - the item acted on: a `SelectedMarker` of its own, such as a corner badge, with Highlight When Selected unticked;
 - the held item: a frame or a shadow on the item widget standing in for it, which **Is Drag Visual** says, such as shown from **On Held Item Shown**.
@@ -1220,6 +1237,7 @@ The screen's **Aim At Start** is deprecated: the highlight starts by itself. Cal
 The three can show at once, such as while choosing an item to combine with another, so give each its own look.
 
 **Holding with the mouse.** While an item is held, the pointer aims it at the cell under it, empty or not, locked included, each half of a gap going to the cell beside it. It aims as the player moves the mouse: content moving under a still pointer doesn't aim it. After a menu or dialog over the screen closes while the player points, the held item goes with the highlight to the spot under the still pointer once a frame has been drawn, without Move Held. A locked cell refuses it, with its hint, and a press there leaves the highlight where it was; a press on a gap is a press on its cell, which puts the item down there. One item is in hand at a time: a drag that starts while an item is held carries that item, whichever item the drag starts on. A mouse drag ends:
+
 - let go over an inventory widget: the item is put down there, or refused there once, with Can't Place, then put back. A drop a list entry refuses is refused for the whole list;
 - let go anywhere else: with Snap Held Item, the item goes down where it's drawn, at the spot aimed at last. With nothing aimed at, On Dropped Outside fires, and the item is put back after. Without Snap Held Item, while it's still aimed somewhere, such as at a slot the keys stepped to, it's put back;
 - with Escape, the mouse button still down, or while the game's window isn't the active one, such as after Alt+Tab: the item is put back;
@@ -1227,6 +1245,7 @@ The three can show at once, such as while choosing an item to combine with anoth
 - once nothing it carries is held, such as after a right-click's Put Back, Back from a gamepad or a thumb button, an item menu opening, or Pick Up Other: it ends at the end of that frame, nothing more is put down, and letting go of the left button is an ordinary release, which clicks nothing with Common UI's default **Click Method**.
 
 A drag only ends the hold it carries: an item picked up meanwhile some other way, such as with the Move action, stays held. The drag visual shows the held item, with the cell it's held by under the cursor, after a turn too, and goes as soon as nothing is held, such as after a right-click puts the item back mid-drag, and the drag itself ends at the end of that frame. While a menu of the game takes input, as the open screen does, a right-click during a drag does what it does without one, as Held Right Click says, and letting go of it never ends the drag; letting go of the left button drops, as always. Known limits:
+
 - with Click Method set to Mouse Up on cells or item menu entries, the left release after a drag that ended early clicks what's under the pointer, such as putting down the item Pick Up Other just gave;
 - mouse handlers of your own in Blueprint, such as On Mouse Button Down on a widget inside the screen, get no presses during a drag: Slate passes none to any widget, and the screen passes a right-click on only to the quick slot or item under the pointer.
 
@@ -1264,6 +1283,7 @@ Grids and slots receive **On Placement Preview Changed** with one of: None, Plac
 **Placement Preview Loop.** An animation named `PlacementPreviewLoop` on the grid plays on a loop while the preview shows one of its **Preview Loop Actions**, such as a pulse, and stops otherwise, which puts back what it animated; None never plays it. **Preview Loop Play Mode**, such as Ping Pong, and **Preview Loop Speed** say how it plays, and **Restart Preview Loop On Change** starts it over each time the action changes, such as from Swap to Invalid. They're under **Inventory › Grid › Placement Preview**. Don't animate Placement Preview's Brush Color, which On Placement Preview Changed sets.
 
 **Making room.** With the screen's Interaction Style › **Put On Another Item** set to **Make Room**, the held item goes on the cells it's aimed at, and the items in its way move into the space it leaves, keeping their places beside one another, by the rule in [7.1](#71-placement-and-rotation). Each time the target changes, the Inventory UI Subsystem works out where they'd go, with the real operation run as a dry run: the **plan**. The put-down runs the same operation for real, so what the grid draws is what happens, and moving away, cancelling or closing has nothing to undo. While the held item is aimed at a grid:
+
 - the held item is drawn on the cells aimed at, never snapped onto another item, so it moves a whole cell at a time and every cell can be reached;
 - its own spot in its grid is drawn empty, whatever the item widget's Left Behind Opacity says, so the items moving into it are never drawn over it;
 - each item in its way is drawn where the plan puts it, gliding there at Glide Speed, above the other items and under Placement Preview and the held item. Its item widget's **Is Moved Aside** says so, and **On Moved Aside** fires: true as it starts being drawn aside, and again for another spot; false as it's back home, or as the held item is put down and that spot becomes its own. Play a short effect on true only, such as a quick fade while it glides, as false may come without any movement;
@@ -1341,6 +1361,7 @@ An **item action** is something the player can do with an item, such as Use, Equ
 Built in: **Move** (picks the item up, for gamepads), **Split** (asks how many), **Transfer** (to the other side), **Apply Capacity Upgrade** (uses a carried capacity upgrade, [5.11](#511-inventory-capacity-upgrade)), **Use**, **Drop**, **Equip**, **Unequip**, **Assign Shortcut** (opens a shortcut menu, [11.12](#1112-shortcut-widgets)) and **Craft** (opens a recipe menu listing what the item makes, [11.15](#1115-recipe-menus-what-an-item-makes)). Put actions in an **Item Action Set** data asset to share them between menus, and set a set as the screen's **Default Actions**: the first one that can run is what a press set to Default Action does, such as a double-click.
 
 **Menus.** A Widget Blueprint with parent **Inventory Item Menu Widget**, set as the screen's **Item Menu Class**:
+
 - **`MenuPanel`** (required): the menu itself, inside a full-screen Canvas Panel with Size To Content ticked, so it can be moved beside the item. Give the root a full-screen, hit-testable border so presses outside the menu reach it.
 - `ActionPanel` (such as a Vertical Box) gets a button of **Action Button Class** for each action. `ItemNameText` and `DescriptionText` are optional.
 - For prompts: `PromptPanel` with `PromptText`, `ConfirmButton` and `CancelButton`, and for counts `QuantitySlider` and `QuantityText`.
@@ -1554,13 +1575,13 @@ To open the screen on another page, such as a crafting key opening it on its cra
 
 ```cpp
 UI->PushStreamedWidgetToLayer(ModularUIGameplayTags::UI_Layer_GameMenu, InventoryScreenClass, /*bSuspendInput*/ true,
-	[](UCommonActivatableWidget& Widget)
-	{
-		if (UInventoryScreenWidget* Screen = Cast<UInventoryScreenWidget>(&Widget))
-		{
-			Screen->SetStartTab(TEXT("Crafting"));
-		}
-	});
+ [](UCommonActivatableWidget& Widget)
+ {
+  if (UInventoryScreenWidget* Screen = Cast<UInventoryScreenWidget>(&Widget))
+  {
+   Screen->SetStartTab(TEXT("Crafting"));
+  }
+ });
 ```
 
 While the screen is open, the crafting tab's **Shortcut Input Action** opens that tab, and with the tab list's **Shortcut Toggles Screen**, on by default, pressed on that tab it closes the screen, so one key opens the crafting page, switches to it and closes it, as an inventory key does for the items. Set the same input action as the key that opens the screen on that page and as the tab's Shortcut Input Action.
@@ -1584,6 +1605,7 @@ A recipe menu lists what an item can be crafted into, as survival games' Combine
 | Only When Craftable | Offered only while one of the item's recipes can be made now. Off, it's offered while the item takes part in any. |
 
 **The menu.** A Widget Blueprint with parent **Inventory Recipe Menu Widget**. It's an item menu ([11.8](#118-item-menus-and-item-actions)), so it has `MenuPanel` and can open beside the item, or in the middle of the screen with Placement As Designed over a dim backdrop.
+
 - **`RecipePanel`** (such as a Vertical Box, inside Menu Panel): gets a **Recipe Entry Class** entry for each recipe. Leave it empty.
 - `ItemNameText`: the item's name, as a header. `DescriptionText`, optional: what picking the highlighted recipe does, or why it can't be made, which the screen's description line says too.
 - `OutputItem`, `OutputIcon`, `OutputNameText`, `OutputDescriptionText`: what the highlighted recipe makes, such as a details panel beside the list. They empty while no recipe shows the highlight, such as while the pointer is over nothing with Always Show Highlight off; **On Recipe Highlighted** fires as a recipe becomes the highlight, and the menu's On Entry Highlighted with no entry as none is.
@@ -1954,11 +1976,13 @@ How icons look isn't set here but in Icon Style assets ([12.3](#123-item-icons))
 ### 12.9 Data validation
 
 Every plugin asset checks itself when saved, and when you right-click a folder and choose **Validate Assets**. Problems appear in the Message Log, such as:
+
 - missing layouts or tables;
 - duplicate container tags;
 - Min above Max;
 - empty sockets;
 - invalid fragments;
+- an item use's Unmet Requirements Reason without User Requirements, so it could never show;
 - items not registered with the Asset Manager.
 
 The editor adds these item checks:
@@ -2124,12 +2148,12 @@ FInventoryRegistry& Registry = UInventorySubsystem::Get(this)->GetRegistry();
 // Several changes that succeed or fail together. Transactions nest.
 const EInventoryError Error = Registry.RunTransaction([&]() -> EInventoryError
 {
-	const EInventoryError MoveError = Registry.MoveItem(OldLantern, Trash);
-	if (MoveError != EInventoryError::None)
-	{
-		return MoveError;
-	}
-	return Registry.AddItem(FInventoryItemSpec(NewLanternDefinition), InventoryGrid);
+ const EInventoryError MoveError = Registry.MoveItem(OldLantern, Trash);
+ if (MoveError != EInventoryError::None)
+ {
+  return MoveError;
+ }
+ return Registry.AddItem(FInventoryItemSpec(NewLanternDefinition), InventoryGrid);
 });
 
 // What would happen, with the real rules, without changing anything.
@@ -2139,17 +2163,17 @@ const EInventoryError Preview = Registry.DryRun([&]() { return Registry.MoveItem
 TArray<FInventoryItemMove> Moves;
 const EInventoryError Plan = Registry.DryRun([&]()
 {
-	return Registry.MoveItemMakingRoom(Item, Grid, FInventoryPlacement::AtCell(FIntPoint(2, 0)), /*Count*/ 0, /*bAnywhereInGrid*/ false, &Moves);
+ return Registry.MoveItemMakingRoom(Item, Grid, FInventoryPlacement::AtCell(FIntPoint(2, 0)), /*Count*/ 0, /*bAnywhereInGrid*/ false, &Moves);
 });
 for (const FInventoryItemMove& ItemMove : Moves)
 {
-	// ItemMove.Item goes to ItemMove.Placement in ItemMove.Container.
+ // ItemMove.Item goes to ItemMove.Placement in ItemMove.Container.
 }
 
 // A batch built from operations, undone as a whole if one fails.
 const TArray<FInventoryOperation> Operations = {
-	FInventoryOperation::MakeSplit(Ammo, 10, AmmoCase),
-	FInventoryOperation::MakeEquip(Rifle, Equipment, SlotTag) };
+ FInventoryOperation::MakeSplit(Ammo, 10, AmmoCase),
+ FInventoryOperation::MakeEquip(Rifle, Equipment, SlotTag) };
 const FInventoryBatchResult Result = Registry.ExecuteBatch(Operations);
 
 // Hear about every committed change in the world.
@@ -2250,7 +2274,20 @@ In the loot entry, add Tag Values: `Item.Stat.Durability`, Min 20, Max 60, Whole
 
 ### 16.9 A consumable
 
-From the item widget's **On Context Requested**, show a menu with **Use**. On Use, apply your Gameplay Effect to the player, then Inventory Subsystem › **Remove Item** (Item, 1).
+Add **Inventory Item Use** to the item definition's **Fragments**. The **Use** item action ([11.8](#118-item-menus-and-item-actions)), a shortcut, or Inventory Component › **Use Item** then uses it: it applies Effect to the user, sends Event Tag, and uses up Count Used of the stack.
+
+| Field | Default | Description |
+| --- | --- | --- |
+| Effect | None | Applied to the user as it's used, such as healing. Needs an ability system on the user. |
+| Effect Level | 1 | The level Effect is applied at. |
+| Event Tag | empty | Sent to the user as a gameplay event, with the item's definition as its Optional Object, so an ability can do the rest, such as play an animation. |
+| Count Used | 1 | How many of the stack one use takes. 0 keeps the item, such as a map. |
+| User Requirements | empty | Tags the user's ability system must have, or must not have, for the item to be usable, or a tag query, such as not while poisoned. |
+| Unmet Requirements Reason | empty | What Use says while User Requirements stop the item, such as "Already full" or "Not while poisoned". Empty gives no reason. |
+
+**The item's numbers reach its effect.** Every tag value the item has, its definition's and its own, goes to Effect as a **Set By Caller** magnitude under its own tag, at its effective value, socket and attachment bonuses included. So one effect can serve many items: give a small potion `Item.Stat.Potency = 25` and a large one `Item.Stat.Potency = 50`, and give the effect one modifier whose magnitude is Set By Caller with the data tag `Item.Stat.Potency`. Each potion then applies its own number, and a food can do the same with its own value. An effect that reads none of these values works as it did.
+
+**Why an item can't be used.** While User Requirements stop an item, **Can Use Item** is false and **Get Use Blocked Reason** gives its Unmet Requirements Reason. The two share one check, so they never disagree. Get Use Blocked Reason is empty in every other case, such as an item the component doesn't hold or a stack too small. The Use action shows the reason only when its entry's **When Unavailable** is **Show Disabled**; with Hide, Use isn't listed while the item can't be used. Data validation warns about a reason without User Requirements, as it could never show.
 
 ### 16.10 Storage that grows during play
 

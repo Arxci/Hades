@@ -182,6 +182,13 @@ bool UInventoryItemAction_Use::CanRun_Implementation(const FInventoryItemActionC
 	return Inventory && Inventory->CanUseItem(Context.Item);
 }
 
+FText UInventoryItemAction_Use::GetUnavailableReason_Implementation(const FInventoryItemActionContext& Context) const
+{
+	// The item's Unmet Requirements Reason, when only User Requirements stop it. Nothing for any other reason.
+	const UInventoryComponent* Inventory = FindPlayerInventory(Context);
+	return Inventory ? Inventory->GetUseBlockedReason(Context.Item) : FText::GetEmpty();
+}
+
 void UInventoryItemAction_Use::Run_Implementation(const FInventoryItemActionContext& Context)
 {
 	if (UInventoryComponent* Inventory = FindPlayerInventory(Context))

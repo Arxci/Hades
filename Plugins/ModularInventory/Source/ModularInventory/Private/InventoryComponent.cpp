@@ -634,14 +634,32 @@ bool UInventoryComponent::CanApplyCapacityUpgrade(FInventoryItemHandle Item) con
 // Using
 bool UInventoryComponent::CanUseItem(FInventoryItemHandle Item) const
 {
+	const FInventoryItemUse* Use = FindItemUse(Item);
+	return Use && MeetsUseRequirements(*Use);
+}
+
+FText UInventoryComponent::GetUseBlockedReason(FInventoryItemHandle Item) const
+{
+	// The same checks as Can Use Item, so the two never disagree: a reason only when User Requirements alone stop it.
+	const FInventoryItemUse* Use = FindItemUse(Item);
+	return Use && !MeetsUseRequirements(*Use) ? Use->UnmetRequirementsReason : FText::GetEmpty();
+}
+
+const FInventoryItemUse* UInventoryComponent::FindItemUse(FInventoryItemHandle Item) const
+{
 	const UInventorySubsystem* InventorySubsystem = GetSubsystem();
 	const UInventoryItemDefinition* Definition = InventorySubsystem ? InventorySubsystem->GetItemDefinition(Item) : nullptr;
 	const FInventoryItemUse* Use = Definition ? Definition->FindFragment<FInventoryItemUse>() : nullptr;
 	if (!Use || !OwnsItem(Item) || InventorySubsystem->GetItemCount(Item) < Use->CountUsed)
 	{
-		return false;
+		return nullptr;
 	}
-	if (Use->UserRequirements.IsEmpty())
+	return Use;
+}
+
+bool UInventoryComponent::MeetsUseRequirements(const FInventoryItemUse& Use) const
+{
+	if (Use.UserRequirements.IsEmpty())
 	{
 		return true;
 	}
@@ -651,7 +669,7 @@ bool UInventoryComponent::CanUseItem(FInventoryItemHandle Item) const
 	{
 		AbilitySystem->GetOwnedGameplayTags(OwnerTags);
 	}
-	return Use->UserRequirements.RequirementsMet(OwnerTags);
+	return Use.UserRequirements.RequirementsMet(OwnerTags);
 }
 
 bool UInventoryComponent::UseItem(FInventoryItemHandle Item)
@@ -674,6 +692,12 @@ bool UInventoryComponent::UseItem(FInventoryItemHandle Item)
 		const FGameplayEffectSpecHandle Spec = AbilitySystem->MakeOutgoingSpec(Use.Effect, Use.EffectLevel, Context);
 		if (Spec.IsValid())
 		{
+			// The item's numbers, each under its own tag, so one effect can serve many items, such as a potion's strength or a food's value. An
+			// effect that reads none of them is unaffected.
+			for (const FInventoryTagValue& TagValue : InventorySubsystem->GetRegistry().GetEffectiveTagValues(Item))
+			{
+				Spec.Data->SetSetByCallerMagnitude(TagValue.Tag, TagValue.Value);
+			}
 			AbilitySystem->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
 		}
 	}

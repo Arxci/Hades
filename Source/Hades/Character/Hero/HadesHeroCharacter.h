@@ -15,6 +15,7 @@ class USkeletalMeshComponent;
 class UInputComponent;
 
 class UHadesCameraLagComponent;
+class UHadesConditionComponent;
 class UHadesInteractorComponent;
 class UHadesInputConfig;
 class UHadesInventoryComponent;
@@ -49,6 +50,7 @@ public:
 	UHadesInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
 	UInventoryEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
 	UHadesQuickSlotComponent* GetQuickSlotComponent() const { return QuickSlotComponent; }
+	UHadesConditionComponent* GetConditionComponent() const { return ConditionComponent; }
 	UHadesCameraLagComponent* GetCameraLag() const { return CameraLag; }
 	UCameraComponent* GetFirstPersonCamera() const { return FirstPersonCamera; }
 	USkeletalMeshComponent* GetArmsMesh() const { return ArmsMesh; }
@@ -86,6 +88,10 @@ protected:
 	/** The input tags in its Slot Inputs activate its slots, through Input Config. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Inventory")
 	TObjectPtr<UHadesQuickSlotComponent> QuickSlotComponent;
+
+	/** The heart the condition panel and the low-health look share, the low-health look's post-processing, and the heal prompt. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Condition")
+	TObjectPtr<UHadesConditionComponent> ConditionComponent;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character|Camera", meta = (ClampMin = "0.0", Units = "s"))
 	float EyeHeightSmoothingTime = 0.1f;

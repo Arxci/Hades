@@ -43,4 +43,11 @@ struct MODULARINVENTORY_API FInventoryItemUse
 	/** Only usable while the user's ability system has these tags, and none of those it rules out, such as not while poisoned. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Use")
 	FGameplayTagRequirements UserRequirements;
+
+	/**
+	 * What an item menu's Use says while User Requirements keep the item from being used, such as "Already full" or "Not while poisoned".
+	 * Inventory Component > Get Use Blocked Reason gives it too. Empty gives no reason.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Use")
+	FText UnmetRequirementsReason;
 };

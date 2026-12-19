@@ -1,4 +1,4 @@
-﻿// The trace on the condition panel, for UHadesHealthWidget's Condition Visual.
+﻿﻿// The trace on the condition panel, for UHadesHealthWidget's Condition Visual.
 //
 // A glowing line that writes itself from left to right like a heart monitor: one tall spike for each beat of the heart that
 // UHadesConditionComponent keeps. Calm, the beats are low, even and wide apart. As Agitation rises they grow taller and sharper, the

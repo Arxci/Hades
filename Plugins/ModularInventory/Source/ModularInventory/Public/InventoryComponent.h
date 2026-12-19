@@ -20,6 +20,7 @@ class UInventorySubsystem;
 struct FInventoryCapacityUpgrade;
 struct FInventoryChangeSet;
 struct FInventoryItemRecord;
+struct FInventoryItemUse;
 struct FInventoryRegistry;
 
 
@@ -285,8 +286,17 @@ public:
 	virtual bool CanUseItem(FInventoryItemHandle Item) const;
 
 	/**
+	 * Why Use Item won't work now, when only the owner not meeting its User Requirements stops it: its Inventory Item Use's Unmet Requirements
+	 * Reason, such as "Already full". Empty in every other case: it can be used, it has no Inventory Item Use, it isn't held here, or there
+	 * aren't enough of it.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Use")
+	virtual FText GetUseBlockedReason(FInventoryItemHandle Item) const;
+
+	/**
 	 * Uses the item as its Inventory Item Use says: applies its Effect to the owner, sends the owner its Event Tag, and uses up Count Used of
-	 * the stack. Then On Item Used fires, for whatever else using it does in your game.
+	 * the stack. Then On Item Used fires, for whatever else using it does in your game. Each of the item's tag values goes to the Effect as a
+	 * Set By Caller magnitude under its own tag, at its effective value, so one effect can serve many items, such as a potion's strength.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Use")
 	virtual bool UseItem(FInventoryItemHandle Item);
@@ -458,6 +468,12 @@ private:
 
 	/** The capacity upgrade of an item kind this component applies as it's taken, and the container of this component it grows. */
 	const FInventoryCapacityUpgrade* FindUpgradeAppliedWhenTaken(const UInventoryItemDefinition* Definition, FInventoryContainerHandle& OutContainer) const;
+
+	/** The item's Inventory Item Use, while it's held here and there are enough of it to use once: all Use Item needs but its User Requirements. */
+	const FInventoryItemUse* FindItemUse(FInventoryItemHandle Item) const;
+
+	/** Whether the owner meets Use's User Requirements, by the tags its ability system has now. */
+	bool MeetsUseRequirements(const FInventoryItemUse& Use) const;
 
 	/**
 	 * Grows Container by Upgrade Times times. With bAllowPartial, as many times as it can, failing only when it can't once; otherwise all or

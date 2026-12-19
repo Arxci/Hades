@@ -338,6 +338,40 @@ float FInventoryRegistry::GetEffectiveTagValue(FInventoryItemHandle Item, const 
 	return Value;
 }
 
+TArray<FInventoryTagValue> FInventoryRegistry::GetEffectiveTagValues(FInventoryItemHandle Item) const
+{
+	TArray<FInventoryTagValue> Values;
+	const FInventoryItemRecord* Record = FindItem(Item);
+	if (!Record || !Record->Definition)
+	{
+		return Values;
+	}
+
+	// The tags Has Tag Value accepts: the definition's, then the item's own that the definition doesn't start.
+	TArray<FGameplayTag> Tags;
+	for (const FInventoryTagValue& TagValue : Record->Definition->TagValues)
+	{
+		if (TagValue.Tag.IsValid())
+		{
+			Tags.AddUnique(TagValue.Tag);
+		}
+	}
+	for (const FInventoryTagValue& TagValue : Record->TagValues)
+	{
+		if (TagValue.Tag.IsValid())
+		{
+			Tags.AddUnique(TagValue.Tag);
+		}
+	}
+
+	Values.Reserve(Tags.Num());
+	for (const FGameplayTag& Tag : Tags)
+	{
+		Values.Emplace(Tag, GetEffectiveTagValue(Item, Tag));
+	}
+	return Values;
+}
+
 FGameplayTagContainer FInventoryRegistry::GetEffectiveTags(FInventoryItemHandle Item) const
 {
 	FGameplayTagContainer Tags = GetItemTags(Item);

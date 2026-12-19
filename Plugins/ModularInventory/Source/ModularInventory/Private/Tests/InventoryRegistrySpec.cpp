@@ -263,6 +263,34 @@ void FInventoryRegistrySpec::Define()
 			Registry->RemoveTagValue(Knife, Stat_Durability);
 			TestEqual(TEXT("Removed"), Registry->GetTagValue(Knife, Stat_Durability), 100.0f);
 		});
+
+		It("list the definition's values, and the item's own once changed", [this]()
+		{
+			const FInventoryItemHandle Knife = AddTestItem(*Registry, Data->Knife, Grid);
+			TArray<FInventoryTagValue> Values = Registry->GetEffectiveTagValues(Knife);
+			TestEqual(TEXT("One value"), Values.Num(), 1);
+			TestTrue(TEXT("The definition's durability"), Values.Contains(FInventoryTagValue(Stat_Durability, 100.0f)));
+
+			Registry->SetTagValue(Knife, Stat_Durability, 40.0f);
+			Values = Registry->GetEffectiveTagValues(Knife);
+			TestEqual(TEXT("Still one value once changed"), Values.Num(), 1);
+			TestTrue(TEXT("The item's own durability"), Values.Contains(FInventoryTagValue(Stat_Durability, 40.0f)));
+		});
+
+		It("list values with their socket bonuses, and nothing for an item without values", [this]()
+		{
+			AddTestItem(*Registry, Data->Torch, Grid, 1, FInventoryPlacement::AtCell(FIntPoint(1, 1)));
+			const FInventoryItemHandle Above = AddTestItem(*Registry, Data->Stone, Grid, 1, FInventoryPlacement::AtCell(FIntPoint(1, 0)));
+			const FInventoryItemHandle Beside = AddTestItem(*Registry, Data->Stone, Grid, 1, FInventoryPlacement::AtCell(FIntPoint(2, 0)));
+
+			TestEqual(TEXT("An item without values"), Registry->GetEffectiveTagValues(Beside).Num(), 0);
+			TestEqual(TEXT("A bonus alone isn't a value the item has"), Registry->GetEffectiveTagValues(Above).Num(), 0);
+
+			Registry->SetTagValue(Above, Stat_Fire, 2.0f);
+			const TArray<FInventoryTagValue> Values = Registry->GetEffectiveTagValues(Above);
+			TestEqual(TEXT("One value"), Values.Num(), 1);
+			TestTrue(TEXT("Its own value with the torch's bonus"), Values.Contains(FInventoryTagValue(Stat_Fire, 7.0f)));
+		});
 	});
 }
 

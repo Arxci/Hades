@@ -86,7 +86,10 @@ protected:
 };
 
 
-/** Uses the item, as its Inventory Item Use fragment says, such as a herb that heals. Only offered for items with one. */
+/**
+ * Uses the item, as its Inventory Item Use fragment says, such as a herb that heals. Only offered for items with one. Listed disabled, it says
+ * the fragment's Unmet Requirements Reason while User Requirements keep the item from being used.
+ */
 UCLASS(meta = (DisplayName = "Use"))
 class MODULARINVENTORYUI_API UInventoryItemAction_Use : public UInventoryItemAction
 {
@@ -100,6 +103,7 @@ public:
 
 protected:
 	virtual bool CanRun_Implementation(const FInventoryItemActionContext& Context) const override;
+	virtual FText GetUnavailableReason_Implementation(const FInventoryItemActionContext& Context) const override;
 	virtual void Run_Implementation(const FInventoryItemActionContext& Context) override;
 };
 
