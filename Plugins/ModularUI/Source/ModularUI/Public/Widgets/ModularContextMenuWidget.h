@@ -401,6 +401,14 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Context Menu", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> MenuContent;
 
+	/**
+	 * Clips Menu Content in Menu Panel's place, for Slide From Behind Anchor: a widget inside Menu Panel, filling it, with Menu Content inside
+	 * it, such as a Size Box around Menu Content. Only needed to draw something past the menu's edge, such as a shadow under it, which Menu
+	 * Panel would cut off: put that in Menu Panel beside Menu Clip, where it shows whole and fades in with the menu where the menu ends up.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Context Menu", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> MenuClip;
+
 	/** Where the menu opens. As Designed keeps it where it's laid out, such as centered for a modal picker. */
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Placement")
 	EModularMenuPlacement Placement = EModularMenuPlacement::TowardCenter;
@@ -553,13 +561,17 @@ protected:
 	 * The menu comes out from behind what it opened beside, rather than over it, as a drawer pulled out from under it: Menu Panel clips Menu
 	 * Content, which slides out of Menu Panel's edge nearest the anchor, from all the way behind it, so nothing of the menu ever covers the
 	 * anchor. Open Transition's timing, easing, fade and growth still apply, and its slide covers the menu's whole width or height, whatever
-	 * its Slide Distance. Needs Menu Content inside Menu Panel; without it, the menu slides as Open Transition says.
+	 * its Slide Distance. Needs Menu Content inside Menu Panel; without it, the menu slides as Open Transition says. Where the menu has a
+	 * Menu Clip, that clips in Menu Panel's place, so a shadow beside it can reach past the menu's edge.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition")
 	bool bSlideFromBehindAnchor = false;
 
 	/** Whether the menu slides from behind its anchor: Slide From Behind Anchor is on, with Menu Content inside Menu Panel. */
 	bool SlidesFromBehindAnchor() const;
+
+	/** What clips Menu Content as it slides from behind the anchor: Menu Clip, where it's inside Menu Panel and around Menu Content, or else Menu Panel. */
+	UWidget* GetSlideClipWidget() const;
 
 private:
 	/** An entry Add Entry made, and its button. */

@@ -202,11 +202,17 @@ void UModularContextMenuWidget::NativeOnInitialized()
 		PromptBackdrop->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
-	// Sliding from behind the anchor, Menu Panel stays where the menu ends up and clips what slides inside it, so the part still behind the
-	// anchor's edge isn't drawn over the anchor.
+	// Sliding from behind the anchor, Menu Panel stays where the menu ends up, and it, or Menu Clip inside it, clips what slides inside it, so
+	// the part still behind the anchor's edge isn't drawn over the anchor.
 	if (SlidesFromBehindAnchor())
 	{
-		MenuPanel->SetClipping(EWidgetClipping::ClipToBounds);
+		UWidget* ClipWidget = GetSlideClipWidget();
+		ClipWidget->SetClipping(EWidgetClipping::ClipToBounds);
+		if (MenuClip && ClipWidget != MenuClip.Get())
+		{
+			UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] %s has a Menu Clip that isn't inside Menu Panel, around Menu Content, so Menu Panel clips the slide instead, and whatever reaches past its edge with it."),
+				*GetPathNameSafe(this));
+		}
 	}
 	else if (bSlideFromBehindAnchor)
 	{
@@ -220,6 +226,14 @@ void UModularContextMenuWidget::NativeOnInitialized()
 bool UModularContextMenuWidget::SlidesFromBehindAnchor() const
 {
 	return bSlideFromBehindAnchor && MenuPanel && MenuContent && MenuContent != MenuPanel && MenuContent->IsChildOf(MenuPanel.Get());
+}
+
+UWidget* UModularContextMenuWidget::GetSlideClipWidget() const
+{
+	// Menu Clip only stands in where it can do Menu Panel's work: inside it, so it stays where the menu ends up, and around Menu Content, so
+	// it clips what slides.
+	const bool bMenuClipHoldsContent = MenuClip && MenuContent && MenuClip != MenuContent && MenuClip->IsChildOf(MenuPanel.Get()) && MenuContent->IsChildOf(MenuClip.Get());
+	return bMenuClipHoldsContent ? MenuClip.Get() : MenuPanel.Get();
 }
 
 void UModularContextMenuWidget::AddRevealParts(FModularUIReveal& InReveal)
