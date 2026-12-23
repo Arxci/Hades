@@ -146,6 +146,7 @@ void UModularTestWeaponComponent::HandleAttack(UModularWeaponComponent* Componen
 void UModularTestWeaponComponent::HandleHit(UModularWeaponComponent* Component, UModularWeapon* Weapon, const FModularHit& Hit)
 {
 	Hits.Add(Hit);
+	HitTexts.Add(FString::Printf(TEXT("%s %g"), *GetNameSafe(Hit.Target), Hit.GetTotal(EModularHitType::Damage)));
 	AddEvent(Weapon, TEXT("hits"));
 }
 

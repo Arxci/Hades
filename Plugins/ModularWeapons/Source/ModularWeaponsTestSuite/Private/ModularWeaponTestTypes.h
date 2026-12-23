@@ -71,6 +71,9 @@ public:
 	TArray<FModularAttack> Attacks;
 	TArray<FModularHit> Hits;
 
+	/** Those hits in words, such as "Goblin 10". Written as each one happens: its target can be gone by the time a test asks. */
+	TArray<FString> HitTexts;
+
 protected:
 	//~ Begin UActorComponent Interface
 	virtual void OnRegister() override;

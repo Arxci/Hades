@@ -83,9 +83,10 @@ FString FModularTargetTestWorld::Deliver(UModularTestWeaponComponent& Weapons, f
 
 FString FModularTargetTestWorld::TakeHits(UModularTestWeaponComponent& Weapons)
 {
-	const TArray<FModularHit> Hits = MoveTemp(Weapons.Hits);
+	const FString Taken = FString::Join(Weapons.HitTexts, TEXT(", "));
+	Weapons.HitTexts.Reset();
 	Weapons.Hits.Reset();
-	return FString::JoinBy(Hits, TEXT(", "), [](const FModularHit& Hit) { return FString::Printf(TEXT("%s %g"), *GetNameSafe(Hit.Target), Hit.GetTotal(EModularHitType::Damage)); });
+	return Taken;
 }
 
 UModularTestMesh& FModularTargetTestWorld::AddSocket(AActor& Actor, FName Socket, const FTransform& Offset)
