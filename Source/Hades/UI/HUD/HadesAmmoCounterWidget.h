@@ -18,9 +18,10 @@ class UInventoryEquipmentComponent;
  * Stats has a Tag Value stat for Item.Stat.Rounds, and a Hades Stat Widget whose Stats has a Custom stat for Item.Stat.SpareRounds. Neither
  * shows for anything but a gun.
  * The counter is hidden during play. It fades in when a gun comes into the hand, and when the rounds in it or the rounds left for it change,
- * stays for Stay Time, and fades out again. Nothing shows it as a level begins, and with no gun in hand it's hidden at once. The player's
- * Always Show Ammo Counter setting keeps it on screen instead, for as long as a gun is in hand. As it looks in the designer is how it looks
- * while shown. It never takes clicks, hover or focus.
+ * stays for Stay Time, and fades out again. It also shows for as long as the player aims. A gun carried into a level doesn't count as a change,
+ * so by itself it doesn't show the counter. With no gun in hand it's hidden at once. The player's Always Show Ammo Counter setting keeps it on
+ * screen instead, for as long as a gun is in hand. As it looks in the designer is how it looks while shown. It never takes clicks, hover or
+ * focus.
  */
 UCLASS(Abstract)
 class HADES_API UHadesAmmoCounterWidget : public UInventoryEquippedItemWidget
@@ -39,8 +40,8 @@ public:
 	void ShowCounter();
 
 	/**
-	 * Keeps the counter on screen for as long as this is on and a gun is in hand, such as while the player aims. Turned off, the counter
-	 * stays for Stay Time once more, and then fades out.
+	 * Keeps the counter on screen for as long as this is on and a gun is in hand, such as while a tutorial explains it. Turned off, the
+	 * counter stays for Stay Time once more, and then fades out.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Ammo Counter")
 	void SetKeepShown(bool bKeep);
@@ -63,8 +64,9 @@ protected:
 
 	/**
 	 * How long the counter stays on screen once it has faded in, in seconds, before it fades out. Whatever shows it again meanwhile starts it
-	 * again. It doesn't run while the game is paused. Not used while the player's Always Show Ammo Counter setting is on. The HUD's Quick Slot
-	 * Stay Time is the same thing for the quick slots: the two are set apart, and start out the same.
+	 * again. It doesn't run while the game is paused, while the player aims, or while Set Keep Shown is on. Not used while the player's Always
+	 * Show Ammo Counter setting is on. The HUD's Quick Slot Stay Time is the same thing for the quick slots: the two are set apart, and start
+	 * out the same.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Ammo Counter", meta = (ClampMin = "0", Units = "s"))
 	float StayTime = 3.0f;
@@ -86,6 +88,9 @@ private:
 	/** Takes note of the gun in hand, the rounds in it and the rounds left for it. True when any of the three changed. */
 	bool NoteGun();
 
+	/** Takes note of whether the player aims. */
+	void NoteAim();
+
 	void HandleAlwaysShowChanged(bool bAlwaysShow);
 
 	FModularUITransitionPlayer CounterPlayer;
@@ -103,6 +108,9 @@ private:
 
 	/** Kept on screen while a gun is in hand, as Set Keep Shown says. */
 	bool bKeepShown = false;
+
+	/** The player aims, which keeps it on screen too: that's when they need to know what's left. */
+	bool bAiming = false;
 
 	/** The player's Always Show Ammo Counter setting, which keeps it on screen while a gun is in hand too. */
 	bool bAlwaysShowCounter = false;

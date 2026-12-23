@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 
 #include "Hades/Hades.h"
+#include "Hades/HadesCollisionChannels.h"
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/AbilitySystem/HadesAbilitySystemComponent.h"
 #include "Hades/Camera/HadesCameraLagComponent.h"
@@ -18,6 +19,7 @@
 #include "Hades/Interaction/HadesInteractorComponent.h"
 #include "Hades/Inventory/HadesInventoryComponent.h"
 #include "Hades/Inventory/HadesQuickSlotComponent.h"
+#include "Hades/Weapons/HadesWeaponComponent.h"
 
 #include "Equipment/InventoryEquipmentComponent.h"
 
@@ -25,6 +27,9 @@ AHadesHeroCharacter::AHadesHeroCharacter(const FObjectInitializer& ObjectInitial
 {
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	GetCapsuleComponent()->InitCapsuleSize(40.0f, 90.0f);
+
+	// The hero's meshes have no collision, so the capsule is what enemies hit.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(HadesCollisionChannels::Weapon, ECR_Block);
 	
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	GetMesh()->SetCollisionProfileName(FName("NoCollision"));
@@ -58,6 +63,7 @@ AHadesHeroCharacter::AHadesHeroCharacter(const FObjectInitializer& ObjectInitial
 	InteractorComponent = CreateDefaultSubobject<UHadesInteractorComponent>(TEXT("InteractorComponent"));
 	InventoryComponent = CreateDefaultSubobject<UHadesInventoryComponent>(TEXT("InventoryComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UInventoryEquipmentComponent>(TEXT("EquipmentComponent"));
+	WeaponComponent = CreateDefaultSubobject<UHadesWeaponComponent>(TEXT("WeaponComponent"));
 	QuickSlotComponent = CreateDefaultSubobject<UHadesQuickSlotComponent>(TEXT("QuickSlotComponent"));
 	ConditionComponent = CreateDefaultSubobject<UHadesConditionComponent>(TEXT("ConditionComponent"));
 }

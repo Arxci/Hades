@@ -10,6 +10,7 @@
 #include "Misc/Paths.h"
 #include "Containers/Map.h"
 #include "Containers/Array.h"
+#include "HAL/IConsoleManager.h"
 #include "RHI.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogShaderOverrideInMemory, Log, All);
@@ -120,6 +121,9 @@ public:
 	virtual IPlatformFile* GetLowerLevel() override { return InnerFile; }
 	virtual void SetLowerLevel(IPlatformFile* NewLowerLevel) override { InnerFile = NewLowerLevel; }
 	virtual const TCHAR* GetName() const override { return TEXT("ShaderOverridePlatformFile"); }
+
+	/** Forward the engine's tick so lower platform file layers keep working */
+	virtual void Tick() override { if (InnerFile) { InnerFile->Tick(); } }
 
 	virtual bool FileExists(const TCHAR* Filename) override;
 	virtual int64 FileSize(const TCHAR* Filename) override;
@@ -260,9 +264,12 @@ private:
 	/** Load a shader file from disk into memory */
 	bool LoadShaderFile(const FString& FilePath, FString& OutSource);
 
+	/** ShaderOverride.Reload: re-read the override shaders from disk and recompile changed shaders */
+	void ReloadShaderOverrides();
+
 private:
 	/** The custom platform file wrapper */
-	FShaderOverridePlatformFile* PlatformFileWrapper;
+	FShaderOverridePlatformFile* PlatformFileWrapper = nullptr;
 
 	/** Path to the plugin directory */
 	FString PluginDirectory;
@@ -271,5 +278,8 @@ private:
 	FString ShadersDirectory;
 
 	/** Whether the platform file wrapper is installed */
-	bool bWrapperInstalled;
+	bool bWrapperInstalled = false;
+
+	/** Registered ShaderOverride.Reload console command */
+	IConsoleObject* ReloadCommand = nullptr;
 };

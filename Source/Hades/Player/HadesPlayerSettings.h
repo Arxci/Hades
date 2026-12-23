@@ -14,6 +14,21 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FHadesAlwaysShowQuickSlotsSignature, bool /*
 DECLARE_MULTICAST_DELEGATE_OneParam(FHadesAlwaysShowAmmoCounterSignature, bool /*bAlwaysShow*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FHadesShowHintsSignature, bool /*bShowHints*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FHadesScreenEffectsSignature, float /*ScreenEffects*/);
+DECLARE_MULTICAST_DELEGATE(FHadesCrosshairSignature);
+
+
+/** When the player wants a crosshair. */
+UENUM(BlueprintType)
+enum class EHadesCrosshair : uint8
+{
+	/** Only while they aim. */
+	WhileAiming,
+
+	/** While they aim, and a dot in its place the rest of the time, even with empty hands. A fixed point to look at helps some players against motion sickness. */
+	Always,
+
+	Off
+};
 
 
 /** A local player's preferences. They last the whole session; save them with Async Save Game To Slot For Local Player to keep them for the next one. */
@@ -89,6 +104,41 @@ public:
 	/** Screen Effects changed, for whatever draws full-screen effects. */
 	FHadesScreenEffectsSignature OnScreenEffectsChanged;
 
+	/** How strong camera shakes are, from 0 for none to 1, for players whom they make sick. 1 by default. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Display")
+	float GetCameraShake() const { return CameraShake; }
+
+	/** Counts from the next shake on. Kept between 0 and 1. The console command Hades.CameraShake does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Display")
+	void SetCameraShake(float NewCameraShake);
+
+	/** When the crosshair shows. While Aiming by default. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
+	EHadesCrosshair GetCrosshair() const { return Crosshair; }
+
+	/** Takes effect at once. The console command Hades.Crosshair does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Crosshair")
+	void SetCrosshair(EHadesCrosshair NewCrosshair);
+
+	/** The crosshair's color, for players who can't tell the usual one from what's behind it. White by default. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
+	FLinearColor GetCrosshairColor() const { return CrosshairColor; }
+
+	/** Takes effect at once. The console command Hades.Crosshair.Color does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Crosshair")
+	void SetCrosshairColor(FLinearColor NewColor);
+
+	/** How large the crosshair is, from 0.5 to 2. 1 by default. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
+	float GetCrosshairSize() const { return CrosshairSize; }
+
+	/** Takes effect at once. Kept between 0.5 and 2. The console command Hades.Crosshair.Size does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Crosshair")
+	void SetCrosshairSize(float NewSize);
+
+	/** The crosshair, its color or its size changed, for whatever shows it. */
+	FHadesCrosshairSignature OnCrosshairChanged;
+
 private:
 	UPROPERTY()
 	FGameplayTagContainer ToggleInputTags;
@@ -104,4 +154,16 @@ private:
 
 	UPROPERTY()
 	float ScreenEffects = 1.0f;
+
+	UPROPERTY()
+	float CameraShake = 1.0f;
+
+	UPROPERTY()
+	EHadesCrosshair Crosshair = EHadesCrosshair::WhileAiming;
+
+	UPROPERTY()
+	FLinearColor CrosshairColor = FLinearColor::White;
+
+	UPROPERTY()
+	float CrosshairSize = 1.0f;
 };

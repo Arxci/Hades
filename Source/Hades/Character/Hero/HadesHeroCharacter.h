@@ -20,6 +20,7 @@ class UHadesInteractorComponent;
 class UHadesInputConfig;
 class UHadesInventoryComponent;
 class UHadesQuickSlotComponent;
+class UHadesWeaponComponent;
 class UInventoryEquipmentComponent;
 
 UCLASS()
@@ -49,6 +50,7 @@ public:
 	UHadesInteractorComponent* GetInteractorComponent() const { return InteractorComponent; }
 	UHadesInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
 	UInventoryEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+	UHadesWeaponComponent* GetWeaponComponent() const { return WeaponComponent; }
 	UHadesQuickSlotComponent* GetQuickSlotComponent() const { return QuickSlotComponent; }
 	UHadesConditionComponent* GetConditionComponent() const { return ConditionComponent; }
 	UHadesCameraLagComponent* GetCameraLag() const { return CameraLag; }
@@ -84,6 +86,10 @@ protected:
 	/** Applies whatever the inventory's equipment slots hold. Pieces meant for the first-person view should attach to ArmsMesh. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Inventory")
 	TObjectPtr<UInventoryEquipmentComponent> EquipmentComponent;
+
+	/** Runs the weapon in hand: an item with an Inventory Weapon fragment. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Inventory")
+	TObjectPtr<UHadesWeaponComponent> WeaponComponent;
 
 	/** The input tags in its Slot Inputs activate its slots, through Input Config. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Inventory")

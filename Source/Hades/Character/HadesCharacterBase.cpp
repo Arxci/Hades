@@ -8,6 +8,7 @@
 #include "Hades/AbilitySystem/Attributes/HadesMovementSet.h"
 #include "Hades/HadesGameplayTags.h"
 
+#include "ModularDamageSet.h"
 #include "ModularVitalSets.h"
 #include "ModularVitalsComponent.h"
 #include "ModularVitalsTags.h"
@@ -21,6 +22,7 @@ AHadesCharacterBase::AHadesCharacterBase(const FObjectInitializer& ObjectInitial
 	HadesAbilitySystemComponent = CreateDefaultSubobject<UHadesAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	MovementSet = CreateDefaultSubobject<UHadesMovementSet>(TEXT("MovementSet"));
 	HealthSet = CreateDefaultSubobject<UModularHealthSet>(TEXT("HealthSet"));
+	DamageSet = CreateDefaultSubobject<UModularDamageSet>(TEXT("DamageSet"));
 	VitalsComponent = CreateDefaultSubobject<UModularVitalsComponent>(TEXT("VitalsComponent"));
 
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;

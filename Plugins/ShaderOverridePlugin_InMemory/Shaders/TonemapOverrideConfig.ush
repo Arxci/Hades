@@ -1,4 +1,4 @@
-﻿// GENERATED FILE - edit via Project Settings > Plugins > Tonemap Override.
+// GENERATED FILE - edit via Project Settings > Plugins > Tonemap Override.
 // Manual edits are overwritten when those settings change or the editor starts.
 
 #define CUSTOM_TONEMAP_MODE 1

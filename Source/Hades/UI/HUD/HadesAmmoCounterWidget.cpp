@@ -1,5 +1,7 @@
 ﻿#include "HadesAmmoCounterWidget.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -14,6 +16,7 @@
 
 #include "Equipment/InventoryEquipmentComponent.h"
 #include "ModularUIPauseSubsystem.h"
+#include "ModularWeaponsTags.h"
 
 #define LOCTEXT_NAMESPACE "HadesAmmoCounterWidget"
 
@@ -191,6 +194,24 @@ bool UHadesAmmoCounterWidget::NoteGun()
 	return bChanged;
 }
 
+void UHadesAmmoCounterWidget::NoteAim()
+{
+	const UInventoryEquipmentComponent* Worn = GetEquipmentComponent();
+	const UAbilitySystemComponent* AbilitySystem = Worn ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Worn->GetOwner()) : nullptr;
+	const bool bNowAiming = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(ModularWeaponsTags::Weapon_Action_Aim);
+	if (bAiming == bNowAiming)
+	{
+		return;
+	}
+	bAiming = bNowAiming;
+
+	// The aim ends, so it stays for the stay time once more and then goes, rather than vanishing at once.
+	if (!bAiming)
+	{
+		ShowCounter();
+	}
+}
+
 bool UHadesAmmoCounterWidget::TickCounter(float DeltaTime)
 {
 	// First noted once the pawn has begun play: by then a gun it carries into the level is in hand, so that doesn't count as a change.
@@ -214,7 +235,8 @@ bool UHadesAmmoCounterWidget::TickCounter(float DeltaTime)
 	}
 
 	// Only a gun in hand has rounds to count.
-	const bool bWantIn = NotedGun.IsSet() && (bAlwaysShowCounter || bKeepShown || bCounterWanted);
+	NoteAim();
+	const bool bWantIn = NotedGun.IsSet() && (bAlwaysShowCounter || bKeepShown || bAiming || bCounterWanted);
 	if (bWantIn != bCounterIn)
 	{
 		bCounterIn = bWantIn;
@@ -228,7 +250,7 @@ bool UHadesAmmoCounterWidget::TickCounter(float DeltaTime)
 
 	// The stay time counts down once the counter has faded in, and it goes when that runs out.
 	const bool bFading = CounterPlayer.Advance(DeltaTime);
-	if (bCounterWanted && !bFading && !bKeepShown && !bAlwaysShowCounter)
+	if (bCounterWanted && !bFading && !bKeepShown && !bAiming && !bAlwaysShowCounter)
 	{
 		CounterStayLeft -= DeltaTime;
 		bCounterWanted = CounterStayLeft > 0.0f;

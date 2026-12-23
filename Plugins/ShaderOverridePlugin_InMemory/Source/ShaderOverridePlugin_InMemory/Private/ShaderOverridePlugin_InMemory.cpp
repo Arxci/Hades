@@ -8,10 +8,22 @@
 #include "ShaderCore.h"
 #include "GlobalShader.h"
 #include "Misc/CoreDelegates.h"
+#include "Interfaces/IPluginManager.h"
+#include "Engine/Engine.h"
 
 DEFINE_LOG_CATEGORY(LogShaderOverrideInMemory);
 
 #define LOCTEXT_NAMESPACE "FShaderOverridePlugin_InMemoryModule"
+
+/** [Options] LogShaderAccess in ShaderOverride.ini: log every time an override is served */
+static bool GShaderOverrideLogAccess = false;
+
+/**
+ * Normalized absolute path of the plugin folder. Files inside it are never intercepted, so the
+ * plugin can always read its own shader sources from disk (required by ShaderOverride.Reload).
+ * Written once at startup before the platform file wrapper is installed; read-only afterwards.
+ */
+static FString GShaderOverridePluginDir;
 
 //-----------------------------------------------------------------------------
 // FInMemoryShaderRegistry Implementation
@@ -25,17 +37,18 @@ FInMemoryShaderRegistry& FInMemoryShaderRegistry::Get()
 
 bool FInMemoryShaderRegistry::RegisterShader(const FString& Filename, const FString& SourceCode)
 {
-	FScopeLock Lock(&RegistryLock);
-
 	if (Filename.IsEmpty() || SourceCode.IsEmpty())
 	{
 		UE_LOG(LogShaderOverrideInMemory, Warning, TEXT("Cannot register shader with empty filename or source"));
 		return false;
 	}
 
+	FScopeLock Lock(&RegistryLock);
+
 	TSharedPtr<FInMemoryShader> Shader = MakeShareable(new FInMemoryShader(Filename, SourceCode));
 	Shader->VirtualPath = FString::Printf(TEXT("/Engine/Private/%s"), *Filename);
 
+	// Replaces any existing entry in place, so a reload never leaves a gap
 	Shaders.Add(Filename, Shader);
 
 	UE_LOG(LogShaderOverrideInMemory, Log, TEXT("Registered in-memory shader: %s (%d bytes)"),
@@ -275,18 +288,30 @@ bool FShaderOverridePlatformFile::ShouldInterceptFile(const TCHAR* Filename) con
 		return false;
 	}
 
-	FString Path(Filename);
-
-	// Check if this is a .usf or .ush file
-	if (!Path.EndsWith(TEXT(".usf")) && !Path.EndsWith(TEXT(".ush")))
+	// Cheap rejection first: this runs for every file operation in the process
+	const FStringView PathView(Filename);
+	if (!PathView.EndsWith(TEXT(".usf"), ESearchCase::IgnoreCase) && !PathView.EndsWith(TEXT(".ush"), ESearchCase::IgnoreCase))
 	{
 		return false;
 	}
 
-	// Extract the filename and check if it's in our registry
-	FString ShaderName = ExtractShaderFilename(Path);
+	if (!FInMemoryShaderRegistry::Get().HasShader(FString(FPathViews::GetCleanFilename(PathView))))
+	{
+		return false;
+	}
 
-	return FInMemoryShaderRegistry::Get().HasShader(ShaderName);
+	// Never intercept the plugin's own copy on disk, or the plugin could only ever read
+	// back the cached version (which made ShaderOverride.Reload impossible)
+	if (!GShaderOverridePluginDir.IsEmpty())
+	{
+		FString FullPath = FPaths::ConvertRelativePathToFull(FString(PathView));
+		FPaths::NormalizeFilename(FullPath);
+		if (FullPath.StartsWith(GShaderOverridePluginDir, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 FString FShaderOverridePlatformFile::ExtractShaderFilename(const FString& Path) const
@@ -402,7 +427,14 @@ IFileHandle* FShaderOverridePlatformFile::OpenRead(const TCHAR* Filename, bool b
 
 		if (FInMemoryShaderRegistry::Get().GetShaderBytes(ShaderName, Bytes))
 		{
-			UE_LOG(LogShaderOverrideInMemory, Verbose, TEXT("Serving in-memory shader: %s"), *ShaderName);
+			if (GShaderOverrideLogAccess)
+			{
+				UE_LOG(LogShaderOverrideInMemory, Log, TEXT("Serving in-memory shader: %s"), *ShaderName);
+			}
+			else
+			{
+				UE_LOG(LogShaderOverrideInMemory, Verbose, TEXT("Serving in-memory shader: %s"), *ShaderName);
+			}
 			return new FMemoryFileHandle(Bytes);
 		}
 	}
@@ -535,14 +567,22 @@ void FShaderOverridePlugin_InMemoryModule::StartupModule()
 {
 	UE_LOG(LogShaderOverrideInMemory, Log, TEXT("ShaderOverridePlugin_InMemory starting up..."));
 
-	// Get plugin directory
-	//PluginDirectory = FPaths::GetPath(FModuleManager::Get().GetModuleFilename("ShaderOverridePlugin_InMemory"));
-	//if (PluginDirectory.IsEmpty())
+	// Locate the plugin wherever it is installed (Plugins/, a subfolder of it, or the engine)
+	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ShaderOverridePlugin_InMemory")))
+	{
+		PluginDirectory = Plugin->GetBaseDir();
+	}
+	else
 	{
 		PluginDirectory = FPaths::ProjectPluginsDir() / TEXT("ShaderOverridePlugin_InMemory");
 	}
 
 	ShadersDirectory = FPaths::Combine(PluginDirectory, TEXT("Shaders"));
+
+	// Must be set before the wrapper is installed (see GShaderOverridePluginDir)
+	GShaderOverridePluginDir = FPaths::ConvertRelativePathToFull(PluginDirectory);
+	FPaths::NormalizeDirectoryName(GShaderOverridePluginDir);
+	GShaderOverridePluginDir += TEXT("/");
 
 	// Initialize shader source directory mappings
 	InitializeShaderSourceMappings();
@@ -553,6 +593,12 @@ void FShaderOverridePlugin_InMemoryModule::StartupModule()
 	// Load shader overrides from config
 	LoadShaderOverridesFromConfig();
 
+	ReloadCommand = IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("ShaderOverride.Reload"),
+		TEXT("Re-reads the override shaders from the plugin's Shaders folder and recompiles changed shaders."),
+		FConsoleCommandDelegate::CreateRaw(this, &FShaderOverridePlugin_InMemoryModule::ReloadShaderOverrides),
+		ECVF_Default);
+
 	UE_LOG(LogShaderOverrideInMemory, Log, TEXT("ShaderOverridePlugin_InMemory startup complete"));
 	UE_LOG(LogShaderOverrideInMemory, Log, TEXT("  Registered %d in-memory shaders"),
 		FInMemoryShaderRegistry::Get().GetShaderCount());
@@ -561,6 +607,12 @@ void FShaderOverridePlugin_InMemoryModule::StartupModule()
 void FShaderOverridePlugin_InMemoryModule::ShutdownModule()
 {
 	UE_LOG(LogShaderOverrideInMemory, Log, TEXT("ShaderOverridePlugin_InMemory shutting down..."));
+
+	if (ReloadCommand)
+	{
+		IConsoleManager::Get().UnregisterConsoleObject(ReloadCommand);
+		ReloadCommand = nullptr;
+	}
 
 	// Remove the platform file wrapper
 	RemovePlatformFileWrapper();
@@ -644,20 +696,58 @@ void FShaderOverridePlugin_InMemoryModule::RemovePlatformFileWrapper()
 void FShaderOverridePlugin_InMemoryModule::LoadShaderOverridesFromConfig()
 {
 	// Get config file path
-	FString ConfigPath = FPaths::Combine(PluginDirectory, TEXT("Config/ShaderOverride.ini"));
+	const FString ConfigPath = FPaths::Combine(PluginDirectory, TEXT("Config/ShaderOverride.ini"));
 
+	// Parse the ini directly: this runs at EarliestPossible, before GConfig can be relied on
 	TArray<FString> ShadersToLoad;
-
-	if (GConfig)
+	TArray<FString> Lines;
+	if (FFileHelper::LoadFileToStringArray(Lines, *ConfigPath))
 	{
-		GConfig->GetArray(TEXT("ShaderOverride"), TEXT("Shaders"), ShadersToLoad, ConfigPath);
+		FString Section;
+		for (FString Line : Lines)
+		{
+			Line.TrimStartAndEndInline();
+			if (Line.IsEmpty() || Line.StartsWith(TEXT(";")) || Line.StartsWith(TEXT("#")))
+			{
+				continue;
+			}
+			if (Line.StartsWith(TEXT("[")) && Line.EndsWith(TEXT("]")))
+			{
+				Section = Line.Mid(1, Line.Len() - 2);
+				continue;
+			}
+
+			FString Key, Value;
+			if (!Line.Split(TEXT("="), &Key, &Value))
+			{
+				continue;
+			}
+			Key.TrimStartAndEndInline();
+			Value.TrimStartAndEndInline();
+			Key.RemoveFromStart(TEXT("+"));
+
+			if (Section.Equals(TEXT("ShaderOverride"), ESearchCase::IgnoreCase) && Key.Equals(TEXT("Shaders"), ESearchCase::IgnoreCase))
+			{
+				ShadersToLoad.AddUnique(Value);
+			}
+			else if (Section.Equals(TEXT("Options"), ESearchCase::IgnoreCase))
+			{
+				if (Key.Equals(TEXT("VerboseLogging"), ESearchCase::IgnoreCase) && Value.ToBool())
+				{
+					LogShaderOverrideInMemory.SetVerbosity(ELogVerbosity::Verbose);
+				}
+				else if (Key.Equals(TEXT("LogShaderAccess"), ESearchCase::IgnoreCase))
+				{
+					GShaderOverrideLogAccess = Value.ToBool();
+				}
+			}
+		}
 	}
 
 	// If no config, use defaults
 	if (ShadersToLoad.Num() == 0)
 	{
-		UE_LOG(LogShaderOverrideInMemory, Log, TEXT("No config found, using default shader list"));
-		ShadersToLoad.Add(TEXT("PostProcessToneMap.usf"));
+		UE_LOG(LogShaderOverrideInMemory, Log, TEXT("No shaders listed in %s, using default shader list"), *ConfigPath);
 		ShadersToLoad.Add(TEXT("PostProcessCombineLUTs.usf"));
 	}
 
@@ -680,6 +770,24 @@ void FShaderOverridePlugin_InMemoryModule::LoadShaderOverridesFromConfig()
 bool FShaderOverridePlugin_InMemoryModule::LoadShaderFile(const FString& FilePath, FString& OutSource)
 {
 	return FFileHelper::LoadFileToString(OutSource, *FilePath);
+}
+
+void FShaderOverridePlugin_InMemoryModule::ReloadShaderOverrides()
+{
+	UE_LOG(LogShaderOverrideInMemory, Log, TEXT("Reloading shader overrides from %s"), *ShadersDirectory);
+
+	// Re-registering replaces each entry in place with the current text on disk
+	LoadShaderOverridesFromConfig();
+
+	// Drop cached shader source so the new text (and edited includes) is picked up
+	FlushShaderFileCache();
+
+#if WITH_EDITOR
+	if (GEngine)
+	{
+		GEngine->Exec(nullptr, TEXT("RecompileShaders Changed"));
+	}
+#endif
 }
 
 bool FShaderOverridePlugin_InMemoryModule::RegisterShaderOverride(const FString& ShaderName, const FString& ShaderSource)

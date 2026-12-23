@@ -17,9 +17,19 @@
 	"Modules": [
 		{
 			"Name": "ShaderOverridePlugin_InMemory",
-			"Type": "Runtime",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "EarliestPossible",
-			"WhitelistPlatforms": [
+			"PlatformAllowList": [
+				"Win64",
+				"Linux",
+				"Mac"
+			]
+		},
+		{
+			"Name": "ShaderOverridePlugin_InMemoryEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [
 				"Win64",
 				"Linux",
 				"Mac"

@@ -6,6 +6,7 @@
 #include "Hades/Inventory/HadesInventoryComponent.h"
 
 #include "Equipment/InventoryEquipmentComponent.h"
+#include "InventoryWeaponComponent.h"
 
 #define LOCTEXT_NAMESPACE "HadesQuickSlots"
 
@@ -39,6 +40,12 @@ void UHadesQuickSlotComponent::BeginPlay()
 		Equipment->OnItemEquipped.AddUniqueDynamic(this, &ThisClass::HandleEquipmentChanged);
 		Equipment->OnItemUnequipped.AddUniqueDynamic(this, &ThisClass::HandleEquipmentChanged);
 	}
+
+	Weapons = UInventoryWeaponComponent::FindInventoryWeaponComponent(GetOwner());
+	if (Weapons)
+	{
+		Weapons->OnSwitchStarted.AddUniqueDynamic(this, &ThisClass::HandleSwitchStarted);
+	}
 }
 
 void UHadesQuickSlotComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -49,6 +56,11 @@ void UHadesQuickSlotComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Equipment->OnItemUnequipped.RemoveDynamic(this, &ThisClass::HandleEquipmentChanged);
 	}
 	Equipment = nullptr;
+	if (Weapons)
+	{
+		Weapons->OnSwitchStarted.RemoveDynamic(this, &ThisClass::HandleSwitchStarted);
+	}
+	Weapons = nullptr;
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -82,7 +94,9 @@ void UHadesQuickSlotComponent::NativeOnShortcutActivated(int32 SlotIndex, FInven
 	// The slot's weapon is drawn, or put away if it's the one in hand. An empty slot does nothing.
 	if (HadesInventory->IsInHand(Item))
 	{
+		// It's on its way out only after this, so its slot is looked at again to lose its mark at once.
 		HadesInventory->StowItem(Item);
+		OnShortcutsChanged.Broadcast();
 	}
 	else
 	{
@@ -112,6 +126,11 @@ void UHadesQuickSlotComponent::HandleEquipmentChanged(FInventoryItemHandle Item,
 	{
 		OnShortcutsChanged.Broadcast();
 	}
+}
+
+void UHadesQuickSlotComponent::HandleSwitchStarted(UInventoryWeaponComponent* Component, FInventoryItemHandle Item)
+{
+	OnShortcutsChanged.Broadcast();
 }
 
 #undef LOCTEXT_NAMESPACE

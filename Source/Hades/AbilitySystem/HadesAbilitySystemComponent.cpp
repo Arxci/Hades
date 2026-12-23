@@ -2,6 +2,8 @@
 
 #include "Hades/AbilitySystem/HadesAbility.h"
 
+#include "ModularWeaponsTags.h"
+
 namespace
 {
 	/**
@@ -90,6 +92,10 @@ void UHadesAbilitySystemComponent::ClearAbilityInput()
 			CancelAbilityHandle(Spec.Handle);
 		}
 	}
+
+	// A toggled aim is a weapon's ability, not one of the game's own. What a weapon does by held input ends by itself, as the input is gone.
+	const FGameplayTagContainer Aiming(ModularWeaponsTags::Weapon_Action_Aim);
+	CancelAbilities(&Aiming);
 }
 
 void UHadesAbilitySystemComponent::NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability, bool bWasCancelled)

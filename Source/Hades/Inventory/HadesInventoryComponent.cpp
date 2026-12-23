@@ -5,14 +5,28 @@
 #include "Hades/Hades.h"
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Player/HadesPlayerController.h"
+#include "Hades/Weapons/HadesWeaponComponent.h"
 
 #include "Crafting/InventoryRecipe.h"
 #include "Data/InventoryEquipRules.h"
 #include "Data/InventoryItemDefinition.h"
 #include "Equipment/InventoryEquipmentComponent.h"
 #include "InventorySubsystem.h"
+#include "InventoryWeapon.h"
+#include "ModularWeapon.h"
+#include "ModularWeaponDefinition.h"
 
 #define LOCTEXT_NAMESPACE "HadesInventory"
+
+namespace
+{
+	/** Both hands, the one an item goes to first in front. */
+	const TArray<FGameplayTag>& GetHands()
+	{
+		static const TArray<FGameplayTag> Hands = { FGameplayTag(HadesGameplayTags::Equipment_Slot_Hand_Right), FGameplayTag(HadesGameplayTags::Equipment_Slot_Hand_Left) };
+		return Hands;
+	}
+}
 
 void UHadesInventoryComponent::BeginPlay()
 {
@@ -20,6 +34,11 @@ void UHadesInventoryComponent::BeginPlay()
 	Super::BeginPlay();
 
 	OnCapacityUpgraded.AddUniqueDynamic(this, &ThisClass::HandleCapacityUpgraded);
+
+	if (!FindWeapons())
+	{
+		UE_LOG(LogHadesInventory, Warning, TEXT("[Inventory] %s has no Hades Weapon Component, so it can't take anything in hand. Add one next to its inventory component."), *GetNameSafe(GetOwner()));
+	}
 }
 
 void UHadesInventoryComponent::HandleCapacityUpgraded(UInventoryComponent* Inventory, FGameplayTag ContainerTag, const UInventoryItemDefinition* Upgrade)
@@ -36,22 +55,29 @@ bool UHadesInventoryComponent::DrawItem(FInventoryItemHandle Item)
 	}
 
 	UInventoryEquipmentComponent* Equipment = UInventoryEquipmentComponent::FindEquipmentComponent(GetOwner());
+	UHadesWeaponComponent* Weapons = FindWeapons();
 	const FGameplayTag Hand = ChooseHand(Item);
-	if (!Equipment || !Hand.IsValid() || !OwnsItem(Item))
+	if (!Equipment || !Weapons || !Hand.IsValid() || !OwnsItem(Item) || !Equipment->FindSlotFor(Item).IsValid())
 	{
 		return false;
 	}
 
-	StowItem(GetItemInHand());
-	EInventoryError Error;
-	return Equipment->EquipInPlace(Item, Hand, Error);
+	// One item in hand at a time, so whatever is in the other hand goes, and what's only on its way there.
+	for (const FGameplayTag& OtherHand : GetHands())
+	{
+		if (OtherHand != Hand)
+		{
+			Weapons->PutAwayItem(Weapons->GetItemSwitchingTo(OtherHand));
+			Weapons->PutAwayItem(Equipment->GetEquippedItem(OtherHand));
+		}
+	}
+	return Weapons->SwitchToItem(Item, Hand);
 }
 
 bool UHadesInventoryComponent::StowItem(FInventoryItemHandle Item)
 {
-	UInventoryEquipmentComponent* Equipment = UInventoryEquipmentComponent::FindEquipmentComponent(GetOwner());
-	EInventoryError Error;
-	return Equipment && IsInHand(Item) && Equipment->UnequipItem(Item, Error);
+	UHadesWeaponComponent* Weapons = FindWeapons();
+	return Weapons && IsInHand(Item) && Weapons->PutAwayItem(Item);
 }
 
 bool UHadesInventoryComponent::CanDraw(FInventoryItemHandle Item) const
@@ -67,13 +93,28 @@ bool UHadesInventoryComponent::IsInHand(FInventoryItemHandle Item) const
 FInventoryItemHandle UHadesInventoryComponent::GetItemInHand() const
 {
 	const UInventoryEquipmentComponent* Equipment = UInventoryEquipmentComponent::FindEquipmentComponent(GetOwner());
-	if (!Equipment)
+	const UHadesWeaponComponent* Weapons = FindWeapons();
+	if (Weapons && Weapons->GetItemSwitchingTo().IsSet())
 	{
-		return FInventoryItemHandle();
+		return Weapons->GetItemSwitchingTo();
 	}
 
-	const FInventoryItemHandle Right = Equipment->GetEquippedItem(HadesGameplayTags::Equipment_Slot_Hand_Right);
-	return Right.IsSet() ? Right : Equipment->GetEquippedItem(HadesGameplayTags::Equipment_Slot_Hand_Left);
+	for (const FGameplayTag& Hand : GetHands())
+	{
+		// One that is being put away for good doesn't count, so pressing its quick slot again takes it back out.
+		const FInventoryItemHandle Item = Equipment ? Equipment->GetEquippedItem(Hand) : FInventoryItemHandle();
+		const UModularWeapon* Weapon = Weapons ? Weapons->GetWeaponForItem(Item) : nullptr;
+		if (Item.IsSet() && !(Weapon && Weapon->GetState() == EModularWeaponState::PuttingAway))
+		{
+			return Item;
+		}
+	}
+	return FInventoryItemHandle();
+}
+
+UHadesWeaponComponent* UHadesInventoryComponent::FindWeapons() const
+{
+	return GetOwner() ? GetOwner()->FindComponentByClass<UHadesWeaponComponent>() : nullptr;
 }
 
 // Light source
@@ -101,7 +142,7 @@ FGameplayTag UHadesInventoryComponent::ChooseHand(FInventoryItemHandle Item) con
 	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
 	const UInventoryItemDefinition* Definition = InventorySubsystem ? InventorySubsystem->GetItemDefinition(Item) : nullptr;
 	const UInventoryEquipRules* Rules = Definition ? Definition->EquipRules.Get() : nullptr;
-	for (const FGameplayTag& Hand : { FGameplayTag(HadesGameplayTags::Equipment_Slot_Hand_Right), FGameplayTag(HadesGameplayTags::Equipment_Slot_Hand_Left) })
+	for (const FGameplayTag& Hand : GetHands())
 	{
 		if (Rules && Rules->AllowsSlot(Hand))
 		{
@@ -169,47 +210,31 @@ bool UHadesInventoryComponent::CombineItems(FInventoryItemHandle Item, FInventor
 // Guns
 bool UHadesInventoryComponent::IsGun(FInventoryItemHandle Item) const
 {
-	return FindGun(Item) != nullptr;
+	return GetCapacity(Item) > 0;
 }
 
 bool UHadesInventoryComponent::IsAmmoFor(FInventoryItemHandle Gun, FInventoryItemHandle Ammo) const
 {
-	// An empty Ammo query would match every item, the gun included, so a gun without one loads nothing. Guns never load guns.
-	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
-	const FHadesGun* GunData = FindGun(Gun);
-	return InventorySubsystem && GunData && !GunData->Ammo.IsEmpty() && Ammo.IsSet() && Ammo != Gun && !IsGun(Ammo)
-		&& InventorySubsystem->MatchesQuery(Ammo, GunData->Ammo);
+	const UHadesWeaponComponent* Weapons = FindWeapons();
+	return Weapons && Weapons->IsAmmoForItem(Gun, Ammo);
 }
 
 int32 UHadesInventoryComponent::GetLoadedRounds(FInventoryItemHandle Gun) const
 {
-	// The gun's own once it's been fired or loaded, or else its definition's: what it's found with.
-	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
-	return InventorySubsystem && IsGun(Gun) ? FMath::Max(0, FMath::RoundToInt32(InventorySubsystem->GetTagValue(Gun, HadesGameplayTags::Item_Stat_Rounds))) : 0;
+	const UHadesWeaponComponent* Weapons = FindWeapons();
+	return Weapons ? Weapons->GetItemRounds(Gun) : 0;
 }
 
 int32 UHadesInventoryComponent::GetCapacity(FInventoryItemHandle Gun) const
 {
-	// Effective, so attachments count, as item widgets and details panels read it.
-	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
-	return InventorySubsystem && IsGun(Gun) ? FMath::Max(0, FMath::RoundToInt32(InventorySubsystem->GetEffectiveTagValue(Gun, HadesGameplayTags::Item_Stat_Capacity))) : 0;
+	const UHadesWeaponComponent* Weapons = FindWeapons();
+	return Weapons ? Weapons->GetItemMagazineSize(Gun) : 0;
 }
 
 int32 UHadesInventoryComponent::GetSpareRounds(FInventoryItemHandle Gun) const
 {
-	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
-	const FHadesGun* GunData = FindGun(Gun);
-	if (!InventorySubsystem || !GunData || GunData->Ammo.IsEmpty())
-	{
-		return 0;
-	}
-
-	int32 Spare = 0;
-	for (const FInventoryItemHandle& Stack : FindItems(GunData->Ammo))
-	{
-		Spare += IsAmmoFor(Gun, Stack) ? InventorySubsystem->GetItemCount(Stack) : 0;
-	}
-	return Spare;
+	const UHadesWeaponComponent* Weapons = FindWeapons();
+	return Weapons ? Weapons->GetItemSpareRounds(Gun) : 0;
 }
 
 bool UHadesInventoryComponent::ReloadGun(FInventoryItemHandle Gun)
@@ -220,48 +245,31 @@ bool UHadesInventoryComponent::ReloadGun(FInventoryItemHandle Gun)
 bool UHadesInventoryComponent::LoadGun(FInventoryItemHandle Gun, FInventoryItemHandle PreferredAmmo)
 {
 	UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
-	const FHadesGun* GunData = FindGun(Gun);
-	if (!InventorySubsystem || !GunData || !OwnsItem(Gun))
-	{
-		return false;
-	}
-
-	const int32 Capacity = GetCapacity(Gun);
-	if (Capacity <= 0 || GunData->Ammo.IsEmpty())
-	{
-		UE_LOG(LogHadesInventory, Warning, TEXT("[Inventory] %s can't be loaded: give its definition an Item.Stat.Capacity tag value, and its Hades Gun fragment the Ammo that loads it."),
-			*GetNameSafe(InventorySubsystem->GetItemDefinition(Gun)));
-		return false;
-	}
-
-	const int32 Loaded = GetLoadedRounds(Gun);
-	const int32 Wanted = Capacity - Loaded;
-	if (Wanted <= 0)
+	UHadesWeaponComponent* Weapons = FindWeapons();
+	if (!InventorySubsystem || !Weapons || !OwnsItem(Gun))
 	{
 		return false;
 	}
 
 	// The stack the player chose first, then any other ammo for it.
-	TArray<FInventoryItemHandle> Stacks = FindItems(GunData->Ammo);
-	if (IsAmmoFor(Gun, PreferredAmmo) && OwnsItem(PreferredAmmo))
+	TArray<FInventoryItemHandle> Stacks = FindItems(FInventoryItemQuery()).FilterByPredicate([&](const FInventoryItemHandle& Stack)
 	{
-		Stacks.Remove(PreferredAmmo);
+		return IsAmmoFor(Gun, Stack);
+	});
+	if (Stacks.Remove(PreferredAmmo) > 0)
+	{
 		Stacks.Insert(PreferredAmmo, 0);
 	}
 
-	// One change: the rounds go in only as the ammo comes out, or neither happens.
-	FInventoryRegistry& Registry = InventorySubsystem->GetRegistry();
-	int32 Taken = 0;
-	const EInventoryError Error = Registry.RunTransaction([&]() -> EInventoryError
+	// One change, however many stacks it takes.
+	const EInventoryError Error = InventorySubsystem->GetRegistry().RunTransaction([&]() -> EInventoryError
 	{
+		int32 Loaded = 0;
 		for (const FInventoryItemHandle& Stack : Stacks)
 		{
-			if (Taken < Wanted && IsAmmoFor(Gun, Stack))
-			{
-				Taken += Registry.RemoveItem(Stack, FMath::Min(Wanted - Taken, InventorySubsystem->GetItemCount(Stack)));
-			}
+			Loaded += Weapons->LoadWeaponFromStack(Gun, Stack);
 		}
-		return Taken > 0 ? Registry.SetTagValue(Gun, HadesGameplayTags::Item_Stat_Rounds, static_cast<float>(Loaded + Taken)) : EInventoryError::MissingIngredients;
+		return Loaded > 0 ? EInventoryError::None : EInventoryError::MissingIngredients;
 	});
 	return Error == EInventoryError::None;
 }
@@ -269,19 +277,16 @@ bool UHadesInventoryComponent::LoadGun(FInventoryItemHandle Gun, FInventoryItemH
 bool UHadesInventoryComponent::SpendRounds(FInventoryItemHandle Gun, int32 Count)
 {
 	UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
+	const UInventoryItemDefinition* Definition = InventorySubsystem ? InventorySubsystem->GetItemDefinition(Gun) : nullptr;
+	const FInventoryWeapon* WeaponFragment = Definition ? Definition->FindFragment<FInventoryWeapon>() : nullptr;
 	const int32 Loaded = GetLoadedRounds(Gun);
-	if (!InventorySubsystem || !IsGun(Gun) || Count <= 0 || Count > Loaded)
+	if (!WeaponFragment || Count <= 0 || Count > Loaded)
 	{
 		return false;
 	}
-	return InventorySubsystem->SetTagValue(Gun, HadesGameplayTags::Item_Stat_Rounds, static_cast<float>(Loaded - Count));
-}
 
-const FHadesGun* UHadesInventoryComponent::FindGun(FInventoryItemHandle Item) const
-{
-	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
-	const UInventoryItemDefinition* Definition = InventorySubsystem ? InventorySubsystem->GetItemDefinition(Item) : nullptr;
-	return Definition ? Definition->FindFragment<FHadesGun>() : nullptr;
+	// With rounds loaded, its weapon has a magazine, and that one says where the item keeps them.
+	return InventorySubsystem->SetTagValue(Gun, WeaponFragment->Weapon->Magazines[0].Rounds, static_cast<float>(Loaded - Count));
 }
 
 FInventoryItemHandle UHadesInventoryComponent::FindGunLoadedBy(FInventoryItemHandle Item, FInventoryItemHandle Other) const

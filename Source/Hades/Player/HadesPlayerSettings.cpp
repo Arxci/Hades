@@ -78,6 +78,90 @@ namespace
 			}
 			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Screen Effects is %.2f."), Settings->GetScreenEffects());
 		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CameraShakeCommand(
+		TEXT("Hades.CameraShake"),
+		TEXT("How strong camera shakes are: the local player's Camera Shake setting. Give a number from 0 to 1; nothing logs the setting."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Camera Shake"));
+			if (!Settings)
+			{
+				return;
+			}
+
+			if (!Args.IsEmpty())
+			{
+				Settings->SetCameraShake(FCString::Atof(*Args[0]));
+			}
+			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Camera Shake is %.2f."), Settings->GetCameraShake());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CrosshairCommand(
+		TEXT("Hades.Crosshair"),
+		TEXT("When the crosshair shows: the local player's Crosshair setting. Give WhileAiming, Always or Off; nothing logs the setting."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Crosshair"));
+			if (!Settings)
+			{
+				return;
+			}
+
+			const UEnum* Choices = StaticEnum<EHadesCrosshair>();
+			if (!Args.IsEmpty())
+			{
+				const int64 Choice = Choices->GetValueByNameString(Args[0]);
+				if (Choice == INDEX_NONE)
+				{
+					UE_LOG(LogHadesUI, Warning, TEXT("[Settings] Crosshair can't be %s. Give WhileAiming, Always or Off."), *Args[0]);
+					return;
+				}
+				Settings->SetCrosshair(static_cast<EHadesCrosshair>(Choice));
+			}
+			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Crosshair is %s."), *Choices->GetNameStringByValue(static_cast<int64>(Settings->GetCrosshair())));
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CrosshairColorCommand(
+		TEXT("Hades.Crosshair.Color"),
+		TEXT("The crosshair's color: the local player's Crosshair Color setting. Give red, green and blue from 0 to 1, such as 0 1 0; nothing logs the setting."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Crosshair Color"));
+			if (!Settings)
+			{
+				return;
+			}
+
+			if (Args.Num() >= 3)
+			{
+				Settings->SetCrosshairColor(FLinearColor(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]), FCString::Atof(*Args[2])));
+			}
+			else if (!Args.IsEmpty())
+			{
+				UE_LOG(LogHadesUI, Warning, TEXT("[Settings] Crosshair Color needs red, green and blue from 0 to 1, such as 0 1 0."));
+				return;
+			}
+			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Crosshair Color is %s."), *Settings->GetCrosshairColor().ToString());
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs CrosshairSizeCommand(
+		TEXT("Hades.Crosshair.Size"),
+		TEXT("How large the crosshair is: the local player's Crosshair Size setting. Give a number from 0.5 to 2; nothing logs the setting."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Crosshair Size"));
+			if (!Settings)
+			{
+				return;
+			}
+
+			if (!Args.IsEmpty())
+			{
+				Settings->SetCrosshairSize(FCString::Atof(*Args[0]));
+			}
+			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Crosshair Size is %.2f."), Settings->GetCrosshairSize());
+		}));
 }
 #endif // !UE_BUILD_SHIPPING
 
@@ -133,5 +217,38 @@ void UHadesPlayerSettings::SetScreenEffects(float NewScreenEffects)
 	{
 		ScreenEffects = NewScreenEffects;
 		OnScreenEffectsChanged.Broadcast(NewScreenEffects);
+	}
+}
+
+void UHadesPlayerSettings::SetCameraShake(float NewCameraShake)
+{
+	CameraShake = FMath::Clamp(NewCameraShake, 0.0f, 1.0f);
+}
+
+void UHadesPlayerSettings::SetCrosshair(EHadesCrosshair NewCrosshair)
+{
+	if (Crosshair != NewCrosshair)
+	{
+		Crosshair = NewCrosshair;
+		OnCrosshairChanged.Broadcast();
+	}
+}
+
+void UHadesPlayerSettings::SetCrosshairColor(FLinearColor NewColor)
+{
+	if (CrosshairColor != NewColor)
+	{
+		CrosshairColor = NewColor;
+		OnCrosshairChanged.Broadcast();
+	}
+}
+
+void UHadesPlayerSettings::SetCrosshairSize(float NewSize)
+{
+	NewSize = FMath::Clamp(NewSize, 0.5f, 2.0f);
+	if (CrosshairSize != NewSize)
+	{
+		CrosshairSize = NewSize;
+		OnCrosshairChanged.Broadcast();
 	}
 }

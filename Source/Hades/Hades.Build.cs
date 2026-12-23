@@ -12,7 +12,7 @@ public class Hades : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] { "CommonUI", "CommonInput", "CommonGame", "AsyncMixin", "ModularGameplayActors", "DeveloperSettings" });
 
-		PublicDependencyModuleNames.AddRange(new string[] { "ModularInventory", "ModularInventoryUI", "ModularUI", "ModularVitals", "ModularVitalsUI" });
+		PublicDependencyModuleNames.AddRange(new string[] { "ModularDamage", "ModularInventory", "ModularInventoryUI", "ModularInventoryWeapons", "ModularUI", "ModularVitals", "ModularVitalsUI", "ModularWeapons", "ModularWeaponsUI" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 

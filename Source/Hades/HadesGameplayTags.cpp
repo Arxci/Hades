@@ -37,6 +37,9 @@ namespace HadesGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickSlot_3, "Input.QuickSlot.3");
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickSlot_4, "Input.QuickSlot.4");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_QuickHeal, "Input.QuickHeal", "Uses the best healing item the player carries.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_Fire, "Input.Fire", "Attacks with the weapon in hand: fires a gun, swings a knife, throws a grenade.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_Aim, "Input.Aim", "Aims the weapon in hand, held or toggled as the player's settings say.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Input_Reload, "Input.Reload", "Reloads the weapon in hand.");
 
 	UE_DEFINE_GAMEPLAY_TAG(Container_Inventory,  "Container.Inventory");
 	UE_DEFINE_GAMEPLAY_TAG(Container_KeyItems, "Container.KeyItems");

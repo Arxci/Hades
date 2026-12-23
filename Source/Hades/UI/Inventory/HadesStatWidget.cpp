@@ -41,17 +41,14 @@ bool UHadesStatWidget::ResolveCustomValue_Implementation(const FInventoryStatDis
 {
 	if (Display.Tag == HadesGameplayTags::Item_Stat_SpareRounds)
 	{
-		// Counted from the player's inventory, and for a gun only: nothing else has rounds to load. A gun with none left to load reads 0.
+		// Counted from the player's inventory, and for a gun only: nothing else has rounds to load. A gun with none left to load reads 0, and one
+		// whose rounds never run out has no number to show.
 		const UHadesInventoryComponent* Inventory = Cast<UHadesInventoryComponent>(UInventoryComponent::FindInventoryComponent(GetOwningPlayerPawn()));
 		const FInventoryItemHandle Gun = GetItem();
+		const int32 SpareRounds = Inventory && Inventory->IsGun(Gun) ? Inventory->GetSpareRounds(Gun) : INDEX_NONE;
+		OutValue = static_cast<float>(FMath::Max(SpareRounds, 0));
 		OutMax = 0.0f;
-		if (!Inventory || !Inventory->IsGun(Gun))
-		{
-			OutValue = 0.0f;
-			return false;
-		}
-		OutValue = static_cast<float>(Inventory->GetSpareRounds(Gun));
-		return true;
+		return SpareRounds != INDEX_NONE;
 	}
 
 	return Super::ResolveCustomValue_Implementation(Display, OutValue, OutMax);

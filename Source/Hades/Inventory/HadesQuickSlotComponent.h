@@ -9,6 +9,7 @@
 class UHadesInventoryComponent;
 class UInputAction;
 class UInventoryEquipmentComponent;
+class UInventoryWeaponComponent;
 
 
 /**
@@ -50,8 +51,15 @@ private:
 	UFUNCTION()
 	void HandleEquipmentChanged(FInventoryItemHandle Item, FGameplayTag Slot);
 
+	/** The slot the player chose is marked as they press it, while the weapon in hand is still being put away. */
+	UFUNCTION()
+	void HandleSwitchStarted(UInventoryWeaponComponent* Component, FInventoryItemHandle Item);
+
 	UHadesInventoryComponent* GetHadesInventory() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInventoryEquipmentComponent> Equipment;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInventoryWeaponComponent> Weapons;
 };

@@ -24,8 +24,8 @@ protected:
 	virtual float GetTargetAlpha() override;
 	//~ End UCameraModifier Interface
 
-	/** Blends in while the view target has this tag, over Alpha In Time and Alpha Out Time. */
-	UPROPERTY(EditDefaultsOnly, Category = "FOV", meta = (Categories = "Character.State"))
+	/** Blends in while the view target has this tag, such as Weapon.Action.Aim, over Alpha In Time and Alpha Out Time. */
+	UPROPERTY(EditDefaultsOnly, Category = "FOV", meta = (Categories = "Character.State,Weapon.Action"))
 	FGameplayTag ActiveTag;
 
 	UPROPERTY(EditDefaultsOnly, Category = "FOV", meta = (Units = "deg"))

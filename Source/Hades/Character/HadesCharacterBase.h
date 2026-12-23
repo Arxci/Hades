@@ -17,6 +17,7 @@ class UGameplayEffect;
 class UHadesAbilitySystemComponent;
 class UHadesMovementSet;
 class UHadesCharacterMovementComponent;
+class UModularDamageSet;
 class UModularHealthSet;
 class UModularVitalsComponent;
 
@@ -94,6 +95,10 @@ private:
 	/** Health and Max Health, which widgets such as the inventory's condition panel show. Registered as Movement Set is. */
 	UPROPERTY()
 	TObjectPtr<UModularHealthSet> HealthSet;
+
+	/** Damage Dealt and Taken, Healing Dealt and Taken: multipliers effects change for bonuses and resistances. Registered as Movement Set is. */
+	UPROPERTY()
+	TObjectPtr<UModularDamageSet> DamageSet;
 
 	/** Calls On Death when health empties. */
 	UFUNCTION()
