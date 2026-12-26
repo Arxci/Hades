@@ -37,6 +37,7 @@ namespace ModularWeaponTestTags
 	extern FGameplayTag Action_Heavy;
 	extern FGameplayTag Action_Inspect;
 	extern FGameplayTag State_Crouching;
+	extern FGameplayTag State_Walking;
 
 	void AddTags();
 }

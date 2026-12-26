@@ -9,6 +9,7 @@ namespace HadesGameplayTags
 
 	HADES_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_State_Running);
 	HADES_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_State_Crouching);
+	HADES_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_State_Moving);
 
 	HADES_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Interactable_State_Nearby);
 	HADES_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Interactable_State_Focused);

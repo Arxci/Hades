@@ -38,6 +38,17 @@ void UHadesCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick
 	RelativeAcceleration = MaxAccel > UE_SMALL_NUMBER
 		? GetOwner()->GetActorQuat().UnrotateVector(MeasuredAcceleration.GetClampedToMaxSize(MaxAccel) / MaxAccel)
 		: FVector::ZeroVector;
+
+	UpdateMoving();
+}
+
+void UHadesCharacterMovementComponent::StopMovementImmediately()
+{
+	Super::StopMovementImmediately();
+
+	// Now, as it may never move again.
+	StopRunning();
+	UpdateMoving();
 }
 
 void UHadesCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
@@ -105,6 +116,23 @@ void UHadesCharacterMovementComponent::StopRunning()
 	if (AHadesCharacterBase* HadesOwner = Cast<AHadesCharacterBase>(GetCharacterOwner()))
 	{
 		HadesOwner->OnEndRun();
+	}
+}
+
+void UHadesCharacterMovementComponent::UpdateMoving()
+{
+	// Slower than this, braking brings a character to a stop, so what's left counts as standing.
+	const bool bNowMoving = Velocity.SizeSquared() > FMath::Square(BRAKE_TO_STOP_VELOCITY);
+	if (bIsMoving == bNowMoving)
+	{
+		return;
+	}
+
+	bIsMoving = bNowMoving;
+
+	if (AHadesCharacterBase* HadesOwner = Cast<AHadesCharacterBase>(GetCharacterOwner()))
+	{
+		HadesOwner->OnMovingChanged(bIsMoving);
 	}
 }
 

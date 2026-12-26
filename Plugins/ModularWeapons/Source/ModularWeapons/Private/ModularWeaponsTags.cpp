@@ -7,5 +7,7 @@ namespace ModularWeaponsTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Weapon_Action_Reload, "Weapon.Action.Reload", "Loading a weapon. The user has it while the reload runs.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Weapon_Action_Aim, "Weapon.Action.Aim", "Aiming with a weapon. The user has it for as long as they aim, for what goes by it, such as less spread.");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Weapon_State_Aimed, "Weapon.State.Aimed", "The weapon is up: the user aims, and the Raise Time of the Aim has passed. Put it in an attack's User Requirements for a weapon that only fires then.");
+
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Cheat_EndlessAmmo, "ModularWeapons.Cheat.EndlessAmmo", "No attack uses up rounds while the user has this tag. The console command ModularWeapons.EndlessAmmo adds it; it works only outside shipping builds.");
 }

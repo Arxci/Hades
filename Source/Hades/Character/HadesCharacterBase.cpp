@@ -33,6 +33,17 @@ UAbilitySystemComponent* AHadesCharacterBase::GetAbilitySystemComponent() const
 	return HadesAbilitySystemComponent;
 }
 
+void AHadesCharacterBase::UnPossessed()
+{
+	// Without a controller, Unreal doesn't move it anymore, not even to a stop, so it would count as moving for good.
+	if (HadesCharacterMovement && !HadesCharacterMovement->bRunPhysicsWithNoController)
+	{
+		HadesCharacterMovement->StopMovementImmediately();
+	}
+
+	Super::UnPossessed();
+}
+
 void AHadesCharacterBase::NotifyControllerChanged()
 {
 	Super::NotifyControllerChanged();
@@ -118,6 +129,14 @@ void AHadesCharacterBase::OnEndRun()
 	}
 
 	K2_OnEndRun();
+}
+
+void AHadesCharacterBase::OnMovingChanged(bool bNowMoving)
+{
+	if (HadesAbilitySystemComponent)
+	{
+		HadesAbilitySystemComponent->SetLooseGameplayTagCount(HadesGameplayTags::Character_State_Moving, bNowMoving ? 1 : 0);
+	}
 }
 
 void AHadesCharacterBase::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)

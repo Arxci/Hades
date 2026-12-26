@@ -4,166 +4,185 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/UnrealType.h"
 
 #include "Hades/Hades.h"
+#include "Hades/HadesGameplayTags.h"
 #include "Hades/Player/HadesPlayerSettingsSubsystem.h"
+
+namespace
+{
+	/** Seconds from a change to its save, so several in a row are one save, such as those of a slider that the player drags. */
+	constexpr float SettingsSaveDelay = 1.0f;
+}
 
 // Console commands, to try the settings before a settings screen offers them.
 #if !UE_BUILD_SHIPPING
 namespace
 {
-	/** The first local player's settings, or null with a warning that names the setting the command was for. */
-	UHadesPlayerSettings* FindSettingsForCommand(UWorld* World, const TCHAR* SettingName)
+	/** What a setting is now, in words. */
+	using FSettingReader = TFunction<FString(const UHadesPlayerSettings&)>;
+
+	/** Sets a setting to what was typed. False when it can't be that. */
+	using FSettingWriter = TFunction<bool(UHadesPlayerSettings&, const FString&)>;
+
+	/** The first local player's settings, or null with a warning. */
+	UHadesPlayerSettings* FindSettingsForCommand(const UWorld* World)
 	{
-		APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+		const APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
 		UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(Player ? Player->GetLocalPlayer() : nullptr);
 		if (!Settings)
 		{
-			UE_LOG(LogHadesUI, Warning, TEXT("[Settings] There is no local player whose %s setting could be changed."), SettingName);
+			UE_LOG(LogHadesUI, Warning, TEXT("[Settings] There is no local player whose settings could be changed."));
 		}
 		return Settings;
 	}
 
-	/** Turns one of the local player's on-or-off settings on or off from the console: 1 turns it on, 0 turns it off, nothing toggles it. */
-	void RunPlayerSettingCommand(const TArray<FString>& Args, UWorld* World, const TCHAR* SettingName, bool (UHadesPlayerSettings::*Getter)() const, void (UHadesPlayerSettings::*Setter)(bool))
+	/** A command for one of the settings. It logs what the setting is, after it was set to what was typed, if anything was. */
+	FAutoConsoleCommandWithWorldAndArgs MakeSettingCommand(const TCHAR* Command, const TCHAR* SettingName, const TCHAR* Help, FSettingReader Read, FSettingWriter Write)
 	{
-		UHadesPlayerSettings* Settings = FindSettingsForCommand(World, SettingName);
-		if (!Settings)
-		{
-			return;
-		}
-
-		(Settings->*Setter)(Args.IsEmpty() ? !(Settings->*Getter)() : FCString::Atoi(*Args[0]) != 0);
-		UE_LOG(LogHadesUI, Log, TEXT("[Settings] %s is %s."), SettingName, (Settings->*Getter)() ? TEXT("on") : TEXT("off"));
+		return FAutoConsoleCommandWithWorldAndArgs(Command, Help, FConsoleCommandWithWorldAndArgsDelegate::CreateLambda(
+			[SettingName, Help, Read = MoveTemp(Read), Write = MoveTemp(Write)](const TArray<FString>& Args, UWorld* World)
+			{
+				UHadesPlayerSettings* Settings = FindSettingsForCommand(World);
+				if (Settings && !Args.IsEmpty() && !Write(*Settings, Args[0]))
+				{
+					UE_LOG(LogHadesUI, Warning, TEXT("[Settings] %s can't be %s. %s"), SettingName, *Args[0], Help);
+				}
+				else if (Settings)
+				{
+					UE_LOG(LogHadesUI, Log, TEXT("[Settings] %s is %s."), SettingName, *Read(*Settings));
+				}
+			}));
 	}
 
-	FAutoConsoleCommandWithWorldAndArgs AlwaysShowQuickSlotsCommand(
-		TEXT("Hades.QuickSlots.AlwaysShow"),
-		TEXT("Keeps the quick slots on the HUD all the time: the local player's Always Show Quick Slots setting. 1 turns it on, 0 turns it off, nothing toggles it."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			RunPlayerSettingCommand(Args, World, TEXT("Always Show Quick Slots"), &UHadesPlayerSettings::GetAlwaysShowQuickSlots, &UHadesPlayerSettings::SetAlwaysShowQuickSlots);
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs AlwaysShowAmmoCounterCommand(
-		TEXT("Hades.AmmoCounter.AlwaysShow"),
-		TEXT("Keeps the ammo counter on the HUD while a gun is in hand: the local player's Always Show Ammo Counter setting. 1 turns it on, 0 turns it off, nothing toggles it."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			RunPlayerSettingCommand(Args, World, TEXT("Always Show Ammo Counter"), &UHadesPlayerSettings::GetAlwaysShowAmmoCounter, &UHadesPlayerSettings::SetAlwaysShowAmmoCounter);
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs HintsCommand(
-		TEXT("Hades.Hints"),
-		TEXT("Shows or hides teaching prompts, such as the heal prompt: the local player's Hints setting. 1 turns them on, 0 turns them off, nothing toggles them."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			RunPlayerSettingCommand(Args, World, TEXT("Hints"), &UHadesPlayerSettings::GetShowHints, &UHadesPlayerSettings::SetShowHints);
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs ScreenEffectsCommand(
-		TEXT("Hades.ScreenEffects"),
-		TEXT("How strong full-screen effects are, such as the low-health look: the local player's Screen Effects setting. Give a number from 0 to 1; nothing logs the setting."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Screen Effects"));
-			if (!Settings)
+	/** A command for a setting with a few choices, which are typed by name. */
+	template<typename ChoiceType>
+	FAutoConsoleCommandWithWorldAndArgs MakeChoiceCommand(const TCHAR* Command, const TCHAR* SettingName, const TCHAR* Help,
+		ChoiceType (UHadesPlayerSettings::*Getter)() const, void (UHadesPlayerSettings::*Setter)(ChoiceType))
+	{
+		return MakeSettingCommand(Command, SettingName, Help,
+			[Getter](const UHadesPlayerSettings& Settings)
 			{
-				return;
-			}
-
-			if (!Args.IsEmpty())
+				return StaticEnum<ChoiceType>()->GetNameStringByValue(static_cast<int64>((Settings.*Getter)()));
+			},
+			[Setter](UHadesPlayerSettings& Settings, const FString& Typed)
 			{
-				Settings->SetScreenEffects(FCString::Atof(*Args[0]));
-			}
-			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Screen Effects is %.2f."), Settings->GetScreenEffects());
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs CameraShakeCommand(
-		TEXT("Hades.CameraShake"),
-		TEXT("How strong camera shakes are: the local player's Camera Shake setting. Give a number from 0 to 1; nothing logs the setting."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Camera Shake"));
-			if (!Settings)
-			{
-				return;
-			}
-
-			if (!Args.IsEmpty())
-			{
-				Settings->SetCameraShake(FCString::Atof(*Args[0]));
-			}
-			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Camera Shake is %.2f."), Settings->GetCameraShake());
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs CrosshairCommand(
-		TEXT("Hades.Crosshair"),
-		TEXT("When the crosshair shows: the local player's Crosshair setting. Give WhileAiming, Always or Off; nothing logs the setting."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Crosshair"));
-			if (!Settings)
-			{
-				return;
-			}
-
-			const UEnum* Choices = StaticEnum<EHadesCrosshair>();
-			if (!Args.IsEmpty())
-			{
-				const int64 Choice = Choices->GetValueByNameString(Args[0]);
+				const int64 Choice = StaticEnum<ChoiceType>()->GetValueByNameString(Typed);
 				if (Choice == INDEX_NONE)
 				{
-					UE_LOG(LogHadesUI, Warning, TEXT("[Settings] Crosshair can't be %s. Give WhileAiming, Always or Off."), *Args[0]);
-					return;
+					return false;
 				}
-				Settings->SetCrosshair(static_cast<EHadesCrosshair>(Choice));
-			}
-			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Crosshair is %s."), *Choices->GetNameStringByValue(static_cast<int64>(Settings->GetCrosshair())));
-		}));
+				(Settings.*Setter)(static_cast<ChoiceType>(Choice));
+				return true;
+			});
+	}
 
-	FAutoConsoleCommandWithWorldAndArgs CrosshairColorCommand(
-		TEXT("Hades.Crosshair.Color"),
-		TEXT("The crosshair's color: the local player's Crosshair Color setting. Give red, green and blue from 0 to 1, such as 0 1 0; nothing logs the setting."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	/** A command for a setting that is a number. */
+	FAutoConsoleCommandWithWorldAndArgs MakeNumberCommand(const TCHAR* Command, const TCHAR* SettingName, const TCHAR* Help,
+		float (UHadesPlayerSettings::*Getter)() const, void (UHadesPlayerSettings::*Setter)(float))
+	{
+		return MakeSettingCommand(Command, SettingName, Help,
+			[Getter](const UHadesPlayerSettings& Settings)
+			{
+				return FString::SanitizeFloat((Settings.*Getter)());
+			},
+			[Setter](UHadesPlayerSettings& Settings, const FString& Typed)
+			{
+				if (!Typed.IsNumeric())
+				{
+					return false;
+				}
+				(Settings.*Setter)(FCString::Atof(*Typed));
+				return true;
+			});
+	}
+
+	/** A command for a setting that is one of two words, such as On and Off. */
+	FAutoConsoleCommandWithWorldAndArgs MakeSwitchCommand(const TCHAR* Command, const TCHAR* SettingName, const TCHAR* Help, const TCHAR* OnWord, const TCHAR* OffWord,
+		TFunction<bool(const UHadesPlayerSettings&)> IsOn, TFunction<void(UHadesPlayerSettings&, bool)> SetOn)
+	{
+		return MakeSettingCommand(Command, SettingName, Help,
+			[OnWord, OffWord, IsOn = MoveTemp(IsOn)](const UHadesPlayerSettings& Settings)
+			{
+				return FString(IsOn(Settings) ? OnWord : OffWord);
+			},
+			[OnWord, OffWord, SetOn = MoveTemp(SetOn)](UHadesPlayerSettings& Settings, const FString& Typed)
+			{
+				const bool bOn = Typed.Equals(OnWord, ESearchCase::IgnoreCase);
+				if (!bOn && !Typed.Equals(OffWord, ESearchCase::IgnoreCase))
+				{
+					return false;
+				}
+				SetOn(Settings, bOn);
+				return true;
+			});
+	}
+
+	/** A command for an input that is held or toggled. The tag is only read as the command runs, as it may not be there yet when the command is made. */
+	FAutoConsoleCommandWithWorldAndArgs MakeInputCommand(const TCHAR* Command, const TCHAR* SettingName, const TCHAR* Help, const FNativeGameplayTag* InputTag)
+	{
+		return MakeSwitchCommand(Command, SettingName, Help, TEXT("Toggle"), TEXT("Hold"),
+			[InputTag](const UHadesPlayerSettings& Settings) { return Settings.IsInputToggleEnabled(*InputTag); },
+			[InputTag](UHadesPlayerSettings& Settings, bool bToggle) { Settings.SetInputToggleEnabled(*InputTag, bToggle); });
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs AimCommand = MakeInputCommand(TEXT("Hades.Aim"), TEXT("Aim"),
+		TEXT("The player's Aim setting: Hold or Toggle. Nothing logs it."), &HadesGameplayTags::Input_Aim);
+
+	FAutoConsoleCommandWithWorldAndArgs RunCommand = MakeInputCommand(TEXT("Hades.Run"), TEXT("Run"),
+		TEXT("The player's Run setting: Hold or Toggle. Nothing logs it."), &HadesGameplayTags::Input_Run);
+
+	FAutoConsoleCommandWithWorldAndArgs CrouchCommand = MakeInputCommand(TEXT("Hades.Crouch"), TEXT("Crouch"),
+		TEXT("The player's Crouch setting: Hold or Toggle. Nothing logs it."), &HadesGameplayTags::Input_Crouch);
+
+	FAutoConsoleCommandWithWorldAndArgs AmmoCounterCommand = MakeChoiceCommand(TEXT("Hades.AmmoCounter"), TEXT("Ammo Counter"),
+		TEXT("The player's Ammo Counter setting: Off, WhenUsed or Always. Nothing logs it."), &UHadesPlayerSettings::GetAmmoCounter, &UHadesPlayerSettings::SetAmmoCounter);
+
+	FAutoConsoleCommandWithWorldAndArgs QuickSlotsCommand = MakeChoiceCommand(TEXT("Hades.QuickSlots"), TEXT("Quick Slots"),
+		TEXT("The player's Quick Slots setting: Off, WhenUsed or Always. Nothing logs it."), &UHadesPlayerSettings::GetQuickSlots, &UHadesPlayerSettings::SetQuickSlots);
+
+	FAutoConsoleCommandWithWorldAndArgs HintsCommand = MakeSwitchCommand(TEXT("Hades.Hints"), TEXT("Hints"),
+		TEXT("The player's Hints setting, for teaching prompts such as the heal prompt: On or Off. Nothing logs it."), TEXT("On"), TEXT("Off"),
+		[](const UHadesPlayerSettings& Settings) { return Settings.GetShowHints(); },
+		[](UHadesPlayerSettings& Settings, bool bShow) { Settings.SetShowHints(bShow); });
+
+	FAutoConsoleCommandWithWorldAndArgs ScreenEffectsCommand = MakeNumberCommand(TEXT("Hades.ScreenEffects"), TEXT("Screen Effects"),
+		TEXT("The player's Screen Effects setting, for effects such as the low-health look: a number from 0 to 1. Nothing logs it."),
+		&UHadesPlayerSettings::GetScreenEffects, &UHadesPlayerSettings::SetScreenEffects);
+
+	FAutoConsoleCommandWithWorldAndArgs CameraShakeCommand = MakeNumberCommand(TEXT("Hades.CameraShake"), TEXT("Camera Shake"),
+		TEXT("The player's Camera Shake setting: a number from 0 to 1. Nothing logs it."), &UHadesPlayerSettings::GetCameraShake, &UHadesPlayerSettings::SetCameraShake);
+
+	FAutoConsoleCommandWithWorldAndArgs CrosshairCommand = MakeChoiceCommand(TEXT("Hades.Crosshair"), TEXT("Crosshair"),
+		TEXT("The player's Crosshair setting: Off or WhileAiming. Nothing logs it."), &UHadesPlayerSettings::GetCrosshair, &UHadesPlayerSettings::SetCrosshair);
+
+	FAutoConsoleCommandWithWorldAndArgs CenterDotCommand = MakeChoiceCommand(TEXT("Hades.CenterDot"), TEXT("Center Dot"),
+		TEXT("The player's Center Dot setting: Off, WhileAiming or Always. Nothing logs it."), &UHadesPlayerSettings::GetCenterDot, &UHadesPlayerSettings::SetCenterDot);
+
+	FAutoConsoleCommandWithWorldAndArgs CrosshairColorCommand = MakeChoiceCommand(TEXT("Hades.Crosshair.Color"), TEXT("Crosshair Color"),
+		TEXT("The player's Crosshair Color setting: White, Yellow, Green, Cyan or Pink. Nothing logs it."),
+		&UHadesPlayerSettings::GetCrosshairColor, &UHadesPlayerSettings::SetCrosshairColor);
+
+	FAutoConsoleCommandWithWorldAndArgs CrosshairSizeCommand = MakeNumberCommand(TEXT("Hades.Crosshair.Size"), TEXT("Crosshair Size"),
+		TEXT("The player's Crosshair Size setting: a number from 1 to 2. Nothing logs it."), &UHadesPlayerSettings::GetCrosshairSize, &UHadesPlayerSettings::SetCrosshairSize);
+
+	FAutoConsoleCommandWithWorld ResetSettingsCommand(TEXT("Hades.ResetSettings"), TEXT("Sets all of the player's settings back to how the game starts."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
-			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Crosshair Color"));
-			if (!Settings)
+			if (UHadesPlayerSettings* Settings = FindSettingsForCommand(World))
 			{
-				return;
+				Settings->ResetToDefault();
+				UE_LOG(LogHadesUI, Log, TEXT("[Settings] All settings are back to how the game starts."));
 			}
-
-			if (Args.Num() >= 3)
-			{
-				Settings->SetCrosshairColor(FLinearColor(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]), FCString::Atof(*Args[2])));
-			}
-			else if (!Args.IsEmpty())
-			{
-				UE_LOG(LogHadesUI, Warning, TEXT("[Settings] Crosshair Color needs red, green and blue from 0 to 1, such as 0 1 0."));
-				return;
-			}
-			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Crosshair Color is %s."), *Settings->GetCrosshairColor().ToString());
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs CrosshairSizeCommand(
-		TEXT("Hades.Crosshair.Size"),
-		TEXT("How large the crosshair is: the local player's Crosshair Size setting. Give a number from 0.5 to 2; nothing logs the setting."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			UHadesPlayerSettings* Settings = FindSettingsForCommand(World, TEXT("Crosshair Size"));
-			if (!Settings)
-			{
-				return;
-			}
-
-			if (!Args.IsEmpty())
-			{
-				Settings->SetCrosshairSize(FCString::Atof(*Args[0]));
-			}
-			UE_LOG(LogHadesUI, Log, TEXT("[Settings] Crosshair Size is %.2f."), Settings->GetCrosshairSize());
 		}));
 }
 #endif // !UE_BUILD_SHIPPING
+
+UHadesPlayerSettings::UHadesPlayerSettings()
+{
+	ToggleInputTags.AddTag(HadesGameplayTags::Input_Crouch);
+}
 
 UHadesPlayerSettings* UHadesPlayerSettings::Get(const ULocalPlayer* LocalPlayer)
 {
@@ -171,84 +190,156 @@ UHadesPlayerSettings* UHadesPlayerSettings::Get(const ULocalPlayer* LocalPlayer)
 	return Subsystem ? Subsystem->GetSettings() : nullptr;
 }
 
+void UHadesPlayerSettings::ResetToDefault()
+{
+	Super::ResetToDefault();
+
+	// Goes through all that this class has, so a setting that's new is never forgotten here.
+	bool bChanged = false;
+	const UObject* Defaults = GetClass()->GetDefaultObject();
+	for (TFieldIterator<FProperty> Setting(StaticClass(), EFieldIterationFlags::None); Setting; ++Setting)
+	{
+		if (!Setting->Identical_InContainer(this, Defaults))
+		{
+			Setting->CopyCompleteValue_InContainer(this, Defaults);
+			bChanged = true;
+		}
+	}
+
+	if (bChanged)
+	{
+		HandleChanged();
+	}
+}
+
+void UHadesPlayerSettings::HandlePostLoad()
+{
+	Super::HandlePostLoad();
+
+	// A save of an earlier version can have a number that this one doesn't allow anymore.
+	SetScreenEffects(ScreenEffects);
+	SetCameraShake(CameraShake);
+	SetCrosshairSize(CrosshairSize);
+}
+
+void UHadesPlayerSettings::HandlePostSave(bool bSuccess)
+{
+	Super::HandlePostSave(bSuccess);
+
+	if (!bSuccess)
+	{
+		UE_LOG(LogHadesUI, Warning, TEXT("[Settings] The player's settings can't be saved to %s, so what changed is gone the next time the game starts."), *GetSaveSlotName());
+	}
+}
+
+void UHadesPlayerSettings::SaveChanges()
+{
+	if (SaveTickHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(SaveTickHandle);
+		SaveTickHandle.Reset();
+		SaveGameToSlotForLocalPlayer();
+	}
+}
+
+template<typename ValueType>
+void UHadesPlayerSettings::Change(ValueType& Setting, const ValueType& NewValue)
+{
+	if (Setting != NewValue)
+	{
+		Setting = NewValue;
+		HandleChanged();
+	}
+}
+
+void UHadesPlayerSettings::HandleChanged()
+{
+	// Only a local player has somewhere to save to. The core ticker also runs while the game is paused, as in a settings menu.
+	if (GetLocalPlayer())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(SaveTickHandle);
+		SaveTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
+		{
+			SaveChanges();
+			return false;
+		}), SettingsSaveDelay);
+	}
+
+	OnChanged.Broadcast();
+}
+
 void UHadesPlayerSettings::SetInputToggleEnabled(FGameplayTag InputTag, bool bEnabled)
 {
+	FGameplayTagContainer NewToggleInputTags = ToggleInputTags;
 	if (bEnabled)
 	{
-		ToggleInputTags.AddTag(InputTag);
+		NewToggleInputTags.AddTag(InputTag);
 	}
 	else
 	{
-		ToggleInputTags.RemoveTag(InputTag);
+		NewToggleInputTags.RemoveTag(InputTag);
 	}
+	Change(ToggleInputTags, NewToggleInputTags);
 }
 
-void UHadesPlayerSettings::SetAlwaysShowQuickSlots(bool bAlwaysShow)
+void UHadesPlayerSettings::SetAmmoCounter(EHadesHUDVisibility NewAmmoCounter)
 {
-	if (bAlwaysShowQuickSlots != bAlwaysShow)
-	{
-		bAlwaysShowQuickSlots = bAlwaysShow;
-		OnAlwaysShowQuickSlotsChanged.Broadcast(bAlwaysShow);
-	}
+	Change(AmmoCounter, NewAmmoCounter);
 }
 
-void UHadesPlayerSettings::SetAlwaysShowAmmoCounter(bool bAlwaysShow)
+void UHadesPlayerSettings::SetQuickSlots(EHadesHUDVisibility NewQuickSlots)
 {
-	if (bAlwaysShowAmmoCounter != bAlwaysShow)
-	{
-		bAlwaysShowAmmoCounter = bAlwaysShow;
-		OnAlwaysShowAmmoCounterChanged.Broadcast(bAlwaysShow);
-	}
+	Change(QuickSlots, NewQuickSlots);
 }
 
 void UHadesPlayerSettings::SetShowHints(bool bShow)
 {
-	if (bShowHints != bShow)
-	{
-		bShowHints = bShow;
-		OnShowHintsChanged.Broadcast(bShow);
-	}
+	Change(bShowHints, bShow);
 }
 
 void UHadesPlayerSettings::SetScreenEffects(float NewScreenEffects)
 {
-	NewScreenEffects = FMath::Clamp(NewScreenEffects, 0.0f, 1.0f);
-	if (ScreenEffects != NewScreenEffects)
-	{
-		ScreenEffects = NewScreenEffects;
-		OnScreenEffectsChanged.Broadcast(NewScreenEffects);
-	}
+	Change(ScreenEffects, FMath::Clamp(NewScreenEffects, 0.0f, 1.0f));
 }
 
 void UHadesPlayerSettings::SetCameraShake(float NewCameraShake)
 {
-	CameraShake = FMath::Clamp(NewCameraShake, 0.0f, 1.0f);
+	Change(CameraShake, FMath::Clamp(NewCameraShake, 0.0f, 1.0f));
 }
 
 void UHadesPlayerSettings::SetCrosshair(EHadesCrosshair NewCrosshair)
 {
-	if (Crosshair != NewCrosshair)
-	{
-		Crosshair = NewCrosshair;
-		OnCrosshairChanged.Broadcast();
-	}
+	Change(Crosshair, NewCrosshair);
 }
 
-void UHadesPlayerSettings::SetCrosshairColor(FLinearColor NewColor)
+void UHadesPlayerSettings::SetCenterDot(EHadesCenterDot NewCenterDot)
 {
-	if (CrosshairColor != NewColor)
+	Change(CenterDot, NewCenterDot);
+}
+
+void UHadesPlayerSettings::SetCrosshairColor(EHadesCrosshairColor NewColor)
+{
+	Change(CrosshairColor, NewColor);
+}
+
+FLinearColor UHadesPlayerSettings::FindCrosshairColor(EHadesCrosshairColor Color)
+{
+	switch (Color)
 	{
-		CrosshairColor = NewColor;
-		OnCrosshairChanged.Broadcast();
+	case EHadesCrosshairColor::Yellow:
+		return FLinearColor(FColor(0xFF, 0xE0, 0x4A));
+	case EHadesCrosshairColor::Green:
+		return FLinearColor(FColor(0x5C, 0xFF, 0x70));
+	case EHadesCrosshairColor::Cyan:
+		return FLinearColor(FColor(0x6E, 0xE4, 0xFF));
+	case EHadesCrosshairColor::Pink:
+		return FLinearColor(FColor(0xFF, 0xAD, 0xE6));
+	default:
+		return FLinearColor(FColor(0xE4, 0xE4, 0xE4));
 	}
 }
 
 void UHadesPlayerSettings::SetCrosshairSize(float NewSize)
 {
-	NewSize = FMath::Clamp(NewSize, 0.5f, 2.0f);
-	if (CrosshairSize != NewSize)
-	{
-		CrosshairSize = NewSize;
-		OnCrosshairChanged.Broadcast();
-	}
+	Change(CrosshairSize, FMath::Clamp(NewSize, 1.0f, 2.0f));
 }

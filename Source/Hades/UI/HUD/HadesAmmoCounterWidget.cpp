@@ -3,7 +3,6 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Blueprint/WidgetTree.h"
-#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
 #if WITH_EDITOR
@@ -15,26 +14,10 @@
 #include "Hades/Player/HadesPlayerSettings.h"
 
 #include "Equipment/InventoryEquipmentComponent.h"
-#include "ModularUIPauseSubsystem.h"
 #include "ModularWeaponsTags.h"
+#include "Widgets/ModularAutoHideBox.h"
 
 #define LOCTEXT_NAMESPACE "HadesAmmoCounterWidget"
-
-namespace
-{
-	/** A fade alone, at one pace: coming in, from From of the counter's full opacity, and going out, to nothing. */
-	FModularUITransition MakeAmmoCounterFade(float From, float Seconds)
-	{
-		FModularUITransition Fade;
-		Fade.Duration = Seconds;
-		Fade.Easing = EEasingFunc::Linear;
-		Fade.bFade = true;
-		Fade.FadeFrom = From;
-		Fade.bSlide = false;
-		Fade.bScale = false;
-		return Fade;
-	}
-}
 
 UHadesAmmoCounterWidget::UHadesAmmoCounterWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -77,11 +60,8 @@ void UHadesAmmoCounterWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
-	// As it looks in the designer is how the counter looks shown. It starts hidden, and never takes the pointer.
+	// It never takes the pointer.
 	SetVisibility(ESlateVisibility::HitTestInvisible);
-	CounterOpacity = GetRenderOpacity();
-	CounterPlayer.Init(this, nullptr);
-	CounterPlayer.PlayOut(MakeAmmoCounterFade(0.0f, 0.0f));
 }
 
 void UHadesAmmoCounterWidget::NativeConstruct()
@@ -90,12 +70,11 @@ void UHadesAmmoCounterWidget::NativeConstruct()
 
 	if (UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer()))
 	{
-		Settings->OnAlwaysShowAmmoCounterChanged.RemoveAll(this);
-		Settings->OnAlwaysShowAmmoCounterChanged.AddUObject(this, &ThisClass::HandleAlwaysShowChanged);
-		bAlwaysShowCounter = Settings->GetAlwaysShowAmmoCounter();
+		Settings->OnChanged.RemoveAll(this);
+		Settings->OnChanged.AddUObject(this, &ThisClass::UpdateBox);
 	}
+	UpdateBox();
 
-	// From the core ticker, which runs whether or not the HUD is drawn, and while the game is paused.
 	FTSTicker::GetCoreTicker().RemoveTicker(CounterTickHandle);
 	CounterTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
 	{
@@ -110,43 +89,51 @@ void UHadesAmmoCounterWidget::NativeDestruct()
 
 	if (UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer()))
 	{
-		Settings->OnAlwaysShowAmmoCounterChanged.RemoveAll(this);
+		Settings->OnChanged.RemoveAll(this);
 	}
 
 	Super::NativeDestruct();
 }
 
+void UHadesAmmoCounterWidget::SetBox(UModularAutoHideBox* NewBox)
+{
+	Box = NewBox;
+	UpdateBox();
+}
+
 void UHadesAmmoCounterWidget::ShowCounter()
 {
-	// Only asked for here. The ticker fades it in, and waits while the game is paused.
-	bCounterWanted = true;
-	CounterStayLeft = StayTime;
+	if (Box && CanShow())
+	{
+		Box->Show();
+	}
 }
 
 void UHadesAmmoCounterWidget::SetKeepShown(bool bKeep)
 {
-	if (bKeepShown == bKeep)
-	{
-		return;
-	}
 	bKeepShown = bKeep;
+	UpdateBox();
+}
 
-	// Turned off, it stays for the stay time once more and then goes, rather than vanishing at once.
-	if (!bKeep)
+void UHadesAmmoCounterWidget::UpdateBox()
+{
+	if (Box && CanShow())
 	{
-		ShowCounter();
+		const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer());
+		const bool bAlways = Settings && Settings->GetAmmoCounter() == EHadesHUDVisibility::Always;
+		Box->SetKeepShown(bAlways || bKeepShown || bAiming);
+	}
+	else if (Box)
+	{
+		// Without a gun its numbers are gone already, so the rest of it goes at once too.
+		Box->Hide(/*bAtOnce*/ true);
 	}
 }
 
-void UHadesAmmoCounterWidget::HandleAlwaysShowChanged(bool bAlwaysShow)
+bool UHadesAmmoCounterWidget::CanShow() const
 {
-	bAlwaysShowCounter = bAlwaysShow;
-
-	// Turned off, it stays for the stay time once more and then goes, rather than vanishing at once.
-	if (!bAlwaysShow)
-	{
-		ShowCounter();
-	}
+	const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer());
+	return NotedGun.IsSet() && !(Settings && Settings->GetAmmoCounter() == EHadesHUDVisibility::Off);
 }
 
 void UHadesAmmoCounterWidget::NativeOnRefresh(FInventoryItemHandle Item)
@@ -160,12 +147,14 @@ void UHadesAmmoCounterWidget::NativeOnRefresh(FInventoryItemHandle Item)
 		NotedEquipment = Worn;
 		NotedGun = FInventoryItemHandle();
 		bGunNoted = false;
+		UpdateBox();
 	}
 
-	// The inventory reports every change, so only a change in what was noted counts, and only a gun has rounds to show. Before the first note,
-	// nothing does: a gun carried into a level is in hand as the level begins.
-	if (bGunNoted && NoteGun() && NotedGun.IsSet())
+	// The inventory reports every change, so only a change in what was noted counts. Before the first note, nothing does: a gun carried into a
+	// level is in hand as the level begins.
+	if (bGunNoted && NoteGun())
 	{
+		UpdateBox();
 		ShowCounter();
 	}
 }
@@ -204,12 +193,7 @@ void UHadesAmmoCounterWidget::NoteAim()
 		return;
 	}
 	bAiming = bNowAiming;
-
-	// The aim ends, so it stays for the stay time once more and then goes, rather than vanishing at once.
-	if (!bAiming)
-	{
-		ShowCounter();
-	}
+	UpdateBox();
 }
 
 bool UHadesAmmoCounterWidget::TickCounter(float DeltaTime)
@@ -223,54 +207,12 @@ bool UHadesAmmoCounterWidget::TickCounter(float DeltaTime)
 		{
 			NoteGun();
 			bGunNoted = true;
+			UpdateBox();
 		}
 	}
 
-	// Paused, the HUD is hidden, so the fade and the stay time wait until play carries on.
-	const UModularUIPauseSubsystem* Pause = UModularUIPauseSubsystem::Get(this);
-	const UWorld* World = GetWorld();
-	if ((Pause && Pause->IsPauseRequested()) || (World && World->IsPaused()))
-	{
-		return true;
-	}
-
-	// Only a gun in hand has rounds to count.
 	NoteAim();
-	const bool bWantIn = NotedGun.IsSet() && (bAlwaysShowCounter || bKeepShown || bAiming || bCounterWanted);
-	if (bWantIn != bCounterIn)
-	{
-		bCounterIn = bWantIn;
-		FadeCounter(bWantIn);
-	}
-	else if (!bCounterIn && !NotedGun.IsSet())
-	{
-		// The gun went while the counter was fading out. Its numbers are gone already, so the rest of it goes at once too.
-		CounterPlayer.Finish();
-	}
-
-	// The stay time counts down once the counter has faded in, and it goes when that runs out.
-	const bool bFading = CounterPlayer.Advance(DeltaTime);
-	if (bCounterWanted && !bFading && !bKeepShown && !bAiming && !bAlwaysShowCounter)
-	{
-		CounterStayLeft -= DeltaTime;
-		bCounterWanted = CounterStayLeft > 0.0f;
-	}
 	return true;
-}
-
-void UHadesAmmoCounterWidget::FadeCounter(bool bIn)
-{
-	if (!bIn)
-	{
-		// From however it looks now, to nothing. With no gun in hand its numbers are gone already, so the rest of it goes at once too.
-		CounterPlayer.PlayOut(MakeAmmoCounterFade(0.0f, NotedGun.IsSet() ? FadeTime : 0.0f));
-		return;
-	}
-
-	// The transition player always comes in from hidden. So it's told to come in from however shown the counter still is, in what's left of
-	// the fade time: asked for while it fades out, it turns round where it is, and never blinks.
-	const float Shown = CounterOpacity > 0.0f ? FMath::Clamp(GetRenderOpacity() / CounterOpacity, 0.0f, 1.0f) : 0.0f;
-	CounterPlayer.PlayIn(MakeAmmoCounterFade(Shown, FadeTime * (1.0f - Shown)));
 }
 
 #undef LOCTEXT_NAMESPACE

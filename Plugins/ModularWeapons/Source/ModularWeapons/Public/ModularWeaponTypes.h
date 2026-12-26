@@ -92,6 +92,56 @@ struct MODULARWEAPONS_API FModularTagMultiplier
 };
 
 
+/** Where a whole weapon is moved to from its own place, and how it's turned there. */
+USTRUCT(BlueprintType)
+struct MODULARWEAPONS_API FModularWeaponPose
+{
+	GENERATED_BODY()
+
+	/** How far it's moved, in centimeters: X to the front, Y to the right and Z up, as seen from what it's attached to, such as the camera. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pose")
+	FVector Move = FVector::ZeroVector;
+
+	/** How far it's turned around its own origin, in degrees: Y tips it up, Z turns it to the right, and X rolls it to the right. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pose")
+	FRotator Turn = FRotator::ZeroRotator;
+};
+
+
+/** A pose of a Motion, and when the weapon is there. */
+USTRUCT(BlueprintType)
+struct MODULARWEAPONS_API FModularWeaponTimedPose : public FModularWeaponPose
+{
+	GENERATED_BODY()
+
+	/** When it's there, in seconds from the start, at Speed 1. At 0 it's there at once, such as below the view for a Draw. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pose", meta = (ClampMin = "0", Units = "s"))
+	float Time = 0.0f;
+};
+
+
+/**
+ * Moves a whole weapon, such as back for a shot, or down for a reload. It's for a weapon that no animated arms hold, such as in a first-person game
+ * without arms. With arms, leave it empty: the User Montage moves them, and the weapon along with them.
+ */
+USTRUCT(BlueprintType)
+struct MODULARWEAPONS_API FModularWeaponMotion
+{
+	GENERATED_BODY()
+
+	/**
+	 * Where it goes. From wherever it is, it passes them smoothly, each at its Time, and stays at the last one until what it's for is over, such as
+	 * a reload. Two in a row that are the same hold it there. Empty doesn't move it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Motion", meta = (TitleProperty = "Time"))
+	TArray<FModularWeaponTimedPose> Poses;
+
+	/** How long it takes back to its own place after that, in seconds, at Speed 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Motion", meta = (ClampMin = "0", Units = "s"))
+	float ReturnTime = 0.2f;
+};
+
+
 /**
  * What plays while a weapon is drawn, used, reloaded or put away, on the user and on the weapon, and how long it takes.
  * What it's for happens at the Weapon Moment notify in the User Montage, such as the shell going in. Without that notify, an attack goes off
@@ -120,6 +170,14 @@ struct MODULARWEAPONS_API FModularWeaponAnimation
 	/** How long it takes without a User Montage, in seconds, at Speed 1. 0 is at once. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0", Units = "s"))
 	float Time = 0.0f;
+
+	/** Moves the whole weapon along with it, for one that no animated arms hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation")
+	FModularWeaponMotion Motion;
+
+	// For C++.
+	/** Whether anything plays, or takes time. */
+	bool IsSet() const { return !UserMontage.IsNull() || !WeaponAnimation.IsNull() || !Motion.Poses.IsEmpty() || Time > 0.0f; }
 };
 
 

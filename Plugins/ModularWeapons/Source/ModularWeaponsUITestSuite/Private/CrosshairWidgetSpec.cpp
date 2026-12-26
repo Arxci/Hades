@@ -5,9 +5,12 @@
 #include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
+#include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/ScaleBox.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Math/PerspectiveMatrix.h"
 #include "Misc/AutomationTest.h"
 #include "Slate/WidgetTransform.h"
@@ -15,6 +18,7 @@
 #include "Actions/ModularWeaponAction.h"
 #include "ModularWeapon.h"
 #include "ModularWeaponDefinition.h"
+#include "ModularWeaponsTags.h"
 
 
 namespace
@@ -52,6 +56,12 @@ BEGIN_DEFINE_SPEC(FModularCrosshairSpec, "ModularWeapons.UI.Crosshair", EAutomat
 
 	/** Makes a crosshair with all its parts, in place of the one there was. Its Gap is 10, and it shows without a fade. It isn't on the screen yet. */
 	void MakeCrosshair(TSubclassOf<UPanelWidget> PanelClass = UOverlay::StaticClass());
+
+	/** The same with nothing but a Reticle, which is 512 wide. */
+	void MakeReticleCrosshair();
+
+	/** The rectangle around the Reticle on the screen, in pixels. */
+	FSlateRect GetReticleBox() const;
 
 	/** Moves the world and the screen on together. */
 	void RunFrame();
@@ -107,6 +117,18 @@ void FModularCrosshairSpec::MakeCrosshair(TSubclassOf<UPanelWidget> PanelClass)
 	Left = CastChecked<UHudTestPart>(Crosshair->LeftLine);
 	Right = CastChecked<UHudTestPart>(Crosshair->RightLine);
 	Lines = { Top, Bottom, Left, Right };
+}
+
+void FModularCrosshairSpec::MakeReticleCrosshair()
+{
+	Crosshair = &World->MakeWidget<UHudTestCrosshair>();
+	Crosshair->MakeReticle(*UMaterial::GetDefaultMaterial(MD_Surface));
+	Crosshair->FadeTime = 0.0f;
+}
+
+FSlateRect FModularCrosshairSpec::GetReticleBox() const
+{
+	return Crosshair->Reticle->GetCachedWidget()->GetPaintSpaceGeometry().GetRenderBoundingRect();
 }
 
 void FModularCrosshairSpec::RunFrame()
@@ -706,6 +728,207 @@ void FModularCrosshairSpec::Define()
 			});
 		});
 
+		Describe("a Reticle", [this]()
+		{
+			BeforeEach([this]()
+			{
+				MakeReticleCrosshair();
+			});
+
+			It("gets the Spread as a part of its width, by where shots can land", [this]()
+			{
+				World->AddToScreen(*Crosshair);
+				TakeOut(World->MakeWeapon(TEXT("Rifle"), 2.0f));
+				TestNearlyEqual(TEXT("How wide it is"), static_cast<double>(GetReticleBox().GetSize().X), 512.0, 0.1);
+				TestNearlyEqual(TEXT("The Spread of 2 degrees"), Crosshair->GetReticleNumber(TEXT("Spread")), TwoDegrees / 512.0, 0.0001);
+			});
+
+			It("gets half the Spread on a screen twice as high, where it's twice as wide", [this]()
+			{
+				World->AddToScreen(*Crosshair, 2.0f);
+				TakeOut(World->MakeWeapon(TEXT("Rifle"), 2.0f));
+				TestNearlyEqual(TEXT("How wide it is"), static_cast<double>(GetReticleBox().GetSize().X), 1024.0, 0.1);
+				TestNearlyEqual(TEXT("The Spread of 2 degrees"), Crosshair->GetReticleNumber(TEXT("Spread")), TwoDegrees / 1024.0, 0.0001);
+			});
+
+			It("grows with the Crosshair Size, and still shows where shots can land", [this]()
+			{
+				Crosshair->SetCrosshairSize(2.0f);
+				World->AddToScreen(*Crosshair);
+				TakeOut(World->MakeWeapon(TEXT("Rifle"), 2.0f));
+				TestNearlyEqual(TEXT("How wide it is"), static_cast<double>(GetReticleBox().GetSize().X), 1024.0, 0.1);
+				TestTrue(TEXT("It's still in the middle"), FVector2D(GetReticleBox().GetCenter()).Equals(Middle, 0.1));
+				TestNearlyEqual(TEXT("The Spread of 2 degrees"), Crosshair->GetReticleNumber(TEXT("Spread")), TwoDegrees / 1024.0, 0.0001);
+			});
+
+			It("goes by its own width, also when it lies on its side in a widget that's stretched upward", [this]()
+			{
+				Crosshair->Reticle->SetRenderTransformAngle(90.0f);
+				Crosshair->SetRenderScale(FVector2D(1.0, 2.0));
+				World->AddToScreen(*Crosshair);
+				TakeOut(World->MakeWeapon(TEXT("Rifle"), 2.0f));
+				TestNearlyEqual(TEXT("How high it is"), static_cast<double>(GetReticleBox().GetSize().Y), 1024.0, 0.1);
+				TestNearlyEqual(TEXT("The Spread of 2 degrees"), Crosshair->GetReticleNumber(TEXT("Spread")), TwoDegrees / 1024.0, 0.0001);
+			});
+
+			It("snaps to Focus within the Focus Time as the aim gets steady, and lets go of it at once", [this]()
+			{
+				UModularWeaponDefinition* Rifle = World->MakeWeapon(TEXT("Rifle"), 1.0f);
+				FModularWeaponSpread& Spread = CastChecked<UModularWeaponAction_Attack>(Rifle->Actions[0])->Spread;
+				Spread.AddedPerAttack = 1.0f;
+				Spread.MaxAdded = 1.0f;
+				Spread.RecoveryPerSecond = 5.0f;
+				Crosshair->FocusTime = 0.1f;
+				World->AddToScreen(*Crosshair);
+
+				Pawn->Weapons->EquipWeapon(Rifle);
+				RunFrame();
+				TestEqual(TEXT("Focus as the crosshair comes up for a weapon that's steady"), Crosshair->GetReticleNumber(TEXT("Focus")), 1.0);
+				Run(0.6f);
+
+				TestTrue(TEXT("It fires"), Pawn->Weapons->StartAction(ModularWeaponsTags::Weapon_Action_Attack));
+				RunFrame();
+				TestEqual(TEXT("Focus right after a shot"), Crosshair->GetReticleNumber(TEXT("Focus")), 0.0);
+				TestTrue(TEXT("The Spread right after a shot is more than that of 1 degree"), Crosshair->GetReticleNumber(TEXT("Spread")) > OneDegree / 512.0 + 0.01);
+
+				for (int32 Frame = 0; Frame < 50 && Pawn->Weapons->GetFocus() < 1.0f; ++Frame)
+				{
+					TestEqual(TEXT("Focus while the spread recovers"), Crosshair->GetReticleNumber(TEXT("Focus")), 0.0);
+					RunFrame();
+				}
+				TestEqual(TEXT("The weapon is steady again"), Pawn->Weapons->GetFocus(), 1.0f);
+
+				// A frame is a fifth of the Focus Time. The one in which the weapon got steady counts already.
+				for (const double Wanted : { 0.2, 0.4, 0.6, 0.8, 1.0, 1.0 })
+				{
+					TestNearlyEqual(TEXT("Focus while it snaps together"), Crosshair->GetReticleNumber(TEXT("Focus")), Wanted, 0.001);
+					RunFrame();
+				}
+			});
+
+			It("gets Focus at once without a Focus Time", [this]()
+			{
+				UModularWeaponDefinition* Rifle = World->MakeWeapon(TEXT("Rifle"));
+				FModularWeaponSpread& Spread = CastChecked<UModularWeaponAction_Attack>(Rifle->Actions[0])->Spread;
+				Spread.AddedPerAttack = 1.0f;
+				Spread.MaxAdded = 1.0f;
+				Spread.RecoveryPerSecond = 5.0f;
+				World->AddToScreen(*Crosshair);
+				TakeOut(Rifle);
+
+				Pawn->Weapons->StartAction(ModularWeaponsTags::Weapon_Action_Attack);
+				for (int32 Frame = 0; Frame < 30; ++Frame)
+				{
+					RunFrame();
+					TestEqual(TEXT("Focus"), Crosshair->GetReticleNumber(TEXT("Focus")), Pawn->Weapons->GetFocus() < 1.0f ? 0.0 : 1.0);
+				}
+				TestEqual(TEXT("The weapon is steady again"), Pawn->Weapons->GetFocus(), 1.0f);
+			});
+
+			It("fades like any other part, and stays as it was last as it fades out", [this]()
+			{
+				UModularWeaponDefinition* Rifle = World->MakeWeapon(TEXT("Rifle"), 1.0f);
+				FModularWeaponSpread& Spread = CastChecked<UModularWeaponAction_Attack>(Rifle->Actions[0])->Spread;
+				Spread.AddedPerAttack = 1.0f;
+				Spread.MaxAdded = 1.0f;
+				Crosshair->FadeTime = 0.1f;
+				Crosshair->ShowWhile.RequireTags.AddTag(HudTestTags::Aiming);
+				World->AddToScreen(*Crosshair);
+				Pawn->AbilitySystem->AddLooseGameplayTag(HudTestTags::Aiming);
+				TakeOut(Rifle);
+				const TSharedPtr<SWidget> Painted = Crosshair->Reticle->GetCachedWidget();
+				TestNearlyEqual(TEXT("Its opacity while aiming"), Painted->GetRenderOpacity(), 1.0f, 0.001f);
+
+				// It fires as it's lowered.
+				Pawn->AbilitySystem->RemoveLooseGameplayTag(HudTestTags::Aiming);
+				Pawn->Weapons->StartAction(ModularWeaponsTags::Weapon_Action_Attack);
+				RunFrameOfNoTime();
+				World->Paint(0.05f);
+				TestNearlyEqual(TEXT("Its opacity halfway out"), Painted->GetRenderOpacity(), 0.5f, 0.001f);
+				TestNearlyEqual(TEXT("Its Spread halfway out"), Crosshair->GetReticleNumber(TEXT("Spread")), OneDegree / 512.0, 0.0001);
+				TestEqual(TEXT("Its Focus halfway out"), Crosshair->GetReticleNumber(TEXT("Focus")), 1.0);
+			});
+
+			It("hears from Set Show Dot whether to draw a dot", [this]()
+			{
+				World->AddToScreen(*Crosshair);
+				TakeOut(World->MakeWeapon(TEXT("Rifle")));
+				TestEqual(TEXT("At first"), Crosshair->GetReticleNumber(TEXT("Dot")), 1.0);
+
+				Crosshair->SetShowDot(false);
+				RunFrame();
+				TestEqual(TEXT("Without a dot"), Crosshair->GetReticleNumber(TEXT("Dot")), 0.0);
+
+				Crosshair->SetShowDot(true);
+				RunFrame();
+				TestEqual(TEXT("With one again"), Crosshair->GetReticleNumber(TEXT("Dot")), 1.0);
+			});
+
+			It("shows the Reticle Material in place of its own, and its own without one", [this]()
+			{
+				World->AddToScreen(*Crosshair);
+				RunFrame();
+				const auto GetShown = [this]() { return Cast<UMaterialInstanceDynamic>(Crosshair->Reticle->GetBrush().GetResourceObject())->Parent.Get(); };
+				TestTrue(TEXT("Without a Reticle Material"), GetShown() == UMaterial::GetDefaultMaterial(MD_Surface));
+
+				MakeReticleCrosshair();
+				Crosshair->ReticleMaterial = UMaterial::GetDefaultMaterial(MD_PostProcess);
+				World->AddToScreen(*Crosshair);
+				RunFrame();
+				TestTrue(TEXT("With one"), GetShown() == UMaterial::GetDefaultMaterial(MD_PostProcess));
+				TestNearlyEqual(TEXT("How wide it is with one"), static_cast<double>(GetReticleBox().GetSize().X), 512.0, 0.1);
+
+				World->RemoveFromScreen(*Crosshair);
+				World->AddToScreen(*Crosshair);
+				RunFrame();
+				TestTrue(TEXT("Added again"), GetShown() == UMaterial::GetDefaultMaterial(MD_PostProcess));
+			});
+
+			It("is no problem without a material", [this]()
+			{
+				Crosshair->Reticle->SetBrushFromMaterial(nullptr);
+				World->AddToScreen(*Crosshair);
+				TakeOut(World->MakeWeapon(TEXT("Rifle"), 2.0f));
+				TestTrue(TEXT("Is Crosshair Shown"), Crosshair->IsCrosshairShown());
+			});
+
+#if WITH_EDITOR
+			It("shows the material itself in the designer, and not a copy", [this]()
+			{
+				Crosshair->ReticleMaterial = UMaterial::GetDefaultMaterial(MD_PostProcess);
+				Crosshair->SetDesignerFlags(EWidgetDesignFlags::Designing | EWidgetDesignFlags::ExecutePreConstruct);
+				World->AddToScreen(*Crosshair);
+				PaintInEditor();
+				PaintInEditor();
+				TestTrue(TEXT("What it shows"), Crosshair->Reticle->GetBrush().GetResourceObject() == UMaterial::GetDefaultMaterial(MD_PostProcess));
+				TestNearlyEqual(TEXT("Its opacity"), Crosshair->Reticle->GetCachedWidget()->GetRenderOpacity(), 1.0f, 0.001f);
+			});
+#endif
+		});
+
+		Describe("View Angle", [this]()
+		{
+			It("shows the spread as a camera with that Field of View does, whatever the player's camera shows", [this]()
+			{
+				// Half as much is seen as with 90 degrees when the edge is half as far to the side as it's in front: 2 * atan(0.5) = 53.130 degrees.
+				Crosshair->ViewAngle = 53.130f;
+				World->AddToScreen(*Crosshair);
+				TakeOut(World->MakeWeapon(TEXT("Rifle"), 2.0f));
+				TestLines(TEXT("Without a view"), 10.0 + 2.0 * TwoDegrees);
+
+				for (const float DegreesAcross : { 90.0f, 53.130f, 20.0f })
+				{
+					World->ShowView(DegreesAcross);
+					RunFrame();
+					TestLines(FString::Printf(TEXT("With a camera of %.0f degrees"), DegreesAcross), 10.0 + 2.0 * TwoDegrees);
+				}
+
+				World->ShowView(90.0f, FVector2D(0.5, 1.0));
+				RunFrame();
+				TestLines(TEXT("In half of a split screen, which is as high"), 10.0 + 2.0 * TwoDegrees);
+			});
+		});
+
 		Describe("Show While", [this]()
 		{
 			It("can take a tag of the pawn, such as one for aiming", [this]()
@@ -840,6 +1063,26 @@ void FModularCrosshairSpec::Define()
 				TestOpacity(TEXT("On its way in again"), 0.5f);
 			});
 
+			It("goes by the Fade Easing, and by the same backwards on its way out", [this]()
+			{
+				Crosshair->FadeEasing = EEasingFunc::EaseOut;
+				UModularWeapon* Rifle = Pawn->Weapons->EquipWeapon(World->MakeWeapon(TEXT("Rifle")));
+				RunFrameOfNoTime();
+
+				// Halfway through, 0.5 * 0.5 = 0.25 of the way is left.
+				World->Paint(0.05f);
+				TestOpacity(TEXT("Halfway in"), 0.75f);
+				World->Paint(0.05f);
+				TestOpacity(TEXT("In the end"), 1.0f);
+
+				Pawn->Weapons->UnequipWeapon(Rifle);
+				RunFrameOfNoTime();
+				World->Paint(0.05f);
+				TestOpacity(TEXT("Halfway out"), 0.75f);
+				World->Paint(0.05f);
+				TestOpacity(TEXT("Once it's gone"), 0.0f);
+			});
+
 			It("of 0 is at once", [this]()
 			{
 				Crosshair->FadeTime = 0.0f;
@@ -880,6 +1123,65 @@ void FModularCrosshairSpec::Define()
 				}
 				TestTrue(TEXT("It was fading for some frames"), FramesOfFading > 0);
 				TestNoLines(TEXT("In the end"));
+			});
+
+			It("leaves the lines where they are, too, when the aim ends: with more spread from the hip, and a camera that zooms out", [this]()
+			{
+				UModularWeaponDefinition* Rifle = World->MakeWeapon(TEXT("Rifle"), 2.0f);
+				FModularTagMultiplier& WhileAiming = CastChecked<UModularWeaponAction_Attack>(Rifle->Actions[0])->Spread.Multipliers.AddDefaulted_GetRef();
+				WhileAiming.Tag = HudTestTags::Aiming;
+				WhileAiming.Multiplier = 0.5f;
+				Crosshair->ShowWhile.RequireTags.AddTag(HudTestTags::Aiming);
+				Pawn->AbilitySystem->AddLooseGameplayTag(HudTestTags::Aiming);
+				World->ShowView(53.130f);
+				TakeOut(Rifle);
+
+				// Zoomed in, half as much is seen, so 1 degree is as far as 2 are without.
+				TestLines(TEXT("While aiming"), 10.0 + 2.0 * OneDegree);
+
+				Pawn->AbilitySystem->RemoveLooseGameplayTag(HudTestTags::Aiming);
+				World->ShowView(90.0f);
+				RunFrameOfNoTime();
+				for (const float Opacity : { 0.75f, 0.5f, 0.25f })
+				{
+					World->Paint(0.025f);
+					TestOpacity(TEXT("As it fades out"), Opacity);
+					TestLines(TEXT("As it fades out"), 10.0 + 2.0 * OneDegree);
+				}
+
+				// Taken up again halfway, it shows where shots land now.
+				Pawn->AbilitySystem->AddLooseGameplayTag(HudTestTags::Aiming);
+				RunFrame();
+				TestLines(TEXT("While aiming again, without the zoom"), 10.0 + OneDegree);
+			});
+		});
+
+		Describe("Set Show Dot", [this]()
+		{
+			It("leaves the dot out, and nothing else", [this]()
+			{
+				Crosshair->SetShowDot(false);
+				World->AddToScreen(*Crosshair);
+				TakeOut(World->MakeWeapon(TEXT("Rifle"), 2.0f));
+				TestFalse(TEXT("The dot can be seen"), Dot->IsSeen());
+				TestLines(TEXT("Without the dot"), 10.0 + TwoDegrees);
+
+				Crosshair->SetShowDot(true);
+				RunFrame();
+				TestOpacity(TEXT("With the dot again"), 1.0f);
+			});
+
+			It("counts for Set Always Show Dot too", [this]()
+			{
+				Crosshair->SetAlwaysShowDot(true);
+				Crosshair->SetShowDot(false);
+				World->AddToScreen(*Crosshair);
+				Run(0.1f);
+				TestFalse(TEXT("The dot can be seen with empty hands"), Dot->IsSeen());
+
+				Crosshair->SetShowDot(true);
+				RunFrame();
+				TestTrue(TEXT("The dot can be seen with empty hands once it's back"), Dot->IsSeen());
 			});
 		});
 

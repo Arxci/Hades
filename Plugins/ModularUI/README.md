@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿# Modular UI
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿# Modular UI
 
 Common UI building blocks for any Unreal Engine 5.7 project: a layered root layout and the subsystem that pushes widgets onto its layers, screens that set the input mode and come in and go with transitions, one highlight in every menu that the mouse, the keys and a gamepad move alike, context menus with prompts, prompt dialogs, buttons, tabs and key glyphs, a message system for toasts, banners, headings and prompts, world markers, and pause requests that fade a look over the world while a menu is open. It doesn't depend on any game, and other plugins, such as Modular Inventory, build on it.
 
@@ -35,6 +35,7 @@ Common UI building blocks for any Unreal Engine 5.7 project: a layered root layo
 | **Modular Bound Action Bar**, **Modular Bound Action Button** and **Modular Action Widget** | The actions the player can press now, as Common UI's bound action bar shows them, without rebuilding every button each time a binding changes, so it doesn't flicker as menus open. Its buttons can take clicks or only show each key, a Modular Bound Action Button shows which actions are holds, and how far along a hold is, and a Modular Action Widget in a button can show another key as Back's, such as the right mouse button. |
 | **Modular Segmented Meter** | A meter of separate segments, such as health, a battery or stamina, that leaves a trail behind what was just lost. |
 | **Modular Driven Image** | An Image whose material is driven over time, in real time: a time that changes speed without jumping and can stall and surge, and parameters eased toward their values, such as smoke that grows erratic or a flickering warning light. |
+| **Modular Auto Hide Box** | Keeps a part of the HUD off the screen until something asks for it, shows it for a while, and hides it again, such as a health bar that only shows as the player gets hurt. |
 | **Input actions** | Every key a Modular UI widget binds is an Enhanced Input action players can rebind, with its keys set in one place: an Input Mapping Context. A Hold trigger makes one a hold, its progress shown on its action bar button. `ModularUI.Input.Status` lists what takes input now, with its keys. |
 | **Modular Key Binding List** | A keybinding menu: the actions players can rebind, under their categories, for keyboard and mouse or for gamepad, each key changed by pressing it and then the new one. |
 | **Modular Message Subsystem** and **Message Feeds** | Messages sent to channels, shown by whichever feeds show those channels: toasts, banners, headings, hints, prompts. |
@@ -42,7 +43,7 @@ Common UI building blocks for any Unreal Engine 5.7 project: a layered root layo
 | **Modular UI Cursor Subsystem** and **highlight settings** | One highlight in every menu, the one thing lit, that the mouse moves by pointing and the keys and a gamepad step, with the cursor hidden on it while they do; whether it stays while the pointer is over nothing; whether Tab, the arrow keys and Space move it and press buttons; and extra keys that go Back, such as the right mouse button, which Back can show as its key. |
 | **Pause subsystem** | Pauses the world while anything asks, and fades a look in over it, such as greying it out. |
 
-Everything that animates runs from the core ticker in real time, so it plays while the game is paused. Timers, timelines and Delay nodes all wait for the world, so they can't animate anything a pause menu shows.
+Everything that animates runs in real time, so it plays while the game is paused. Timers, timelines and Delay nodes all wait for the world, so they can't animate anything a pause menu shows.
 
 ## 2. Installation
 
@@ -525,6 +526,27 @@ The list shows what Enhanced Input's user settings know, for the player's active
 
 Why drive time on the CPU: a material's own Time node can't change speed without a jump, as the time multiplied by a new speed lands somewhere else, and unless its Ignore Pause is ticked, it stops while the game is paused. Speed alone also looks like the same thing played faster; to look calm or erratic, also change what the material does with other parameters, such as its detail, how much it warps and how torn its edges are.
 
+### 8.7 Auto hide boxes
+
+**Modular Auto Hide Box** keeps what's inside it off the screen until something asks for it, shows it for a while, and hides it again, such as a health bar that only shows as the player gets hurt, an ammo counter that only shows around a fight, or the quick slots around a key press. Place it from the palette's **Modular UI** section, and put that part of the HUD inside it.
+
+| Setting | Description |
+| --- | --- |
+| Show Transition | How what's inside comes in ([5](#5-transitions-reveals-and-animations)): a fade of 0.15 seconds by default. Its Delay is left out when it turns round on its way out. |
+| Stay Time | Seconds that it stays once it's all in. 3 by default. |
+| Hide Transition | How it goes once its time is over: a fade of 0.25 seconds by default. |
+
+| Function | Description |
+| --- | --- |
+| Show | Shows it for Stay Time. While it shows already, only its time starts again. On its way out, it turns round where it is. So however often it's called, it never blinks. |
+| Set Keep Shown | Keeps it shown for as long as this is on, such as while the player aims, or for a player who wants to see it all the time. Turned off, it stays for Stay Time once more. |
+| Hide | Hides it before its time is over, and turns off Set Keep Shown. **At Once** leaves out the Hide Transition, such as when there's nothing left to show. |
+| Is Shown | Whether it shows, or comes in, rather than being gone, or on its way out. |
+
+- While it's gone, it draws nothing and takes no clicks, and it keeps its place, so nothing around it moves. What's inside doesn't tick then, so call Show from somewhere else, or from an event.
+- Its time only runs while it's on the screen. In a HUD that hides while a menu is open, it waits, and shows what the menu changed once play carries on. In a menu, it runs while the game is paused.
+- The designer always shows what's inside. The box's own Render Opacity and Render Transform there are how it looks while it shows, so leave them alone while the game runs. Compiling warns about a Render Opacity of 0, as nothing would ever show.
+
 ## 9. Messages
 
 Anything can tell the player something without knowing what shows it: send a **message** to a **channel**, and every **message feed** that shows that channel shows it, each in its own way. One feed stacks toasts in a corner, another shows a banner across the screen, another a large heading.
@@ -790,6 +812,7 @@ Then untick **Close Reverses Open**, so everything fades out together over Close
 | `UModularMessageSubsystem`, `FModularMessage`, `UModularMessageFeed`, `UModularMessageEntryWidget` | Messages. A message's Payload and Input Action are kept alive while it's waiting, showing, or kept to come back, so an object passed only in a message is safe to show. |
 | `FModularMessageDisplay`, `FModularMessageMotion`, `ModularUI::FitInside`, `ModularUI::GetMessageListOffsets` | The named widgets a message shows in, and how it comes and goes, its title wiping in, for a widget of your own that shows messages as entries and feeds do; an icon's size inside its box in its own shape; and where a feed that moves its entries draws each, from their sizes. In `Messages/ModularMessageTypes.h`. |
 | `UModularWipeBox`, `SModularWipeBox` | The wipe box, and its Slate widget for Slate UIs. `WipeIn(Delay)`, `SetShownWidth`, `ShowAll`, `IsWiping`, `SetWipeSpeed`. In `Widgets/ModularWipeBox.h`. |
+| `UModularAutoHideBox`, `SModularAutoHideBox` | The auto hide box, and its Slate widget. `Show`, `SetKeepShown`, `Hide(bAtOnce)`, `IsShown`. In `Widgets/ModularAutoHideBox.h`. |
 | `UModularBoundActionBar`, `FModularBoundActionPreviewEntry` | The action bar that keeps its buttons, and one of its Designer Preview Entries. `RefreshActions`, `GetShownActions`. |
 | `UModularBoundActionButton` | An action bar button that shows holds. `IsHoldAction`, `GetActionHoldTime`, and the event `OnRepresentedActionChanged`. |
 | `UModularActionWidget` | A Common Action Widget whose `GetIcon` returns the icon of the key Back Icon Keys has for the input method in use while it shows Common UI's Back, where the controller data has one, and Common UI's icon otherwise, in `Widgets/ModularActionWidget.h`. |
@@ -799,7 +822,7 @@ Then untick **Close Reverses Open**, so everything fades out together over Close
 | `UModularKeyBindingList`, `UModularKeyBindingRow`, `UModularKeyBindingHeader`, `UModularKeyBindingSlot` | The keybinding menu. `Refresh`, `ResetAllToDefault`, `SaveKeys`, `StopWaiting`, `IsWaitingForKey`, `GetFirstSlot`, `GetDeviceMappings(MappingName)`, `ResetMapping(MappingName)`. |
 | `UModularWorldMarker`, `UModularWorldMarkerManagerComponent`, `UModularWorldMarkerLayer`, `UModularWorldMarkerWidget` | World markers. `NativeOnShowChanged`, `NativeOnEdgeClampChanged`, `IsTransitionPlaying` and `SetForceClamp` on the widget. |
 | `ModularUI::PinToScreenEdge`, `ModularUI::GetEdgeArrowAngle`, `ModularUI::GetEdgeFadeDistance` | Where a world marker pins inside the screen, which way its edge arrow points, and how far it is from the screen center for Fade, in `WorldMarkers/ModularWorldMarkerWidget.h`. |
-| `FModularUITransition`, `FModularUITransitionPlayer` | Transition settings, and the player that plays them on a fade target and a move target. Call `Advance` each frame, such as from `FTSTicker`. A slide's `SlideUnit` is pixels, or the move target's own size. |
+| `FModularUITransition`, `FModularUITransitionPlayer` | Transition settings, and the player that plays them on a fade target and a move target. Call `Advance` each frame, such as from `FTSTicker`. `PlayIn(Transition, bFromHere)` with From Here turns round a widget that's on its way out, from however it looks. A slide's `SlideUnit` is pixels, or the move target's own size. |
 | `FModularUIRevealStep`, `FModularUIReveal` | A reveal's entries, and the player that runs them. `Init` finds the named widgets in a user widget; `Add` takes widgets directly; `Finish` takes every part to where its transition ends. |
 | `ModularUI::CallWhenDrawn`, `ModularUI::FindFocusedWidgetIn`, `ModularUI::FindUserWidgetOnPath`, `ModularUI::FindFirstFocusableWidget`, `ModularUI::FindFocusStartIndex`, `ModularUI::FindWidgetByName`, `ModularUI::FindEnclosing<T>`, `ModularUI::FindDescriptionOwner`, `ModularUI::GetFocusPlace`, `ModularUI::IsGameWindowActive`, `ModularUI::ShouldFocusReturn`, `ModularUI::DoesFocusComeBackToRemembered`, `ModularUI::FindMenusUnderPointer` | Focus and widget helpers, in `ModularUIFocus.h`: where a player's focus is seen from a widget, or will be once it has moved along the path of a focus change, a widget under a menu that has the input included, whether a menu should take it back, as Keep Focus does, whether a menu asked for its Desired Focus Target answers with where focus was, where focus starts on a menu without a Desired Focus Target, and the Modular Activatable Widgets under the pointer that take input, the innermost first. |
 | `ModularUI::ShouldShowHighlight`, `ModularUI::DoesStillPointerTakeHighlight`, `ModularUI::ShouldHoldHighlight`, `ModularUI::ShouldReleaseHeldHighlight`, `ModularUI::IsHighlightShown`, `ModularUI::FScopedNavigationProbe`, `ModularUI::IsProbingNavigation`, `ModularUI::IsWatchingFocus` | The highlight rule, whether the still pointer takes the highlight as a menu takes input back, whether a widget keeps its highlight through a focus change and when it lets it go, as `FModularHighlightHold` asks, and whether a widget shows the highlight now, as Is Highlight Shown says; a probe that, while it's alive, has Modular Activatable Widgets answer navigation with their Navigation Edge alone, leaving a waiting first press as it is, for code that asks the widgets around a widget how navigation is bounded before moving focus itself, such as a grid stepping off an item that covers several cells; and whether `ModularUI.Focus.Watch` is on. In `ModularUIFocus.h`. |
@@ -837,4 +860,4 @@ An action bar's preview also finds a button's text and key widget by the names a
 - **Every key is rebindable, and set once.** Every key a widget binds is an Enhanced Input action. Its keys live in an Input Mapping Context, not on the widget, so a rebind reaches every menu, action bar and key glyph at once, and no key is written down twice, as it would be in a data table row and a mapping. Accept and Back stay Common UI's, as Slate's navigation and Common UI's back handling own them.
 - **Action bars follow the player's mode, or the highlighted item, never each cursor move.** An action bar that changes as the cursor moves draws the eye away from what the player is doing. Bindings change as the player's mode does, such as when a menu opens or an item is picked up, or, in a bar that shows what the highlighted item allows, as the highlight moves to another item; never with each move of the cursor in between. An action's name can follow the mode too: Common UI names a binding as it binds it, so a screen binds the action again under another name for a mode, as an inventory screen shows Back as Cancel while an item is held, and goes back to the first name as the mode ends.
 - **Pages switch at once and settle in.** The new page is there the moment the player asks for it, focus goes back to it straight away, and a short transition only says which way they went.
-- **Real time.** Everything that animates runs from the core ticker, so it plays while the game is paused.
+- **Real time.** Everything that animates runs from the core ticker or as it's drawn, never on the world's time, so it plays while the game is paused.

@@ -20,6 +20,7 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	//~ Begin UCharacterMovementComponent Interface
+	virtual void StopMovementImmediately() override;
 	virtual void UpdateCharacterStateBeforeMovement(float DeltaSeconds) override;
 	virtual bool CanCrouchInCurrentState() const override;
 	virtual float GetMaxSpeed() const override;
@@ -41,6 +42,9 @@ public:
 	// Utility
 	UFUNCTION(BlueprintPure, Category = "Character Movement: Run")
 	bool IsRunning() const { return bIsRunning; }
+	/** Whether the character moves in any way, rather than standing still. */
+	UFUNCTION(BlueprintPure, Category = "Character Movement")
+	bool IsMoving() const { return bIsMoving; }
 	UFUNCTION(BlueprintPure, Category = "Character Movement: Crouch")
 	bool CanStand() const;
 	UFUNCTION(BlueprintPure, Category = "Character Movement")
@@ -59,6 +63,7 @@ public:
 private:
 	void StartRunning();
 	void StopRunning();
+	void UpdateMoving();
 
 	float GetMoveSpeedMultiplier() const;
 
@@ -67,6 +72,7 @@ private:
 
 	bool bWantsToRun = false;
 	bool bIsRunning = false;
+	bool bIsMoving = false;
 
 	FVector LastVelocity = FVector::ZeroVector;
 	FVector MeasuredAcceleration = FVector::ZeroVector;

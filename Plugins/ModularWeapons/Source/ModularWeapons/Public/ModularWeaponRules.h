@@ -96,6 +96,19 @@ namespace ModularWeaponRules
 		return static_cast<float>(FMath::Max(Amount - Lost, 0.0));
 	}
 
+	/** An amount some seconds later that goes up by itself instead, such as the spread of someone who walks. One that's past its most stays there. */
+	inline float GetGrownAfter(float Amount, double Seconds, float PerSecond, float Most)
+	{
+		const double Gained = FMath::Max(Seconds, 0.0) * FMath::Max(PerSecond, 0.0f);
+		return FMath::Max(Amount, static_cast<float>(FMath::Min<double>(Amount + Gained, Most)));
+	}
+
+	/** How steady an aim is, from 0 to 1, by what was added to its spread, and the most that can be. Where nothing can be, it's always steady. */
+	inline float GetFocus(float Added, float MaxAdded)
+	{
+		return MaxAdded > 0.0f ? FMath::Clamp(1.0f - Added / MaxAdded, 0.0f, 1.0f) : 1.0f;
+	}
+
 	/** Heat after an attack, up to 1. Almost 1 counts as 1, so 0.05 for each attack overheats after 20 and not after 21. */
 	inline float AddHeat(float Heat, float Added)
 	{
@@ -206,4 +219,112 @@ namespace ModularWeaponRules
 		const bool bSameWay = RecoveryLeft * PlayerTurned > 0.0;
 		return bSameWay ? FMath::Sign(RecoveryLeft) * FMath::Max(FMath::Abs(RecoveryLeft) - FMath::Abs(PlayerTurned), 0.0) : RecoveryLeft;
 	}
+
+	// A weapon that moves as a whole.
+	/**
+	 * How fast something passes a place between two others, so its way is smooth and never goes further than they do. 0 where it turns back.
+	 * @param SpeedBefore How fast it would come there straight from the place before, and in how many seconds.
+	 * @param SpeedAfter The same from there to the next one.
+	 */
+	inline double GetSpeedThrough(double SpeedBefore, double SecondsBefore, double SpeedAfter, double SecondsAfter)
+	{
+		if (SpeedBefore * SpeedAfter <= 0.0)
+		{
+			return 0.0;
+		}
+		const double WeightBefore = SecondsBefore + 2.0 * SecondsAfter;
+		const double WeightAfter = 2.0 * SecondsBefore + SecondsAfter;
+		return (WeightBefore + WeightAfter) / (WeightBefore / SpeedBefore + WeightAfter / SpeedAfter);
+	}
+
+	/**
+	 * A smooth way through places, each at its time. It never goes further than they do, and comes to rest at the last one. Unreal's own
+	 * FInterpCurveVector keeps time as a float, which is too coarse hours into a level, and makes the whole way anew for each place that's added, also
+	 * the bit it's on.
+	 */
+	class FPlaceWay
+	{
+	public:
+		/** @param Speed How fast it is already as it starts, each second. */
+		explicit FPlaceWay(double Time = 0.0, const FVector& Place = FVector::ZeroVector, const FVector& Speed = FVector::ZeroVector)
+		{
+			Points.Add({ Time, Place, Speed });
+		}
+
+		/**
+		 * Goes on to another place. At a time that isn't later than the last one, it's there at once.
+		 * @param bRestsBefore It still comes to rest at the last place, for a way that is on its bit to there already.
+		 */
+		void Add(double Time, const FVector& Place, bool bRestsBefore = false)
+		{
+			FPoint& Last = Points.Last();
+			const double Seconds = Time - Last.Time;
+			const double SecondsBefore = Points.Num() > 1 ? Last.Time - Points.Last(1).Time : 0.0;
+			for (int32 Axis = 0; Axis < 3 && Seconds > 0.0; ++Axis)
+			{
+				const double SpeedAfter = (Place[Axis] - Last.Place[Axis]) / Seconds;
+				if (SecondsBefore <= 0.0)
+				{
+					// Three times as fast as straight is the most that doesn't go too far.
+					Last.Speed[Axis] = FMath::Clamp(Last.Speed[Axis], FMath::Min(3.0 * SpeedAfter, 0.0), FMath::Max(3.0 * SpeedAfter, 0.0));
+				}
+				else if (!bRestsBefore)
+				{
+					Last.Speed[Axis] = GetSpeedThrough((Last.Place[Axis] - Points.Last(1).Place[Axis]) / SecondsBefore, SecondsBefore, SpeedAfter, Seconds);
+				}
+			}
+			Points.Add({ FMath::Max(Time, Last.Time), Place, FVector::ZeroVector });
+		}
+
+		/** The last place, and when it's there. */
+		FVector GetEnd() const { return Points.Last().Place; }
+		double GetEndTime() const { return Points.Last().Time; }
+
+		/** Whether it's on its bit to the last place at a time, or there already. */
+		bool IsOnLastBit(double Time) const { return Points.Num() > 1 && Time > Points.Last(1).Time; }
+
+		FVector GetPlace(double Time) const
+		{
+			const int32 Next = FindNext(Time);
+			if (Next == 0 || Next == Points.Num())
+			{
+				return Points[FMath::Max(Next - 1, 0)].Place;
+			}
+			const FPoint& From = Points[Next - 1];
+			const FPoint& To = Points[Next];
+			const double Seconds = To.Time - From.Time;
+			return FMath::CubicInterp(From.Place, From.Speed * Seconds, To.Place, To.Speed * Seconds, (Time - From.Time) / Seconds);
+		}
+
+		/** How fast it is at a time, each second. */
+		FVector GetSpeed(double Time) const
+		{
+			const int32 Next = FindNext(Time);
+			if (Next == 0 || Next == Points.Num())
+			{
+				return FVector::ZeroVector;
+			}
+			const FPoint& From = Points[Next - 1];
+			const FPoint& To = Points[Next];
+			const double Seconds = To.Time - From.Time;
+			return FMath::CubicInterpDerivative(From.Place, From.Speed * Seconds, To.Place, To.Speed * Seconds, (Time - From.Time) / Seconds) / Seconds;
+		}
+
+	private:
+		struct FPoint
+		{
+			double Time = 0.0;
+			FVector Place = FVector::ZeroVector;
+			FVector Speed = FVector::ZeroVector;
+		};
+
+		/** The first point after a time, or how many there are when none is. */
+		int32 FindNext(double Time) const
+		{
+			const int32 Next = Points.IndexOfByPredicate([Time](const FPoint& Point) { return Point.Time > Time; });
+			return Next != INDEX_NONE ? Next : Points.Num();
+		}
+
+		TArray<FPoint> Points;
+	};
 }

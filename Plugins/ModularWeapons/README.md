@@ -41,9 +41,9 @@ Weapons for any actor on the Gameplay Ability System in Unreal Engine 5.7: guns,
 | Reloading | A whole magazine at once, or one round at a time until an attack stops it ([6.3](#63-reload)). |
 | Projectiles | They fly, bounce, stick, go through targets and explode: when they hit, after a time, or when someone comes near ([12](#12-projectiles-and-explosions)). |
 | Swings | What passes between two sockets, along the arc of the blade, so a fast swing misses nobody at a low frame rate ([13](#13-swings)). |
-| Animations | Draw, Put Away, attacks and reloads, on the user and on the weapon. Without any animations yet, a time in seconds does the same ([8](#8-animations)). |
+| Animations | Draw, Put Away, attacks, empty guns and reloads, on the user and on the weapon. Without arms, a few numbers move the whole weapon instead. Without any animations yet, a time in seconds does the same ([8](#8-animations)). |
 | Enemies | They use the same assets, aim at what their AI focuses on, and hear the player's shots ([15.10](#1510-an-enemy-with-a-gun)). |
-| Widgets | A crosshair that shows where shots can land, a hit marker, and an ammo widget ([14](#14-widgets)). |
+| Widgets | A crosshair of any shape that shows where shots can land, a hit marker, and an ammo widget ([14](#14-widgets)). |
 | Your own parts | A Blueprint child of a trigger, a cost, a delivery, a recoil or an action shows in every weapon asset ([7.6](#76-a-part-of-your-own)). |
 | Debugging | Console commands, data validation, an explanation for every number, and automation tests ([16](#16-debugging-and-testing)). |
 
@@ -76,7 +76,7 @@ ModularWeapons
     │   ├── Parts                              triggers, costs, deliveries, recoil
     │   ├── Projectiles                        the projectile
     │   ├── Abilities                          the Weapon Swing task
-    │   └── Animation                          the two notifies
+    │   └── Animation                          the two notifies, and the parent of a weapon's Animation Blueprint
     └── ModularWeaponsUI/Public/Widgets        crosshair, hit marker, ammo
 ```
 
@@ -101,6 +101,8 @@ Items as weapons, with ammo from an inventory, are the job of a second plugin: *
 | Stat | One of a weapon's numbers by name, such as `Item.Stat.Damage`. |
 | Draw, Put Away | Taking a weapon out, and putting it away again. |
 | Weapon Moment | The notify in a montage where the thing itself happens, such as the hand that opens in a throw. |
+| Motion | Moves a whole weapon by a few numbers, for one that no animated arms hold. |
+| Focus | How steady a weapon's aim is, from 0 to 1. At 1, nothing is left of what was added to its spread. |
 | Hit | What one attack does to one target. All pellets of a shot on the same target are one hit. |
 | Hit effect | One thing a hit does, such as 25 damage, or a chance to set someone on fire. |
 | Kind | A tag that says what a hit effect is, such as `Damage.Type.Fire`. |
@@ -123,7 +125,7 @@ Items as weapons, with ammo from an inventory, are the job of a second plugin: *
 5. Start the editor. Under **Edit > Plugins**, check that **Modular Weapons** is enabled.
 6. Give weapons a trace channel of their own, or they can't hit Unreal's characters: [11.2](#112-the-weapon-channel).
 
-The tags `Weapon.Action.Attack`, `Weapon.Action.Reload`, `Weapon.Action.Aim` and `Hit.Amount` come with the plugin. Add your own in **Project Settings > Gameplay Tags**. **Add > Weapons** fills these in by itself when the project has them, and leaves them empty otherwise:
+The tags `Weapon.Action.Attack`, `Weapon.Action.Reload`, `Weapon.Action.Aim`, `Weapon.State.Aimed` and `Hit.Amount` come with the plugin. Add your own in **Project Settings > Gameplay Tags**. **Add > Weapons** fills these in by itself when the project has them, and leaves them empty otherwise:
 
 | Tag | Names |
 | --- | --- |
@@ -460,7 +462,7 @@ The actor has no collision, so a gun never pushes its user or stops shots. An ac
 | --- | --- | --- |
 | Tag | the kind's own, such as `Weapon.Action.Reload` | Names the action. The user has this tag while it runs, for an anim layer, a camera or another ability to go by. |
 | Input Tag | none | The input that starts it, such as `Input.Fire`. Empty leaves it to Start Action, such as for an enemy. |
-| User Requirements | empty | Tags the user must have or must not have for it to start. |
+| User Requirements | empty | Tags the user must have or must not have for it to start, such as not while exhausted. An attack that goes on while it's held also ends without them, and starts again once they are back. What the user only has from the action itself, such as its Tag, doesn't count. |
 | Stops Abilities | empty | Abilities and other weapon actions of the user with one of these tags stop when it starts, such as `Weapon.Action.Aim` for a reload that lowers the sights. |
 
 A Custom Ability only has the first two, as its ability's own tags do the job of the others.
@@ -475,12 +477,13 @@ Each action is a gameplay ability on the user, with its Input Tag among the abil
 | --- | --- | --- |
 | Trigger | none | When it goes off ([7.1](#71-triggers)). |
 | Costs | empty | What each attack uses up ([7.2](#72-costs)). Empty is free. |
-| Reload When Empty | off | Starts the weapon's Reload when it's pressed without enough rounds, or runs dry while held, if there are any to load. |
+| Reload When Empty | off | Starts the weapon's Reload when it's pressed without enough rounds, or runs dry while held, if there are any to load. The Empty Animation plays first. |
 | Delivery | none | How it reaches its targets ([7.3](#73-deliveries)). |
 | Hit Effects | empty | What it does to whoever it hits ([4.2](#42-a-hit-effect)). **Amount Stat** and **Chance Stat** multiply Amount and Chance by a stat of the weapon. |
 | Spread | none | How far its shots stray ([7.4](#74-spread)). |
 | Recoil | none | How it moves the user's aim ([7.5](#75-recoil)). |
 | Animation | nothing | What plays for each attack ([8](#8-animations)). |
+| Empty Animation | nothing | What plays when a cost can't be paid, such as an empty gun's trigger, and the gun dipping for a moment. Without a User Montage, make its Time as long as its Motion: the Time says when it has ended. |
 | Cues | none | What it looks and sounds like ([9](#9-cues-and-noise)). |
 | Noise | Loudness `1` | What an AI hears of it ([9.2](#92-noise)). |
 
@@ -491,7 +494,7 @@ The fire input is pressed
 ├── the Trigger decides when it goes off, and how often
 ├── each time
 │   ├── has Time Between Attacks passed?
-│   ├── can every cost be paid? If not: On Empty, the Empty cue, and the reload with Reload When Empty
+│   ├── can every cost be paid? If not: On Empty, the Empty cue and the Empty Animation, then the reload with Reload When Empty
 │   ├── the Animation starts. With a Weapon Moment in it, the rest waits for that
 │   ├── the costs are paid
 │   ├── On Attack is told, and the Use cue plays
@@ -500,6 +503,16 @@ The fire input is pressed
 │   └── the noise and the recoil
 └── it ends once the Trigger is done and the Animation has ended
 ```
+
+**A press of an empty weapon** can do three things. Each works alone, and they work together:
+
+| With | A press |
+| --- | --- |
+| Cues › Empty | Clicks. |
+| Empty Animation | Plays it, once for each press. Nothing else goes off before it has ended, so its Time also limits how fast an empty gun clicks. The next press counts from then on, or up to **Early Press Time** before that. |
+| Reload When Empty, and rounds to load | Reloads, once the Empty Animation has ended. |
+
+A reload by its own input doesn't wait for the Empty Animation.
 
 ### 6.3 Reload
 
@@ -524,13 +537,22 @@ Without a User Montage, the Animation's Time is for the whole reload, or for eac
 
 ### 6.4 Aim
 
-Runs for as long as its input is held. All it does is give the user its tag, `Weapon.Action.Aim`, and whatever changes while aiming goes by that:
+Runs for as long as its input is held. It gives the user its tag, `Weapon.Action.Aim`, and once the weapon is up, `Weapon.State.Aimed` too.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Raise Time | `0` s | How long it takes until the weapon is up, such as 0.3 times a stat for an attachment that slows it down. |
+| Raised Pose | nothing | Where the weapon is while it's up, for one that no animated arms hold ([8.5](#85-motion)). It gets there in Raise Time, and back as long after the aim. |
+
+Whatever changes while aiming goes by the tags:
 
 | What changes | Where |
 | --- | --- |
 | Less spread | The attack's Spread › Multipliers |
+| Spread that only goes away while aiming | The attack's Spread › Recovers While ([7.4](#74-spread)) |
 | Less recoil | The Recoil's Multipliers |
-| The camera's zoom, the anim layer, the walking speed | In your game, by the tag |
+| Whether it can fire at all | The attack's User Requirements, with `Weapon.State.Aimed` ([15.12](#1512-a-gun-that-only-fires-while-aiming)) |
+| The camera's zoom, the anim layer, the walking speed | In your game |
 
 With **Toggle Aim** on the Weapon Component, one press aims and the next one stops. Set it from the player's settings: holding a button is hard for some players.
 
@@ -569,6 +591,7 @@ An automatic attack, a charge and Aim go on by themselves while their input is s
 | A stagger, or another ability of the game | Once that ability has ended |
 | A reload | Once it has ended |
 | Putting the weapon away | Once it's out again |
+| User Requirements the user no longer meets, such as after the aim. Only an attack goes by them once it runs | Once they are met again. A burst goes on to its end first, and a charge begins anew |
 | Cancel Action, or a menu that takes the input away | With a new press |
 
 ### 6.7 Stopping them from an ability
@@ -605,7 +628,7 @@ Call **Play Weapon Animation** to play something, and **Finish** when it's done.
 
 | Trigger | Goes off | Settings |
 | --- | --- | --- |
-| Press | Once for each press, such as a pistol or a knife | **Early Press Time** (`0.15` s): a press this long before the next attack is possible still counts |
+| Press | Once for each press, such as a pistol or a knife | **Early Press Time** (`0.15` s): a press this long before the next attack is possible still counts, also one before the weapon is out, or before the user meets User Requirements |
 | Hold | For as long as it's held, such as an automatic rifle or a flamethrower | |
 | Burst | Several times for each press. Letting go doesn't cut a burst short | **Attacks Per Burst** (`3`), **Time Between Bursts** (`0.4` s), **Repeat While Held** (off) |
 | Charge | When it's let go, such as a bow. The further it charged, the stronger the attack | **Charge Time** (`1` s), **Min Charge** (`0`), **Strength At No Charge** (`0.2`), **Attack At Full Charge** (off) |
@@ -657,12 +680,17 @@ All zeros hits the middle every time.
 | --- | --- | --- |
 | Angle | `0` | The most a shot strays from the middle, in degrees, for the first shot. |
 | Added Per Attack | `0` | What each attack adds, in degrees. |
-| Max Added | `0` | The most the attacks can add. |
+| Max Added | `0` | The most that can be added. |
 | Recovery Per Second | `0` | How much of what was added goes away each second. |
 | Recovery Delay | `0` s | Seconds after an attack before it starts to go away. |
+| Recovers While | always | Tags the user must have or must not have for it to go away, such as `Weapon.Action.Aim`, so a weapon only settles while it's aimed. |
+| Growth Per Second | `0` | Added each second while Recovers While doesn't let it go away, up to Max Added. 0 leaves it as it is until then. |
+| Recovery Multipliers | empty | Change how fast it goes away while the user has a tag, such as 1.5 while crouching. Several multiply each other. |
 | Multipliers | empty | Change the whole spread while the user has a tag, such as 0.3 with `Weapon.Action.Aim`. Several multiply each other. |
 
-**Get Spread** on the Weapon Component gives it for a crosshair.
+On the Weapon Component, **Get Spread** gives it for a crosshair, and **Get Focus** gives how steady the aim is: 1 once nothing is left of what was added.
+
+An aim that settles while the player stands still takes four of these settings: [15.15](#1515-an-aim-that-settles).
 
 ### 7.5 Recoil
 
@@ -674,6 +702,7 @@ All zeros hits the middle every time.
 | Sideways | `0.1` | The most it turns to the left or right, by chance. |
 | Kick Time | `0.05` s | How long the kick takes. |
 | Recovery | `0.5` | How much of it comes back by itself, from 0 to 1. What the player corrected already doesn't come back twice. |
+| Recovery Delay | `0` s | How long the view stays where the kick took it before that. |
 | Recovery Time | `0.3` s | How long that takes. |
 | Multipliers | empty | Change the kick while the user has a tag, such as 0.7 while crouching. |
 
@@ -696,7 +725,7 @@ Make a Blueprint child of one of these. It then shows in that list in every weap
 
 ## 8. Animations
 
-Draw, Put Away, an attack and a reload each have one Animation:
+Draw, Put Away, an attack and a reload each have one Animation, and an attack has an Empty Animation too:
 
 | Field | Default | What it does |
 | --- | --- | --- |
@@ -704,6 +733,17 @@ Draw, Put Away, an attack and a reload each have one Animation:
 | Weapon Animation | none | Plays on the weapon's own skeletal mesh at the same time, such as its slide moving back. A montage needs an Anim Class on that mesh, and a plain animation is for a mesh without one. |
 | Speed | `1` | How fast it plays, such as 1 times `Item.Stat.ReloadSpeed`. 2 is twice as fast. |
 | Time | `0` s | How long it takes without a User Montage. Good for trying a weapon before it has any animations. |
+| Motion | nothing | Moves the whole weapon along with it, by a few numbers ([8.5](#85-motion)). |
+
+Use one of them, several or all:
+
+| Your game has | Use |
+| --- | --- |
+| Animated arms | User Montage for the arms, which carry the weapon along. Weapon Animation for what moves on the weapon, such as its slide |
+| No arms, such as a first-person game that only shows the gun | Motion for the whole weapon, and Weapon Animation for what moves on it ([15.16](#1516-a-gun-without-arms)) |
+| No animations yet | Time |
+
+To add arms to a game that began without them, pick the User Montages, and clear the Motions and the Aim's Raised Pose. Then hang the weapon on a socket of the hand, with the **Attach Socket** of its Look, or of the item's mesh when it's an item, as a montage only moves what hangs on a bone. The rest of the weapon asset stays as it is.
 
 ### 8.1 Weapon Moment
 
@@ -732,6 +772,45 @@ Unreal plays one montage at a time in a slot group. With a pistol in each hand, 
 ### 8.4 Time
 
 Everything about weapons goes by the actor's own time, as its animations do: slow motion, a pause, and the actor's **Custom Time Dilation**. The rate of fire stays the same with a **Tick Interval** on the Weapon Component, such as for enemies far away.
+
+### 8.5 Motion
+
+Moves a weapon as a whole, without any animation. A Motion has a list of **Poses**, and the time back to the weapon's own place:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Move | `0, 0, 0` | How far the weapon is from its own place, in centimeters: X to the front, Y to the right and Z up, as seen from what it's attached to, such as the camera. |
+| Turn | `0, 0, 0` | How far it's turned around its own origin, in degrees: Y tips it up, Z turns it to the right, and X rolls it to the right. |
+| Time | `0` s | When it's there, in seconds from the start. |
+| Return Time | `0.2` s | How long it takes back to its own place once what it's for is over. |
+
+A shot that jumps back and settles has two poses: at `0.05` s with a Move of `-4, 0, 1` and a Turn of `0, 5, 0`, and at `0.25` s with all zeros.
+
+| Question | Answer |
+| --- | --- |
+| How does it get from pose to pose? | Smoothly, and never further than the poses say. Two in a row that are the same hold it there. |
+| Where does it start? | Wherever the weapon is, so a quick next shot doesn't make it jump. With a pose at 0 seconds it's there at once, such as below the view for a Draw. |
+| What happens after the last pose? | It stays there until what it's for is over, such as a reload, and then goes back within Return Time. |
+| And for an animation that takes no time, such as a shot with a Time of 0? | It still goes through all of its poses, and then back. |
+| What if something cuts it short? | It goes back from where it is. |
+| Does Speed count? | Yes, for the times of the poses and for Return Time. |
+| One round at a time? | It plays once for each round. With a User Montage, that's from its first Loop on. |
+| And while aiming? | The Aim's **Raised Pose** comes on top. |
+
+What's attached to the weapon moves along when it hangs on the same component and socket as the weapon's first mesh, or on the weapon itself.
+
+### 8.6 The weapon's own Animation Blueprint
+
+Some parts of a weapon have to stay where they are for longer than an animation, such as the slide of a pistol that is empty. That's a job for an Animation Blueprint on the weapon's mesh. Make one for its skeleton with the parent class **Modular Weapon Anim Instance**. Its graph can go by these:
+
+| Variable or node | What it is |
+| --- | --- |
+| Rounds | The rounds in the first magazine |
+| Is Empty | The first magazine is empty. A weapon without a magazine never is |
+| Is Aiming | Whoever has the weapon aims |
+| Get Weapon | The weapon itself, for everything else |
+
+A mesh with an Anim Class only plays montages as its **Weapon Animation**, and only when its Anim Graph has the slot they play in. [15.17](#1517-a-slide-that-stays-back) has all of it for a pistol.
 
 ---
 
@@ -828,10 +907,10 @@ When a player goes on in another body with the same ability system, such as afte
 
 | Node | What it does |
 | --- | --- |
-| Start Action | Starts an action, as pressing its input does. Returns whether it started, or waits to |
+| Start Action | Starts an action, as pressing its input does. Returns whether it started, or waits to. False for an attack while the user doesn't meet its User Requirements, although it still goes off when they do within its Early Press Time |
 | Stop Action | Lets go of it, as releasing its input does: an automatic weapon stops firing, and a charged shot goes off |
 | Cancel Action | Ends it without what it was for, such as a drawn bow that's lowered again. Takes every action with a tag under it along |
-| Can Start Action | Whether Start Action would start it now, for an AI that chooses between attacking and reloading. False for an empty gun |
+| Can Start Action | Whether Start Action would start it now, for an AI that chooses between attacking and reloading. False for an empty gun, and while the user doesn't meet its User Requirements |
 
 ### 10.5 Numbers
 
@@ -844,6 +923,7 @@ When a player goes on in another body with the same ability system, such as afte
 | Get Rounds, Get Magazine Size | The rounds in its first magazine, and how many fit |
 | Get Spare Rounds | The rounds left to load, or to shoot for a weapon without a magazine. -1 when they never run out |
 | Get Spread | How far its shots stray now, in degrees |
+| Get Focus | How steady its aim is now, from 0 to 1: 1 once nothing is left of what was added to its spread. Always 1 for a weapon whose spread never grows |
 | Get Charge, Get Heat | How far it's charged, and how hot it is, from 0 to 1 |
 | Add Spare Ammo | Adds to Spare Ammo, such as from a pickup |
 
@@ -1077,28 +1157,53 @@ All three are in `ModularWeaponsUI`. Create a Widget Blueprint with one of them 
 
 ### 14.1 Modular Crosshair Widget
 
-A dot, and four lines that open as the weapon's shots stray further. Put it in the middle of the screen.
+Shows where the weapon's shots can land, and opens as they stray further. Put it in the middle of the screen. Make it from a dot and four lines, or from one image whose material draws any other shape, such as a ring.
 
 | Named widget | What it is |
 | --- | --- |
 | `Dot` | The middle. Any widget, such as an Image |
 | `TopLine`, `BottomLine`, `LeftLine`, `RightLine` | The four lines. Center all of them in the layout: the widget moves them apart |
+| `Reticle` | An Image whose material draws the crosshair, explained below |
 
-Every part is optional. Give the images a dark outline, so they can be read against bright and dark places.
+Every part is optional. Give them a dark outline, so they can be read against bright and dark places. For the outline of a **Rounded Box**, turn on **Use Brush Transparency** in its Outline Settings. Without it, Unreal doesn't fade the outline along, and it stays on the screen.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Show While | empty | Tags the pawn and its weapon must have or must not have for it to show while a weapon is out. Must have `Weapon.Action.Aim` shows it only while aiming. Empty shows it whenever a weapon is out. |
 | Gap | `6` | How far each line is from the middle with no spread, in pixels on a screen 1080 high. |
+| Reticle Material | none | What the Reticle shows here, such as another material for each kind of weapon. With none, it's the one the image has in the designer. |
+| Focus Time | `0` s | How long the material's `Focus` takes from 0 to 1, such as 0.1 to let the crosshair snap together. It's back at 0 at once, such as with the next shot. |
+| View Angle | `0`° | 0 goes by the player's camera, so the crosshair always shows where shots can land. Another number shows the spread as a camera with that Field of View would, so the crosshair stays as it is while the camera zooms in. |
 | Fade Time | `0.1` s | How long it takes to show or to go away. |
-| Preview Spread | `1.5`° | The spread that the designer shows the lines for. Editor only. |
+| Fade Easing | Linear | How it speeds up and slows down as it fades in, such as Ease Out for a quick start. It fades out the same way backwards. |
+| Preview Spread | `1.5`° | The spread that the designer shows the lines for. A Reticle shows its material there as it is. Editor only. |
 
 | Node or event | What it does |
 | --- | --- |
 | Set Crosshair Color, Set Crosshair Size | Tints it, and scales it. How far the lines are apart still shows where shots can land |
-| Set Always Show Dot | Keeps the Dot shown all the time, even with empty hands |
+| Set Show Dot | Whether the crosshair has a dot: the widget named `Dot`, and one that a Reticle draws. Off wins over Set Always Show Dot |
+| Set Always Show Dot | Keeps the widget named `Dot` shown all the time, even with empty hands. A dot that a Reticle draws comes and goes with it |
 | Is Crosshair Shown | Whether it shows now, or fades in |
 | On Crosshair Shown Changed (event) | It starts to show or to fade out, such as for an animation of its own |
+
+**A material that draws it.** Name an Image `Reticle`, and give it a material with the Material Domain **User Interface**. The widget tells it what to draw with three **Scalar Parameters**, all the time. Add those you need, with exactly these names:
+
+| Parameter | What it is |
+| --- | --- |
+| `Spread` | How far from the middle shots can land, as a part of the image's width: 0 is the middle, and 0.5 is the image's edge |
+| `Focus` | 1 while the weapon is as accurate as it gets, and 0 otherwise. In between for Focus Time |
+| `Dot` | 1 with a dot, and 0 without one, as Set Show Dot says |
+
+- **Draw it in white.** The image is multiplied by the color of Set Crosshair Color, and it fades by itself.
+- **Make the image large enough.** Nothing is drawn beyond its edge, so its Image Size has to be wider than the widest spread.
+
+A ring as wide as the spread is one **Custom** node with the Output Type CMOT Float 1, into **Opacity**, and white in **Final Color**. With Substrate on, the pin is called **Opacity Override**. Its inputs are `UV`, from a TexCoord, and `Spread`, from the Scalar Parameter:
+
+```
+return 1 - smoothstep(0.002, 0.004, abs(length(UV - 0.5) - Spread));
+```
+
+**One for each kind of weapon.** Place the same crosshair once for each. In its **Show While**, add the tag of its weapon, such as `Weapon.Type.Shotgun`, and give it a **Reticle Material** of its own.
 
 **For the player's settings.** Accessibility guidelines ask for a choice of crosshair colors and designs, and a dot that is always there helps some players against motion sickness:
 
@@ -1106,6 +1211,7 @@ Every part is optional. Give the images a dark outline, so they can be read agai
 | --- | --- |
 | A crosshair while aiming, and nothing otherwise | Show While: must have `Weapon.Action.Aim` |
 | A crosshair while aiming, and a dot all the time | The same, and **Set Always Show Dot** |
+| A crosshair without a dot | **Set Show Dot**, off |
 | No crosshair | Set the widget's own Visibility to Collapsed |
 
 ### 14.2 Modular Hit Marker Widget
@@ -1132,7 +1238,7 @@ Shows the rounds of the weapon that is out, and hides for one that uses no ammo,
 
 ### 14.4 Compile checks
 
-Each of the three warns when its Blueprint would show nothing, such as an ammo widget without `AmmoText` that doesn't use On Ammo Shown either. For a Blueprint made from your own C++ child, it's only a note.
+Each of the three warns when its Blueprint would show nothing, such as an ammo widget without `AmmoText` that doesn't use On Ammo Shown either. For a Blueprint made from your own C++ child, it's only a note. The crosshair also warns about a Reticle Material without an Image named `Reticle`.
 
 ---
 
@@ -1305,8 +1411,11 @@ In the weapon's Hit Effects, or a trap's: Effect `GE_Burning`, Amount `4`, Kinds
 
 ### 15.12 A gun that only fires while aiming
 
-1. In the Attack, **User Requirements**: must have `Weapon.Action.Aim`.
-2. In the crosshair, **Show While**: must have `Weapon.Action.Aim` ([14.1](#141-modular-crosshair-widget)).
+1. In the Attack, **User Requirements**: must have `Weapon.State.Aimed`. The user has that tag once the weapon is up.
+2. In the Aim, **Raise Time**: how long that takes, such as `0.3`. With 0, it's up at once.
+3. In the crosshair, **Show While**: must have `Weapon.Action.Aim` ([14.1](#141-modular-crosshair-widget)).
+
+A press without aiming does nothing. One that comes a moment before the weapon is up waits for it, up to the trigger's **Early Press Time**.
 
 ### 15.13 A barrel that explodes
 
@@ -1327,6 +1436,60 @@ On Hit Received
 ### 15.14 A fall that hurts
 
 In the character, from **On Landed**: **Apply Hit To Target** with Self as both Target and Causer, and the damage for that height as **Strength** times an Amount of 1. Set Who of its Hit Effect to **The user** or **Anyone**, as the default leaves out whoever is behind a hit.
+
+### 15.15 An aim that settles
+
+The spread starts wide, closes while the player aims and stands still, and opens again when they walk or shoot.
+
+1. Give the character a tag while they move, such as `Character.State.Moving`. The plugin has none of its own for that.
+2. In the Attack, **Spread**:
+
+| Setting | Value |
+| --- | --- |
+| Angle | `0`, so a settled weapon hits the middle |
+| Added Per Attack, Max Added | `1` each, so a shot opens it all the way |
+| Recovery Per Second | `1.5`, so it closes in two thirds of a second |
+| Recovery Delay | `0.4` |
+| Recovers While | Must have `Weapon.Action.Aim`, must not have `Character.State.Moving` |
+| Growth Per Second | `4`, so it opens in a quarter of a second |
+| Recovery Multipliers | Your tag for crouching, with `1.5` |
+
+The crosshair shows it without any further steps, as it goes by the spread. To show the moment it's settled, draw it with a material that goes by `Focus` ([14.1](#141-modular-crosshair-widget)). To reward a steady shot, ask **Get Focus** in **On Attack**: it still tells how steady the aim was for that shot.
+
+### 15.16 A gun without arms
+
+For a first-person game that only shows the gun. Attach it to the camera, or to something that moves with the view, and give each of its animations a **Motion** ([8.5](#85-motion)). These numbers are a start for a pistol:
+
+| In | Time of the animation | Pose at | Move | Turn |
+| --- | --- | --- | --- | --- |
+| Draw | `0.4` | 0 s, and 0.4 s with all zeros | `0, 0, -25` | `0, -30, 0` |
+| Put Away | `0.3` | 0.3 s | `0, 0, -25` | `0, -30, 0` |
+| Attack › Animation | `0` | 0.05 s, and 0.25 s with all zeros | `-4, 0, 1` | `0, 5, 0` |
+| Attack › Empty Animation | `0.5` | 0.15 s, and 0.4 s with all zeros | `0, 0, 0` | `0, -2, 0` |
+| Reload | `2` | 0.4 s | `0, 0, -20` | `0, -35, 0` |
+
+In the Aim, a **Raise Time** of `0.25` and a **Raised Pose** with a Move such as `5, -10, 4` bring it closer to the eye.
+
+What moves on the gun itself, such as its slide, is its **Weapon Animation**, beside the Motion.
+
+### 15.17 A slide that stays back
+
+For a pistol whose slide stays back while it's empty:
+
+1. **Add > Animation > Animation Blueprint**. Pick the weapon's skeleton, and **Modular Weapon Anim Instance** as its parent class.
+2. In its Anim Graph, connect **Local Space Ref Pose**, then **Slot 'DefaultSlot'**, then **Transform (Modify) Bone**, then the **Output Pose**. Unreal adds the nodes in between by itself.
+3. Select Transform (Modify) Bone:
+
+| Setting | Value |
+| --- | --- |
+| Bone to Modify | The slide |
+| Translation Mode, Translation Space | Replace Existing, Parent Bone Space |
+| Translation | Where the slide is when it's back |
+| Rotation Mode, Scale Mode | Ignore |
+| Alpha Input Type | Bool Value. Connect **Is Empty** to its pin |
+
+4. Set the Animation Blueprint as the **Anim Class** of the weapon's mesh.
+5. Make a montage of each of its Weapon Animations, and pick those in the weapon asset, as a mesh with an Anim Class plays nothing else. Set the Blend Time of a montage's **Blend In** and **Blend Out** to 0 for a slide that is back at once.
 
 ---
 
@@ -1356,6 +1519,7 @@ Right-click a folder › **Validate Assets**, or save the asset. What it finds a
 | Attack | No Trigger, no Delivery, no Hit Effects, an empty cost |
 | Attack | A Hit Effect that never works: a Chance of 0, one only for the user on a Trace or a Swing, one not for the user on Self |
 | Attack | Spread settings that do nothing without another one, or spread that never goes away |
+| Attack | An Empty Animation without a cost that could stop the attack |
 | Attack | A Charge, Loop, Trail, Hit or Empty cue that this attack never plays |
 | Attack | Reload When Empty without a Reload that fills that magazine |
 | Trigger | Time Between Attacks 0 on Hold or Burst, an Attack Speed or Charge Time of 0 |
@@ -1425,6 +1589,10 @@ Heat, a charge and projectiles in flight aren't saved.
 | Held fire starts again during a stagger | The stagger only cancels | Add `Weapon.Action` to its Block Abilities With Tag ([6.7](#67-stopping-them-from-an-ability)) |
 | With two flamethrowers, one flame stops the other | They share one looping cue | Turn on Unique Instance Per Source Object in the cue |
 | Each press fires twice | Two bodies use the same ability system, such as the one a player left behind | [10.1](#101-setting-it-up) |
+| The gun never fires while aiming | User Requirements ask for `Weapon.State.Aimed`, and the weapon has no Aim, or one with a long Raise Time | [15.12](#1512-a-gun-that-only-fires-while-aiming) |
+| The spread never closes | The user doesn't have the tags that Recovers While asks for, or has one it can't be with | Unreal's console command `showdebug abilitysystem` lists the tags they have |
+| A Motion does nothing, and the log says it moves nothing | The weapon has no mesh of its own on its user that can move | Give it one, such as in its **Look** ([5.3](#53-look)) |
+| A crosshair drawn by a material is cut off | Its image is narrower than the widest spread | Give the image a larger Image Size |
 
 **Projectiles and swings**
 
@@ -1477,6 +1645,8 @@ Heat, a charge and projectiles in flight aren't saved.
 
 **Time decides, not frames.** The rate of fire, a fuse and the arc of a blade come out the same at 20 frames a second and at 144.
 
+**With arms or without them.** When something happens and how it looks are two things. So a game can start with a gun that has no animations, move it by a few numbers, and get arms years later, with the same weapon asset.
+
 **It says what's wrong.** A setting that does nothing gets a warning in data validation, and what only shows in the game gets one line in the log that says what to do.
 
 ---
@@ -1507,3 +1677,7 @@ Heat, a charge and projectiles in flight aren't saved.
 | A blade that turns by more than half a turn from one frame to the next goes the short way around | At 20 frames a second, that's more than ten turns a second. For something that fast, such as a rotor, use an Area delivery |
 | A blade that points along the axis it turns around goes straight from one frame to the next, such as the upright edge of a shield. At 20 frames a second, a fast one reaches up to 15 centimeters less far | Give it a larger Radius |
 | A blade that breaks in the middle of a swing still finishes it | |
+| A Motion moves what hangs on the same component and socket as the weapon's first mesh. A part on another socket stays where it is | Attach it to the weapon's mesh |
+| A Motion doesn't move the arms that hold a weapon | Use a User Montage for a weapon with arms |
+| A Reticle draws nothing beyond its image | Make the image wider than the widest spread |
+| With a View Angle of its own, the crosshair is less exact while the player's camera shows another angle | Leave it at 0 for one that is always exact |

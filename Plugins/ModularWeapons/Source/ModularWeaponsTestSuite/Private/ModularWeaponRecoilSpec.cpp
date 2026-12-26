@@ -115,6 +115,30 @@ void FModularWeaponRecoilSpec::Define()
 			TestEqual(TEXT("To a side"), GetView(Player).Y, 0.0, 0.01);
 		});
 
+		It("stays at the top for its Recovery Delay, which each kick starts anew", [this]()
+		{
+			UModularWeaponDefinition& Rifle = World->MakeWeapon(TEXT("Rifle"));
+			AddViewKick(Rifle).RecoveryDelay = 0.2f;
+			const TArray<FModularStartingWeapon> Start = { World->MakeStart(Rifle) };
+
+			const UModularTestWeaponComponent& Player = AddPlayer(Start);
+			Attack(Player);
+			World->TickFor(0.2, 0.005f);
+			TestEqual(TEXT("Shortly before the end of the first delay"), GetView(Player).X, 2.0, 0.01);
+			Attack(Player);
+			World->TickFor(0.2, 0.005f);
+			TestEqual(TEXT("After it, and before the end of the second one"), GetView(Player).X, 4.0, 0.01);
+			World->TickFor(0.2, 0.005f);
+			TestEqual(TEXT("Halfway back"), GetView(Player).X, 3.0, 0.01);
+			World->TickFor(1.0, 0.005f);
+			TestEqual(TEXT("In the end"), GetView(Player).X, 2.0, 0.01);
+
+			const UModularTestWeaponComponent& Slow = AddPlayer(Start);
+			Attack(Slow);
+			World->TickFor(0.4, 0.4f);
+			TestEqual(TEXT("Halfway back in one long frame"), GetView(Slow).X, 1.5, 0.01);
+		});
+
 		It("turns it to the left or the right by chance, as far as its Sideways at most", [this]()
 		{
 			UModularWeaponDefinition& Rifle = World->MakeWeapon(TEXT("Rifle"));

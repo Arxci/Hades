@@ -176,6 +176,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Inventory|Equipment")
 	FInventoryEquipmentSignature OnItemUnequipped;
 
+	/** What an equipped item's Cosmetics add is there now, such as its mesh: right after On Item Equipped, or later when that still had to load. */
+	UPROPERTY(BlueprintAssignable, Category = "Inventory|Equipment")
+	FInventoryEquipmentSignature OnItemCosmeticsApplied;
+
 protected:
 	//~ Begin UActorComponent Interface
 	virtual void BeginPlay() override;
@@ -206,8 +210,8 @@ private:
 	void RemoveAbilitySystem(FInventoryEquippedItem& Entry);
 
 	void HandleCosmeticsLoaded(FInventoryItemHandle Item);
-	/** Spawns pieces for every loaded entry, parents before their attachments. */
-	void ApplyLoadedCosmetics();
+	/** Spawns pieces for every loaded entry, parents before their attachments. Returns the items it did that for. */
+	TArray<FWantedItem> ApplyLoadedCosmetics();
 	void ApplyCosmetics(FInventoryEquippedItem& Entry, const UInventoryItemCosmetics& Cosmetics);
 	void RemoveCosmetics(FInventoryEquippedItem& Entry);
 	/** Links every equipped item's layers again in equip order, so removing one layer doesn't hide another's. */

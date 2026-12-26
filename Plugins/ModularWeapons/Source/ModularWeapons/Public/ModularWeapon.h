@@ -124,6 +124,9 @@ public:
 	/** The weapon's own mesh that plays its Weapon Animations. Null when it has no skeletal mesh. */
 	USkeletalMeshComponent* FindSkeletalMesh() const;
 
+	/** Whether a mesh is one of the weapon's own. */
+	bool HasMesh(const UMeshComponent* Mesh) const;
+
 	//~ Begin UObject Interface
 	virtual UWorld* GetWorld() const override;
 	virtual void BeginDestroy() override;

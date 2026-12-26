@@ -66,8 +66,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Auto Focus", meta = (EditCondition = "bOverrideAperture", ClampMin = "1.0", ClampMax = "32.0"))
 	float Aperture = 2.8f;
 
-	/** While the view target has any of these tags, the blur fades out (for example while aiming). */
-	UPROPERTY(EditDefaultsOnly, Category = "Auto Focus", meta = (Categories = "Character.State"))
+	/**
+	 * While the view target has any of these tags, the blur fades out and stays out. With Weapon.Action.Aim, a raised gun is
+	 * sharp. It also keeps out a focus the level has of its own, such as the Focal Distance of a Post Process Volume, but not the
+	 * haze of its Depth Blur. Without Override Aperture the blur doesn't fade: it goes at once, after Alpha Out Time.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Auto Focus", meta = (Categories = "Character.State,Weapon.Action"))
 	FGameplayTagContainer BlockedTags;
 
 	/** Leave focus alone while the game is paused, so the paused look's own depth of field shows. */
@@ -75,6 +79,9 @@ protected:
 	bool bSkipWhilePaused = true;
 
 private:
+	/** Whether the view target has one of the Blocked Tags. */
+	bool IsBlocked() const;
+
 	bool IsViewingThroughPlayerPawn() const;
 	float TraceFocusDistance(const FMinimalViewInfo& POV) const;
 

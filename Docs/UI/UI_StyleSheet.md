@@ -4,6 +4,8 @@ The one place that says how this game's UI looks and how it is built: colours, t
 
 **Where this file lives:** `Docs/UI/UI_StyleSheet.md`, in the folder that holds the `.uproject`.
 
+**The file next to it:** `Docs/UI/UI_PlayerSettings.md` says which settings the player gets, what they are called and how the settings menu works.
+
 **How to use it with Claude:** start a UI request with "Read `Docs/UI/UI_StyleSheet.md` first and stay inside it", then fill in the briefing in section 16. When a design is approved or a value changes, this file is updated in the same piece of work, and a line is added to the change log at the bottom.
 
 All sizes are pixels on a 1920 x 1080 screen. All colours are the six characters for the colour picker's Hex sRGB box.
@@ -17,10 +19,11 @@ All sizes are pixels on a 1920 x 1080 screen. All colours are the six characters
 | Inventory screen: panel, tabs, grid, item details, condition, footer | Designed and built. You reported the steps done. |
 | Item menu, with its shadow | Designed and built. You reported the steps done. |
 | Text styles and button styles in sections 6 and 9 | Built. You deleted the old ones. |
-| HUD quick slots and the Register Shortcut menu | Designed. Steps delivered. Not confirmed in the engine. |
+| HUD quick slots and the Register Shortcut menu | Designed and built. The quick slots are in your recording of Hades. |
 | Input icons, second set: keyboard, mouse, Xbox, PlayStation, Switch | Drawn and delivered: 191 textures, one for every keyboard, mouse and gamepad key the engine has. Not confirmed in the engine. |
 | Item descriptions | Eight written to the rule in section 10, five of them from your own text. Not confirmed in the engine. |
-| Pause screen, HUD vitals and ammo, pickup messages, world markers | Not designed as a set. They use the tokens and styles below. |
+| Crosshairs, the ammo counter, and how they and the quick slots come and go | Designed (section 10). The code, the shader and the texture are built. The steps in the editor were tried on copies of your assets in Unreal 5.7.4 on 2026-12-24. Not confirmed in your project. |
+| Pause screen, HUD vitals, pickup messages, world markers | Not designed as a set. They use the tokens and styles below. |
 
 ## 2. Working agreement
 
@@ -43,12 +46,14 @@ How design work on this project is done. These came out of the first round and a
 |---|---|
 | Quiet and monochrome | Black, five greys and one white. Colour appears only to carry a state: good, caution, bad. |
 | One highlight | Exactly one thing on screen is lit: a white tile or a white row with black text. Glow belongs to the highlighted item only. |
-| Square and thin | Square corners on panels, tiles, keys and menus. Lines are 1 pixel. Circles are kept for things that are round in the hand: gamepad buttons, sticks, the hold ring. |
-| Texture, not decoration | Grime and scratches sit over the picture. No gradients, except inside the highlighted tile. No rounded cards, no coloured fills. |
+| Square and thin | Square corners on panels, tiles, keys and menus. Lines are 1 pixel. Circles are kept for things that are round in the hand: gamepad buttons, sticks, the hold ring. Crosshairs are the one exception (section 10). |
+| Texture, not decoration | Grime and scratches sit over the picture. No gradients, except inside the highlighted tile and at the two ends of the ammo counter's band (section 10). No rounded cards, no coloured fills. |
 | Two typefaces | Oswald for names, labels, buttons and tabs. Libre Franklin for sentences. |
 | Named by job | A style is named for what it does (`TS_Heading`), never for the widget or screen that first used it. |
 
 Mood references you gave: the inventory of Resident Evil 7, and Grace's inventory in Resident Evil Requiem.
+
+You decided on 2026-12-22: the inventory screen is the style point. Every other screen and the HUD take their tiles, plates, lines, texts and colours from it.
 
 ## 4. Reference frame
 
@@ -67,18 +72,24 @@ Mood references you gave: the inventory of Resident Evil 7, and Grace's inventor
 |---|---|---|---|---|
 | Black | `000000` | panel, footer strip, text and icons on a lit row or tile | | |
 | Plate | `121212` | the plate of an empty cell | | |
+| Band | `0F120D` | the band behind the ammo counter, at 85 percent | | |
 | Tile | `1E1E1E` | filled tile, key and button face of input icons | | |
 | Line | `3D3D3D` | 1 pixel lines: panel edges, tab rule, strip line, rules between blocks | 1.9 | 1.5 |
-| Line strong | `5F5F5F` | outline of input icons; text of a disabled button | 3.3 | 2.6 |
+| Line strong | `5F5F5F` | outline of input icons; text of a disabled button; the line in the ammo counter | 3.3 | 2.6 |
 | Text dim | `868686` | captions, closed tabs, prompt names, secondary values | 5.8 | 4.6 |
-| Text | `B4B4B4` | sentences, button text, legends of input icons, menu row icons | 10.1 | 8.0 |
-| Text bright | `E4E4E4` | headings, open tab, single-line labels, counts, equipped corner | 16.5 | 13.1 |
-| White | `F8F8F8` | the highlight: selected frame, lit tile, lit row | 19.8 | 15.7 |
+| Text | `B4B4B4` | sentences, button text, legends of input icons, menu row icons, spare rounds | 10.1 | 8.0 |
+| Text bright | `E4E4E4` | headings, open tab, single-line labels, counts, equipped corner, loaded rounds, the lines of a crosshair | 16.5 | 13.1 |
+| White | `F8F8F8` | the highlight: selected frame, lit tile, lit row; the dot of a crosshair | 19.8 | 15.7 |
 | Good | `40E778` | healthy status, full count | 12.9 | 10.3 |
+| Good, muted | `7A9269` | the ammo counter's number while the gun is full | 6.1 | 4.9 |
 | Caution | `E0B04A` | middle status | 10.5 | 8.3 |
 | Bad | `E0554F` | worst status, low count | 5.6 | 4.4 |
 
 Contrast figures are computed with the WCAG formula.
+
+The band lets a little of the game through. In front of a pure white wall it is `333631`, and the ammo counter's numbers still reach 9.7 to 1 (`E4E4E4`), 5.9 (`B4B4B4`), 3.6 (`7A9269`) and 3.3 (`E0554F`). The last two are only used on large numbers, which need 3 to 1.
+
+The player can give the crosshairs one of four other colours. They are in `UI_PlayerSettings.md`, section 8. They are the player's choice, not part of this palette, and nothing else uses them.
 
 Rules:
 
@@ -89,7 +100,7 @@ Rules:
 
 ## 6. Typography
 
-Fonts: `Font_Oswald` with typefaces Regular and Medium; `Font_LibreFranklin` with Regular.
+Fonts: `Font_Oswald` with typefaces Regular and Medium; `Font_LibreFranklin` with Regular. In both, Regular is called `Default`: pick that name as the Typeface.
 
 | Style | Parent | Font | Typeface | Size | Letter Spacing | Color | Line Height % |
 |---|---|---|---|---|---|---|---|
@@ -104,8 +115,11 @@ Fonts: `Font_Oswald` with typefaces Regular and Medium; `Font_LibreFranklin` wit
 | `TS_Tab` | | Oswald | Regular | 20 | 80 | `868686` | 1.0 |
 | `TS_Tab_Hover` | | Oswald | Regular | 20 | 80 | `B4B4B4` | 1.0 |
 | `TS_Tab_Active` | | Oswald | Regular | 20 | 80 | `E4E4E4` | 1.0 |
+| `TS_Stat_Item` | | Oswald | Medium | 20 | 0 | `E4E4E4` | 1.0 |
+| `TS_LoadedAmmo` | `TS_Stat_Item` | inherited | Regular | 36 | inherited | inherited | inherited |
+| `TS_SpareRounds` | `TS_Stat_Item` | inherited | Regular | 19.5 | inherited | `B4B4B4` | inherited |
 
-All eleven live in `Styles/TextStyle`. Uses Drop Shadow is off in all of them. Capital letters are set on the text widget with Transform Policy, not in a style.
+All fourteen live in `/Game/_/UI/Styles/TextStyle`. Uses Drop Shadow is off in all of them (checked in the project on 2026-12-24). Capital letters are set on the text widget with Transform Policy, not in a style.
 
 Which style for which text:
 
@@ -118,8 +132,10 @@ Which style for which text:
 | Anything that can wrap: a description, a message body, a question | `TS_Description` |
 | Words on a button | nothing on the text; the button's Style gives it (section 9) |
 | A tab | `TS_Tab`, `TS_Tab_Hover`, `TS_Tab_Active` through `BS_Button_Tab` |
+| A count on a tile | `TS_Stat_Item` |
+| The ammo counter's two numbers | `TS_LoadedAmmo` and `TS_SpareRounds`, and nothing else |
 
-Two texts on a tile carry their own font and are not styles: the quick slot number (Oswald Medium 18, `B4B4B4`) and the count (Oswald Medium 20, `E4E4E4`; by fullness: full `40E778`, partly full `E4E4E4`, low `E0554F`).
+One text on a tile carries its own font and is not a style: the quick slot number (Oswald Medium 18, `B4B4B4`). The count beside it changes colour with its fullness: full `40E778`, partly full `E4E4E4`, low `E0554F`.
 
 A label that sits straight on the game picture, with no dark band behind it, may tick Uses Drop Shadow with offset 1, 1 in black.
 
@@ -142,6 +158,8 @@ A label that sits straight on the game picture, with no dark band behind it, may
 | Item details | category 27 high, name 41 high pulled up 3, description 11 below the name and 120 high, which holds four lines |
 | Condition block | 414 x 65 |
 | Quick-slot cross | tiles 96 x 96, or 202 x 96 for a weapon two cells wide; 10 between a tile and the middle; pad slot 38 x 38 |
+| Quick slots on the HUD | 520 x 308, 96 from the left edge, 200 from the bottom |
+| Ammo counter on the HUD | 193 x 50, 100 from the right edge, 120 from the bottom |
 | Register Shortcut | backdrop black at 0.85, stopping 102 above the bottom so the footer stays bright |
 
 Spacing steps in use: 8, 9, 10, 12, 14, 16, 18, 21, 24, 32, 48, 64. Pick from these before adding another.
@@ -165,8 +183,11 @@ Spacing steps in use: 8, 9, 10, 12, 14, 16, 18, 21, 24, 32, 48, 64. Pick from th
 | `T_UI_TabLine` | 512 x 4 | Image | | | open tab underline, 2 high, opacity 0.75 |
 | `T_UI_GrimeFilm` | 1920 x 1080 | Image | | | full screen, under the panel |
 | `T_UI_Scratches` | 3840 x 2160 | Image | | | full screen, over everything |
+| `T_UI_AmmoCounter_Band` | 386 x 100 | Image | | 193, 50 | band behind the ammo counter. It carries its own colour and its two soft ends |
 
-Import settings for every UI texture: Compression Settings UserInterface2D (RGBA), Mip Gen Settings NoMipmaps, Texture Group UI, sRGB on.
+Import settings for every UI texture: Compression Settings Uncompressed (RGBA8), Mip Gen Settings NoMipmaps, Texture Group UI, sRGB on. (Older versions of Unreal call that compression UserInterface2D (RGBA).)
+
+Crosshairs have no texture. A shader draws them (section 10).
 
 Rules:
 
@@ -245,6 +266,75 @@ Black panel with a 1 pixel border, 236 wide, soft shadow around it. Rows are 40 
 
 A plus of four tiles around the D-pad. A tile is one grid cell and looks the same as a grid tile: filled, empty, or lit for the weapon in hand. Register Shortcut dims the screen to 0.85 black, shows a `TS_Heading` title, the cross, and one centred `TS_Description` line, and leaves the footer prompts at full brightness.
 
+You decided on 2026-12-22: the quick slots on the HUD stay as they are, with no rounds on the tiles.
+
+On the HUD they show for a moment when one is used, with your own times: in within 0.1 seconds, there for 1 second, out within 0.1. They lie in a box, `QuickSlotBox` in `W_HUDLayout`, which has the same three settings as the ammo counter's: Show Transition, Stay Time and Hide Transition.
+
+### Crosshairs
+
+You decided on 2026-12-22: a crosshair may use round shapes, diagonal lines and lines of 2 to 3 pixels. That holds for crosshairs only. Everything else in this file stays square, with lines of 1 pixel.
+
+Each kind of weapon has its own crosshair. You decided on 2026-12-23: the handgun's is matched to your recordings of Resident Evil Requiem, and the shotgun's does the same things, only slower.
+
+| | Handgun | Shotgun |
+|---|---|---|
+| Shape | Four lines: left, right, above, below | Two arcs, left and right |
+| Thickness | 2 | 2 |
+| Wide | Lines 16 long, starting 35 from the middle | Arcs 77 high, part of a circle with a radius of 80, 148 from the middle |
+| Closed | Lines 8 long, starting 11 from the middle, and the center dot | Arcs half as large, 72 from the middle, and the center dot |
+| Closing | 0.75 seconds at one speed. Then the last 5 snap shut in 0.08 seconds | 1.37 seconds at one speed. Then the last 22 snap shut in 0.13 seconds |
+| Change of size | Only in the snap: the lines get half as long | Only in the snap: the arcs get half as large |
+| Walking | The closed look is gone at once: long lines, no dot. Wide after 0.22 seconds, stays wide while the player moves, and starts closing as soon as they stop | the same, wide after 0.3 seconds |
+| Crouching | Closes 1.2 times as fast | the same |
+| A shot | Wide open at once. It waits 0.5 seconds, then closes again | the same |
+| Fade | 0.18 seconds. In: fast at first, then slower. Out: slow at first, then faster | the same |
+| Colour | Lines `E4E4E4`, dot `F8F8F8`. With another colour picked by the player, both have that colour | the same |
+| Edge | A soft black shadow, no outline. Its blur is 1.5, and it is three times as strong as Requiem's. It stays black in every colour | the same |
+
+Basis: the handgun's sizes and times are measured in your recordings, frame by frame, and so is crouching. The shotgun closes in 1.5 seconds because Requiem's revolver, the slower gun in the recordings, takes 1.48. Its snap of 0.13 seconds is a choice, not measured: in Requiem every gun snaps in 0.08 to 0.1 seconds. The shotgun's shape and wide size are measured in your one photo. The radius of 149 that stood here before was measured wrong. Its closed size is a proposal you approved.
+
+- It is wide when the player starts to aim, closes while they stand still, and opens again when they walk or shoot. You decided this: as in Resident Evil Requiem.
+- It shows where the weapon can really hit: the lines stand at the weapon's own spread. Only the snap at the end is a look.
+- Crouching makes it close faster. You decided this: do what Requiem does. In your recording of Grace it closes 1.2 times as fast (measured).
+- Turning the view never opens it. You decided this. In the recordings of Requiem every opening comes from walking or a shot (checked).
+- The center dot is round and 6 across. Every crosshair has the same one, also a crosshair that is added later. It appears at the moment the crosshair is closed, without a fade. You decided this. The player can keep it on all the time or turn it off: `UI_PlayerSettings.md`, setting Center Dot.
+- A shot from a closed handgun crosshair hits exactly the middle. You decided this: do what Requiem does. More stagger and more critical hits come later, as they need enemies.
+- Requiem's own shadow gets too faint on a white wall. Three times as strong, the lines in white reach 5.8 to 1 on pure white, 7.7 to 1 on a bright wall and 16.5 to 1 on black, and in the faintest colour, pink, 4.3, 5.8 and 12.3 (measured on the finished shader at 1080p). The arcs and the ends of the lines are fainter on a bright wall: section 17.
+- The arcs stay equally bright while they move. Drawn the plain way they flicker, because half a pixel of white is darker than half of its light (measured).
+
+How it is built: no texture. The shader `Shaders/Crosshair.ush` draws it, through the material `M_UI_Crosshair`. Each kind of weapon has an instance of that material with its own four numbers. All four are pixels at 1080p.
+
+| Number | What it is | Handgun | Shotgun | A dot alone |
+|---|---|---|---|---|
+| Gap | from the weapon's spread to where a line begins, while it is wide | 16 | 22 | 16 |
+| Focused Gap | the same, once it is closed | 11 | 0 | 11 |
+| Length | how long a line is, or how high an arc. 0 leaves only the dot | 16 | 77 | 0 |
+| Arc Radius | how round the arcs are. 0 draws four straight lines | 0 | 80 | 0 |
+
+A new kind of weapon needs one more instance of `M_UI_Crosshair`, and one more `W_Crosshair` in `W_HUDLayout` with that instance as its Reticle Material and that kind of weapon in its Show While. No texture and no code.
+
+### Ammo counter
+
+You decided on 2026-12-22: a copy of the counter of the Resident Evil 2 remake. Two numbers with a line between them, on a dark band. No meter, and no marks for the single rounds. You decided on 2026-12-23: its numbers are in Oswald, like the rest of the HUD. It sits at the bottom right.
+
+| Part | Value |
+|---|---|
+| Loaded rounds | Oswald Regular 36, which makes the numbers 30 high. `7A9269` when full, `E0554F` at 30 percent or less, `E4E4E4` in between. They end 15 left of the middle of the line |
+| Line | 2 wide, 35 high, `5F5F5F`, in the middle of the band |
+| Spare rounds | Oswald Regular 19.5, which makes the numbers 16 high, `B4B4B4`, level with the top of the loaded rounds. They start 14 right of the middle of the line |
+| Band | `T_UI_AmmoCounter_Band`: `0F120D` at 85 percent, 50 high and 193 wide. Sharp at the top and the bottom. It fades out over 37 at the left end and over 55 at the right end |
+
+| It shows | How |
+|---|---|
+| When | the player aims, shoots or reloads, or takes a gun in hand |
+| Coming | waits 0.1 seconds, then fades in within 0.25 |
+| Staying | 2 seconds after the last of these is over |
+| Going | fades out within 0.17 seconds. With no gun in hand it is gone at once |
+
+It lies in a box, `AmmoCounterBox` in `W_HUDLayout`, with these times in its Show Transition, Stay Time and Hide Transition. The player can keep it on all the time or turn it off: `UI_PlayerSettings.md`, setting Ammo Counter.
+
+Basis: the sizes, the band and the muted green are measured in your photo of the RE2 remake. The font sizes are computed from the Oswald Regular file: a 0 is 0.826 of the size high. That it comes with the aim, a shot and a weapon change is seen in your recordings of Requiem, and its times are measured there. That a reload shows it, too, is a choice.
+
 ### Item descriptions (`W_ItemDetails` > `DescriptionText`)
 
 The box is 414 wide and 120 high: four lines of `TS_Description`. Nothing clips a fifth line, so it would run over the rule and the condition block below.
@@ -316,6 +406,9 @@ The first version of the script stopped in the editor at the first icon, before 
 | Highlight pulse | 1.2 seconds a cycle, so 0.83 times a second. White tile opacity 1, 0.8, 1. Glow 1, 0.38, 1 |
 | Page change | fade in over 0.075 seconds, with a 16 pixel slide and a scale from 97 percent |
 | Hold ring | fills while the key is held |
+| Crosshair | fades in and out within 0.18 seconds. How it closes and opens is in section 10 |
+| Ammo counter | waits 0.1 seconds, fades in within 0.25, stays 2, fades out within 0.17 |
+| Quick slots on the HUD | fade in within 0.1 seconds, stay 1, fade out within 0.1 |
 
 Motion is short and tied to an action. Nothing moves for decoration.
 
@@ -328,12 +421,15 @@ Motion is short and tied to an action. Nothing moves for decoration.
 | Button style | `BS_` | `BS_Button_ContextMenu`; the lit version adds `_Highlight` |
 | UI texture | `T_UI_` | `T_UI_CellFilled` |
 | Input icon | `T_Key_`, `T_Pad_`, `T_Xbox_`, `T_PS_`, `T_Switch_` | `T_Key_E` |
-| UI material | `M_UI_`, instances `MI_UI_` | `M_UI_ProgressRing` |
+| UI material | `M_UI_`, instances `MI_UI_` | `M_UI_ProgressRing`; `M_UI_Crosshair` with `MI_UI_Crosshair_Handgun`, `MI_UI_Crosshair_Shotgun` and `MI_UI_CenterDot` |
 
 | What | Where |
 |---|---|
-| Text styles | `Styles/TextStyle`, flat, no subfolders |
-| UI textures | `/Game/_/UI/Textures`, the folder the build guide suggested. Write yours here if it differs |
+| Text styles | `/Game/_/UI/Styles/TextStyle`, flat, no subfolders |
+| UI textures | `/Game/_/UI/Textures` |
+| UI materials | `/Game/_/UI/Materials` |
+| Widgets of the HUD | `/Game/_/UI/HUD`; the HUD itself is `/Game/_/UI/W_HUDLayout` |
+| Shader files | `Shaders`, beside the `.uproject` file. A material includes one as `/Project/<name>.ush` |
 | Input icons | `/Game/_/Input/Icons/<set>` |
 | Controller data | `/Game/_/Input` |
 | `InputIcons.csv` and `SetInputIcons.py` | `Tools/InputIcons`, beside the `.uproject` file. A suggestion: they are not part of the game, so any folder outside Content works |
@@ -363,6 +459,8 @@ Motion is short and tied to an action. Nothing moves for decoration.
 | Picking an image fills in Image Size | from memory |
 | Letter Spacing is in thousandths of the font size | from memory |
 | The footer key is drawn at its Image Size, with the hold ring centred on it and shown only for a hold | from memory |
+| A material on an image is multiplied by the widget's colour and opacity, and mixes with the picture behind it as screen values, not as light | checked in Unreal 5.7.4 on 2026-12-24 |
+| A shader file that changed is only read again after `recompileshaders changed` in the console, or a restart | from memory |
 
 ## 16. Briefing for a new design
 
@@ -387,6 +485,8 @@ Anything fixed that you must not change:
 |---|---|
 | Text size on a TV or console | Sentences are 20 and captions 18. That meets the PC figure of guideline 101 and not the console figure of 26. Decide before a TV or console build; a text size option is the usual answer. |
 | Low count in red on a filled tile | `E0554F` on `1E1E1E` is 4.4 to 1, just under 4.5. |
+| Crosshair on a bright wall | The lines and the dot reach 4.5 to 1 there in every colour. The very ends of the lines do not (2.8 to 3.8 to 1), and neither do the shotgun's arcs (2.5 to 3.3, and their ends 1.6 to 2.1). On a dark wall everything does, and on a middle grey one (`808080`) everything but the ends of the arcs (3.2 to 3.9). A shadow strong enough for the arcs, too, would look like an outline. |
+| The shotgun's crosshair | Drawn from one photo. How it moves is made up to fit the handgun's. A recording of it in Requiem would settle it. |
 | Caution and Bad colours | Only Good is in an approved picture. The other two are proposals. |
 | Greyed look for a menu action that cannot run | Not built. Needs a second row widget and two button styles. |
 | Glow on a highlighted empty cell | Not built. Needs a small change to the grid's code. |
@@ -405,3 +505,11 @@ Anything fixed that you must not change:
 | 2026-12-20 | First version: inventory screen, item menu, quick slots and Register Shortcut, input icons (second set). |
 | 2026-12-20 | Input icons: 21 added, so 191. Mouse movement (MouseX, MouseY, Mouse2D), the ten shifted symbols, the five keys of other keyboards, Any Key, and the two PlayStation touchpad axes. New: working agreement 10, the two parts under section 11, rule 9 of section 14. |
 | 2026-12-20 | Item descriptions: the rule for the details box, in section 10. Section 11: the wrong command name in the script corrected. |
+| 2026-12-22 | Crosshairs may use round shapes, diagonal lines and lines of 2 to 3 pixels: the exception in section 3, and a new part in section 10. |
+| 2026-12-22 | The inventory screen is the style point for every other screen and the HUD: section 3. |
+| 2026-12-22 | Section 10: the crosshairs of the handgun and the shotgun, what a closed crosshair does, the dot that can always stay on, the ammo counter, and quick slots without rounds. Section 1: their status. |
+| 2026-12-22 | After you tried them in the browser. Section 10: turning the view never opens a crosshair, the shotgun's arcs slide left and right (how they close is still to pick), the center dot is a setting of its own, and the ammo counter is as small as in Requiem, on a band, without marks. Section 3: the ends of that band may fade. |
+| 2026-12-23 | Section 10: the handgun's crosshair matches your recordings of Requiem: the fade, the snap, and a soft shadow in place of the outline. The shotgun's closes the same way, only slower, collapses in the snap, and has the center dot. The ammo counter is a copy of the RE2 remake's, with Oswald numbers. Section 5: the muted green. Section 12: the crosshair. |
+| 2026-12-23 | New file `UI_PlayerSettings.md`: which settings the player gets, what they are called, and how the settings menu works. |
+| 2026-12-23 | Section 10: the shotgun's snap of 0.13 seconds is marked as a choice, as the revolver's snap had been measured wrong. New: a crosshair starts closing as soon as the player stops walking, it closes faster while they crouch, how it fades out, and one difference to Requiem that is still open. |
+| 2026-12-24 | Crosshairs, ammo counter and quick slots as they were built. Section 10: rounder arcs for the shotgun (a radius of 80, not 149), a shadow three times as strong as Requiem's, walking and crouching as measured, how a crosshair is built and how to add one, and when the ammo counter and the quick slots come and go. Section 5: the band's colour. Section 6: the three styles for counts, and that Regular is called `Default`. Section 7: where both stand on the HUD. Section 8: the band's texture, and the compression's name in Unreal 5.7. Sections 12, 13, 15 and 17: their motion, their names and folders, how Unreal mixes a material, and what is still faint on a bright wall. |

@@ -1,0 +1,149 @@
+﻿// The crosshairs on the HUD: four straight lines or two arcs, and a dot, with a soft dark edge that keeps them readable on a bright wall. It
+// draws the image named Reticle of UHadesCrosshairWidget, and the center dot of UHadesHUDLayout.
+//
+// The lines stand where the weapon's shots can land, and close in as its aim gets steadier. Once the weapon is as accurate as it gets, they snap
+// in to half their size, and the dot comes on at the end of the snap.
+//
+// Unreal maps <Project>/Shaders to /Project, so a material includes this file as /Project/Crosshair.ush.
+//
+// Material, with an instance for each kind of weapon:
+//   Material Domain: User Interface, Blend Mode: Translucent
+//   One Custom node:
+//     Output Type: CMOT Float 4
+//     Include File Paths: /Project/Crosshair.ush
+//     Code: return HadesCrosshair(UV, Spread, Focus, Dot, Gap, FocusedGap, Length, ArcRadius, Tint);
+//     Inputs:
+//       UV          TexCoord[0]
+//       Spread      Scalar Parameter named Spread. Default 0
+//       Focus       Scalar Parameter named Focus. Default 1
+//       Dot         Scalar Parameter named Dot. Default 1
+//       Gap         Scalar Parameter named Gap. Default 16
+//       FocusedGap  Scalar Parameter named Focused Gap. Default 11
+//       Length      Scalar Parameter named Length. Default 16
+//       ArcRadius   Scalar Parameter named Arc Radius. Default 0
+//       Tint        Vertex Color, RGB pin
+//   The Custom node into a Component Mask of R, G and B, into Final Color.
+//   The Custom node into a Component Mask of A, into Opacity Override.
+// The image is 512 x 512.
+//
+// What the widget puts in the parameters, every frame:
+//   Spread       How far from the middle the weapon's shots can land, as a part of the image's width.
+//   Focus        1 once the weapon is as accurate as it gets, 0 before. In between, the lines snap in.
+//   Dot          1 with a dot, 0 without.
+// What an instance sets, in pixels on a screen 1080 high:
+//   Gap          From where shots can land to where a line begins.
+//   Focused Gap  The same, once the weapon is as accurate as it gets.
+//   Length       How long a line is, or how tall an arc. 0 leaves only the dot.
+//   Arc Radius   How round the two arcs are: the radius of the circles they're a part of. 0 draws four straight lines instead.
+// The defaults above are what the designer and the material editor show: the handgun's crosshair, closed.
+//
+// After editing this file, run "recompileshaders changed" in the editor console to see the change.
+
+#pragma once
+
+#ifndef HADES_CROSSHAIR_USH
+#define HADES_CROSSHAIR_USH
+
+// How wide the image is where the numbers below, and those of the instances, are pixels. All of it grows and shrinks with the image.
+#define HADES_CROSSHAIR_IMAGE_SIZE 512.0
+
+#define HADES_CROSSHAIR_THICKNESS 2.0
+#define HADES_CROSSHAIR_DOT_SIZE 6.0
+
+// How large the lines and arcs are once the weapon is as accurate as it gets, next to how large they are before.
+#define HADES_CROSSHAIR_FOCUSED_SIZE 0.5
+
+// How many times brighter than the lines the dot is. A color that has no room to get brighter without fading stays as it is.
+#define HADES_CROSSHAIR_DOT_BRIGHTNESS 1.21
+
+// How far the shadow is blurred, and how many times it lies on top of itself, which makes it darker, but no wider.
+#define HADES_CROSSHAIR_SHADOW_BLUR 1.5
+#define HADES_CROSSHAIR_SHADOW_LAYERS 3.0
+
+// How much of a pixel is inside a shape whose edge is Distance pixels away. Inside the shape, Distance is below 0.
+float HadesCrosshair_Cover(float Distance)
+{
+	return saturate(0.5 - Distance);
+}
+
+// The error function, which is what a sharp edge looks like once it's blurred. Off by 0.0005 at most (Abramowitz and Stegun, 7.1.27).
+float2 HadesCrosshair_Erf(float2 X)
+{
+	const float2 A = abs(X);
+	float2 Y = 1.0 + (0.278393 + (0.230389 + (0.000972 + 0.078108 * A) * A) * A) * A;
+	Y *= Y;
+	return sign(X) * (1.0 - 1.0 / (Y * Y));
+}
+
+// A blurred box, From Middle away from its middle.
+float HadesCrosshair_BlurredBox(float2 FromMiddle, float2 HalfSize, float Blur)
+{
+	const float Edge = 1.0 / (1.41421356 * Blur);
+	const float2 Soft = 0.5 * (HadesCrosshair_Erf((HalfSize - FromMiddle) * Edge) + HadesCrosshair_Erf((HalfSize + FromMiddle) * Edge));
+	return Soft.x * Soft.y;
+}
+
+// A line in x, and its shadow in y. X of From Middle goes along the line, and Y across it.
+float2 HadesCrosshair_Line(float2 FromMiddle, float2 HalfSize, float Blur)
+{
+	const float Along = HadesCrosshair_Cover(FromMiddle.x - HalfSize.x) * saturate(2.0 * HalfSize.x);
+	return float2(Along * HadesCrosshair_Cover(FromMiddle.y - HalfSize.y), HadesCrosshair_BlurredBox(FromMiddle, HalfSize, Blur));
+}
+
+// How bright the crosshair is, in red, green and blue, and how much of it shows, at a point of the image. The widget's color tints it. UV is
+// (0, 0) at the image's top left and (1, 1) at its bottom right.
+float4 HadesCrosshair(float2 UV, float Spread, float Focus, float Dot, float Gap, float FocusedGap, float Length, float ArcRadius, float3 Tint)
+{
+	// How large the image is on the screen, in pixels, and how large a pixel of the numbers above is there.
+	const float2 ImageSize = round(1.0 / max(abs(float2(ddx(UV.x), ddy(UV.y))), 0.0001));
+	const float Scale = ImageSize.x / HADES_CROSSHAIR_IMAGE_SIZE;
+
+	// Straight lines are only sharp if they're a whole number of pixels thick and lie on whole pixels. With an odd number, the middle of the
+	// crosshair is the middle of a pixel, and with an even one it's between two. So the point moves by half a pixel if it has to.
+	const float Thickness = max(floor(HADES_CROSSHAIR_THICKNESS * Scale + 0.51), 1.0);
+	const float Odd = Thickness - 2.0 * floor(0.5 * Thickness);
+	const float2 Point = floor((UV - 0.5) * ImageSize + 0.5 * Odd + 0.25) + 0.5 - 0.5 * Odd;
+
+	const float Size = lerp(1.0, HADES_CROSSHAIR_FOCUSED_SIZE, saturate(Focus)) * Scale;
+	const float Start = Spread * ImageSize.x + lerp(Gap, FocusedGap, saturate(Focus)) * Scale;
+	const float Blur = HADES_CROSSHAIR_SHADOW_BLUR * Scale;
+	float2 HalfSize = 0.5 * float2(Length * Size, Thickness);
+	float2 Line;
+	if (ArcRadius > 0.0)
+	{
+		// The left arc is the right one in a mirror. The way along an arc is the way along its circle.
+		const float Radius = ArcRadius * Size;
+		const float2 FromCenter = float2(abs(Point.x) - (Start + HalfSize.y - Radius), Point.y);
+		const float Distance = max(length(FromCenter), 0.0001);
+		HalfSize.x = Radius * asin(saturate(0.5 * Length / ArcRadius));
+		Line = HadesCrosshair_Line(float2(Radius * acos(clamp(FromCenter.x / Distance, -1.0, 1.0)), abs(Distance - Radius)), HalfSize, Blur);
+	}
+	else
+	{
+		const float2 FromMiddle = abs(Point);
+		const float2 Across = HadesCrosshair_Line(float2(abs(FromMiddle.x - Start - HalfSize.x), FromMiddle.y), HalfSize, Blur);
+		const float2 Upright = HadesCrosshair_Line(float2(abs(FromMiddle.y - Start - HalfSize.x), FromMiddle.x), HalfSize, Blur);
+		Line = 1.0 - (1.0 - Across) * (1.0 - Upright);
+	}
+
+	// The dot is an odd or an even number of pixels wide, as the lines are thick, so it sits right in the middle of them. Blurred, it can't be told
+	// from a square that's as large.
+	const float DotShown = saturate(Dot) * step(0.999, Focus);
+	const float DotRadius = 0.5 * Odd + floor(0.5 * (HADES_CROSSHAIR_DOT_SIZE * Scale - Odd) + 0.5);
+	const float DotAmount = DotShown * HadesCrosshair_Cover(length(Point) - DotRadius);
+	const float DotShadow = DotShown * HadesCrosshair_BlurredBox(abs(Point), 0.886227 * float2(DotRadius, DotRadius), Blur);
+
+	// How much of the crosshair shows: the shape itself, and the shadow around it.
+	const float Shape = max(Line.x, DotAmount);
+	const float Shadow = 1.0 - pow(saturate((1.0 - Line.y) * (1.0 - DotShadow)), HADES_CROSSHAIR_SHADOW_LAYERS);
+	const float Amount = max(Shape + (1.0 - Shape) * Shadow, 0.0001);
+
+	// Slate mixes colors as screen values, not as light, and the lines and the dot mix with their shadow the same way here. Pixels that are half
+	// covered come out dark then, so an arc would look thinner where it's slanted than where it's upright. That's why arcs mix as light.
+	const float LineLight = ArcRadius > 0.0 ? min(Line.x / pow(Amount, 2.2), 1.0) : pow(Line.x / Amount, 2.2);
+	const float DotLight = pow(DotAmount / Amount, 2.2) * clamp(1.0 / max(max(Tint.x, max(Tint.y, Tint.z)), 0.0001), 1.0, HADES_CROSSHAIR_DOT_BRIGHTNESS);
+	const float Color = max(LineLight, DotLight);
+	return float4(Color, Color, Color, Amount);
+}
+
+#endif // HADES_CROSSHAIR_USH

@@ -106,7 +106,8 @@ public:
 	// Using them.
 	/**
 	 * Starts an action, such as Weapon.Action.Attack, as pressing its input does. For an AI, or input of the game's own. Returns whether it
-	 * started, or waits to, such as a reload for the shot before it.
+	 * started, or waits to, such as a reload for the shot before it. It's false for an attack while the user doesn't meet its User Requirements,
+	 * although it still goes off when they do within its Early Press Time.
 	 * @param Weapon Empty is every weapon that is out and has the action.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Weapons")
@@ -177,6 +178,14 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Weapons")
 	float GetSpread(const UModularWeapon* Weapon = nullptr) const;
+
+	/**
+	 * How steady the weapon's aim is now, from 0 to 1: 1 once nothing is left of what was added to its spread, and 0 at the Max Added of its spread.
+	 * Such as for a crosshair that shows a steady aim, or a hit that does more with one. A weapon whose spread never grows is always at 1.
+	 * @param Weapon Empty is the one that is out. With empty hands it's 0.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Weapons")
+	float GetFocus(const UModularWeapon* Weapon = nullptr) const;
 
 	/**
 	 * How far a charged attack is charged, from 0 to 1.
@@ -272,6 +281,9 @@ public:
 	/** What the multipliers whose tag the user has make together. */
 	float GetTagMultiplier(const TArray<FModularTagMultiplier>& Multipliers) const;
 
+	/** Whether the user has the tags something needs, and none it can't be with. */
+	bool MeetsRequirements(const FGameplayTagRequirements& Requirements) const;
+
 	/** What Get Aim returns, for whatever goes along it. Direction always has a length of 1, also when the game's own Get Aim leaves it empty. */
 	void FindAim(FVector& Start, FVector& Direction) const;
 
@@ -343,6 +355,9 @@ protected:
 	/** Puts a weapon away. At once is without its Put Away, such as when its meshes are gone already. */
 	virtual void BeginPutAway(UModularWeapon& Weapon, bool bAtOnce = false);
 
+	/** Takes out each weapon that waited for what is there now, such as its item's meshes. Without it, that happens in the next frame. */
+	void DrawWaitingWeapons();
+
 	void NotifyAmmoChanged(UModularWeapon& Weapon);
 
 	/** The ability that runs an action. Null while the user has none for it. */
@@ -379,6 +394,7 @@ private:
 	friend class UModularWeaponAbility;
 	friend class UModularWeaponAction;
 	friend class UModularWeaponDelivery_Swing;
+	friend class UModularWeaponPlayback;
 
 	/** What starting an action does now. */
 	enum class EStart : uint8
@@ -503,12 +519,12 @@ private:
 	/** Whether an action that's held may start by itself, for all that stopped it. */
 	bool MayGoOn(const UModularWeaponAction& Action) const;
 
-	/** Whether an attack that is over but still runs may go off again for a new press, by all that could keep it from starting. */
+	/** Whether an attack that is over but still runs may go off again for a new press, or soon after one, by all that could keep it from starting. */
 	bool MayAttackAgain(const UModularWeaponAction_Attack& Attack) const;
 	EStart FindStart(const UModularWeaponAction& Action) const;
 
-	/** The same by the action's own rules alone, whatever else has its turn. */
-	EStart FindStartAlone(const UModularWeaponAction& Action) const;
+	/** Whether an action doesn't run yet, and its weapon is ready for it. */
+	bool CanBegin(const UModularWeaponAction& Action) const;
 
 	/**
 	 * What an attack or a reload can't run along with, on its weapon and what's attached to it: another one that runs. For an attack it's also a
@@ -522,7 +538,7 @@ private:
 	/** Whether its ability can start now. Asking changes nothing, and tells nobody when it can't. */
 	bool CanActivate(const UModularWeaponAction& Action) const;
 
-	/** Presses an action, as its input does. Returns whether it started, or waits to. An attack that only clicks did neither. */
+	/** Presses an action, as its input does. Returns whether it started, or waits to. An attack that only clicks, or only hopes to be allowed, did neither. */
 	bool Press(UModularWeaponAction& Action);
 	void Release(UModularWeaponAction& Action);
 

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 
+#include "Containers/Ticker.h"
 #include "GameFramework/SaveGame.h"
 
 #include "GameplayTagContainer.h"
@@ -10,71 +11,115 @@
 
 class ULocalPlayer;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FHadesAlwaysShowQuickSlotsSignature, bool /*bAlwaysShow*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FHadesAlwaysShowAmmoCounterSignature, bool /*bAlwaysShow*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FHadesShowHintsSignature, bool /*bShowHints*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FHadesScreenEffectsSignature, float /*ScreenEffects*/);
-DECLARE_MULTICAST_DELEGATE(FHadesCrosshairSignature);
+DECLARE_MULTICAST_DELEGATE(FHadesPlayerSettingsSignature);
 
 
 /** When the player wants a crosshair. */
 UENUM(BlueprintType)
 enum class EHadesCrosshair : uint8
 {
-	/** Only while they aim. */
-	WhileAiming,
+	Off,
 
-	/** While they aim, and a dot in its place the rest of the time, even with empty hands. A fixed point to look at helps some players against motion sickness. */
-	Always,
-
-	Off
+	/** While they aim a weapon. */
+	WhileAiming
 };
 
 
-/** A local player's preferences. They last the whole session; save them with Async Save Game To Slot For Local Player to keep them for the next one. */
+/** When the player wants a dot in the middle of the screen. */
+UENUM(BlueprintType)
+enum class EHadesCenterDot : uint8
+{
+	Off,
+
+	/** While they aim. It's a part of the crosshair, and comes as soon as their shot is as accurate as it gets. */
+	WhileAiming,
+
+	/** All the time, even with empty hands. A fixed point to look at helps some players against motion sickness. */
+	Always
+};
+
+
+/** When the player wants a part of the HUD that comes and goes. */
+UENUM(BlueprintType)
+enum class EHadesHUDVisibility : uint8
+{
+	Off,
+
+	/** For a moment, whenever it has something to tell. */
+	WhenUsed,
+
+	Always
+};
+
+
+/** The color the player wants the crosshair and the center dot to have. */
+UENUM(BlueprintType)
+enum class EHadesCrosshairColor : uint8
+{
+	White,
+	Yellow,
+	Green,
+	Cyan,
+	Pink
+};
+
+
+/**
+ * A local player's preferences. A moment after one of them changes, they save themselves, so they're the same the next time the game starts, in
+ * the editor too. The console command Hades.ResetSettings sets them back.
+ */
 UCLASS()
 class HADES_API UHadesPlayerSettings : public ULocalPlayerSaveGame
 {
 	GENERATED_BODY()
 
 public:
+	UHadesPlayerSettings();
+
 	/** Null without a local player. */
 	static UHadesPlayerSettings* Get(const ULocalPlayer* LocalPlayer);
 
+	//~ Begin ULocalPlayerSaveGame Interface
+	/** Sets every setting back to how the game starts. The console command Hades.ResetSettings does the same. */
+	virtual void ResetToDefault() override;
+	virtual void HandlePostLoad() override;
+	virtual void HandlePostSave(bool bSuccess) override;
+	//~ End ULocalPlayerSaveGame Interface
+
+	/** Saves what changed since the last save, if anything did, rather than a moment later, such as when the player leaves. */
+	void SaveChanges();
+
+	/** One of the settings changed, for whatever goes by them, such as the HUD. Ask again for those you need. */
+	FHadesPlayerSettingsSignature OnChanged;
+
+	// Input
+	/** Whether one press of the input starts what it does and the next one stops it, rather than holding it. On for Input.Crouch by default. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Input")
 	bool IsInputToggleEnabled(UPARAM(meta = (Categories = "Input")) FGameplayTag InputTag) const { return ToggleInputTags.HasTagExact(InputTag); }
 
+	/** Counts from the next press on. The console commands Hades.Aim, Hades.Run and Hades.Crouch do the same. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|Input")
 	void SetInputToggleEnabled(UPARAM(meta = (Categories = "Input")) FGameplayTag InputTag, bool bEnabled);
 
+	// HUD
 	/**
-	 * Whether the quick slots stay on the HUD all the time, rather than showing for a few seconds when a quick slot's key is pressed or
-	 * something on them changes: for players who need longer to read them than the HUD's stay time gives. Off by default.
+	 * When the ammo counter shows: never, when it's used, or as long as a gun is in hand. It's used as long as the player aims, and for a moment
+	 * after a shot, a reload or a change of guns. Without a gun, there's nothing to count, whatever this says. When Used by default.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Settings|HUD")
-	bool GetAlwaysShowQuickSlots() const { return bAlwaysShowQuickSlots; }
+	EHadesHUDVisibility GetAmmoCounter() const { return AmmoCounter; }
 
-	/** Takes effect at once. The console command Hades.QuickSlots.AlwaysShow does the same. */
+	/** Takes effect at once. The console command Hades.AmmoCounter does the same. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|HUD")
-	void SetAlwaysShowQuickSlots(bool bAlwaysShow);
+	void SetAmmoCounter(EHadesHUDVisibility NewAmmoCounter);
 
-	/** Always Show Quick Slots changed, for whatever shows them, such as the HUD. */
-	FHadesAlwaysShowQuickSlotsSignature OnAlwaysShowQuickSlotsChanged;
-
-	/**
-	 * Whether the ammo counter stays on the HUD for as long as a gun is in hand, rather than showing for a few seconds when the gun's rounds
-	 * change: for players who need longer to read it than the counter's stay time gives. Without a gun in hand there's nothing to count, so
-	 * the counter is hidden whatever this says. Off by default.
-	 */
+	/** When the quick slots show: never, for a moment when the player uses one, or all the time. Their keys always work. When Used by default. */
 	UFUNCTION(BlueprintPure, Category = "Settings|HUD")
-	bool GetAlwaysShowAmmoCounter() const { return bAlwaysShowAmmoCounter; }
+	EHadesHUDVisibility GetQuickSlots() const { return QuickSlots; }
 
-	/** Takes effect at once. The console command Hades.AmmoCounter.AlwaysShow does the same. */
+	/** Takes effect at once. The console command Hades.QuickSlots does the same. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|HUD")
-	void SetAlwaysShowAmmoCounter(bool bAlwaysShow);
-
-	/** Always Show Ammo Counter changed, for whatever shows it, such as the HUD's ammo counter. */
-	FHadesAlwaysShowAmmoCounterSignature OnAlwaysShowAmmoCounterChanged;
+	void SetQuickSlots(EHadesHUDVisibility NewQuickSlots);
 
 	/**
 	 * Whether teaching prompts show, such as the heal prompt that names the quick heal key at low health. Turning them off never hides
@@ -87,9 +132,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|HUD")
 	void SetShowHints(bool bShow);
 
-	/** Hints changed, for whatever shows hints and should take one away at once, such as a tutorial panel. The heal prompt checks every frame. */
-	FHadesShowHintsSignature OnShowHintsChanged;
-
+	// Display
 	/**
 	 * How strong full-screen effects are, from 0 to 1, for players who find them too much. At 0 the low-health look has no throb, no blur
 	 * and no double vision, and a weaker steady look remains so the signal is not lost. 1 by default.
@@ -101,9 +144,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Display")
 	void SetScreenEffects(float NewScreenEffects);
 
-	/** Screen Effects changed, for whatever draws full-screen effects. */
-	FHadesScreenEffectsSignature OnScreenEffectsChanged;
-
 	/** How strong camera shakes are, from 0 for none to 1, for players whom they make sick. 1 by default. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Display")
 	float GetCameraShake() const { return CameraShake; }
@@ -112,6 +152,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Display")
 	void SetCameraShake(float NewCameraShake);
 
+	// Crosshair
 	/** When the crosshair shows. While Aiming by default. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
 	EHadesCrosshair GetCrosshair() const { return Crosshair; }
@@ -120,34 +161,50 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Crosshair")
 	void SetCrosshair(EHadesCrosshair NewCrosshair);
 
-	/** The crosshair's color, for players who can't tell the usual one from what's behind it. White by default. */
+	/** When a dot shows in the middle of the screen. With Crosshair off, only Always shows one. While Aiming by default. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
-	FLinearColor GetCrosshairColor() const { return CrosshairColor; }
+	EHadesCenterDot GetCenterDot() const { return CenterDot; }
+
+	/** Takes effect at once. The console command Hades.CenterDot does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Crosshair")
+	void SetCenterDot(EHadesCenterDot NewCenterDot);
+
+	/** The color of the crosshair and the center dot, for players who can't tell the usual one from what's behind it. White by default. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
+	EHadesCrosshairColor GetCrosshairColor() const { return CrosshairColor; }
 
 	/** Takes effect at once. The console command Hades.Crosshair.Color does the same. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|Crosshair")
-	void SetCrosshairColor(FLinearColor NewColor);
+	void SetCrosshairColor(EHadesCrosshairColor NewColor);
 
-	/** How large the crosshair is, from 0.5 to 2. 1 by default. */
+	/** What one of the crosshair colors looks like. Whatever shows one asks here, such as a menu, so they're only written down once. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
+	static FLinearColor FindCrosshairColor(EHadesCrosshairColor Color);
+
+	/** How large the crosshair and the center dot are, from 1 to 2 times what they usually are. 1 by default. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Crosshair")
 	float GetCrosshairSize() const { return CrosshairSize; }
 
-	/** Takes effect at once. Kept between 0.5 and 2. The console command Hades.Crosshair.Size does the same. */
+	/** Takes effect at once. Kept between 1 and 2. The console command Hades.Crosshair.Size does the same. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|Crosshair")
 	void SetCrosshairSize(float NewSize);
 
-	/** The crosshair, its color or its size changed, for whatever shows it. */
-	FHadesCrosshairSignature OnCrosshairChanged;
-
 private:
+	/** Gives one of the settings another value. The one it has already changes nothing. */
+	template<typename ValueType>
+	void Change(ValueType& Setting, const ValueType& NewValue);
+
+	/** Tells everyone who goes by the settings, and saves them soon. */
+	void HandleChanged();
+
 	UPROPERTY()
 	FGameplayTagContainer ToggleInputTags;
 
 	UPROPERTY()
-	bool bAlwaysShowQuickSlots = false;
+	EHadesHUDVisibility AmmoCounter = EHadesHUDVisibility::WhenUsed;
 
 	UPROPERTY()
-	bool bAlwaysShowAmmoCounter = false;
+	EHadesHUDVisibility QuickSlots = EHadesHUDVisibility::WhenUsed;
 
 	UPROPERTY()
 	bool bShowHints = true;
@@ -162,8 +219,14 @@ private:
 	EHadesCrosshair Crosshair = EHadesCrosshair::WhileAiming;
 
 	UPROPERTY()
-	FLinearColor CrosshairColor = FLinearColor::White;
+	EHadesCenterDot CenterDot = EHadesCenterDot::WhileAiming;
+
+	UPROPERTY()
+	EHadesCrosshairColor CrosshairColor = EHadesCrosshairColor::White;
 
 	UPROPERTY()
 	float CrosshairSize = 1.0f;
+
+	/** Set while something changed and isn't saved yet. */
+	FTSTicker::FDelegateHandle SaveTickHandle;
 };

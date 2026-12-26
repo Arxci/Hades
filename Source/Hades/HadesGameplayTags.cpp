@@ -7,6 +7,7 @@ namespace HadesGameplayTags
 
 	UE_DEFINE_GAMEPLAY_TAG(Character_State_Running, "Character.State.Running");
 	UE_DEFINE_GAMEPLAY_TAG(Character_State_Crouching, "Character.State.Crouching");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Character_State_Moving, "Character.State.Moving", "On a character while they move, in any way, rather than standing still.");
 
 	UE_DEFINE_GAMEPLAY_TAG(Interactable_State_Nearby, "Interactable.State.Nearby");
 	UE_DEFINE_GAMEPLAY_TAG(Interactable_State_Focused, "Interactable.State.Focused");

@@ -1,4 +1,4 @@
-﻿﻿// The low-health look on the HUD, for UHadesConditionOverlayWidget's Overlay Image.
+﻿// The low-health look on the HUD, for UHadesConditionOverlayWidget's Overlay Image.
 //
 // Three layers over the game picture, all growing in from the screen's edges and leaving the middle clear:
 //   Blood stains: soft dark red blotches along the border, with a few droplets.

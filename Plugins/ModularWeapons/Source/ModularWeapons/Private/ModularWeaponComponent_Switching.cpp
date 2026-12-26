@@ -89,6 +89,26 @@ void UModularWeaponComponent::TickWeapons()
 		}
 		Weapon->Playback->Tick();
 	}
+
+	// After all of that, as something attached can have come out only now.
+	for (UModularWeapon* Weapon : GetWeapons())
+	{
+		if (!Weapon->ParentWeapon && Weapon->State != EModularWeaponState::PutAway)
+		{
+			Weapon->Playback->MoveWeapon();
+		}
+	}
+}
+
+void UModularWeaponComponent::DrawWaitingWeapons()
+{
+	for (UModularWeapon* Weapon : GetWeapons())
+	{
+		if (Weapons.Contains(Weapon) && Weapon->bWaitsToComeOut)
+		{
+			TryPlayDraw(*Weapon);
+		}
+	}
 }
 
 void UModularWeaponComponent::UpdateSwitch()
@@ -153,6 +173,11 @@ void UModularWeaponComponent::TryPlayDraw(UModularWeapon& Weapon)
 	const TArray<UModularWeapon*> Family = GetWithAttached(Weapon);
 	if (Family.ContainsByPredicate([](const UModularWeapon* Member) { return !Member->IsReadyToDraw(); }))
 	{
+		if (!Weapon.bSkipsDraw && !Weapon.bCameOut)
+		{
+			// A mesh of its own can be there already, such as an item's.
+			Weapon.Playback->WaitAtStart(Weapon.Definition->Draw.Motion);
+		}
 		return;
 	}
 
@@ -241,6 +266,7 @@ void UModularWeaponComponent::FinishPutAway(UModularWeapon& Weapon)
 	{
 		RemoveLook(*Member);
 	}
+	FindPlayback(Weapon).ResetMotion();
 	if (Weapon.bCameOut)
 	{
 		Weapon.bCameOut = false;

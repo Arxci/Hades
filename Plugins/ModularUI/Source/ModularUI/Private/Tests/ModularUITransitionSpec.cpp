@@ -190,6 +190,128 @@ void FModularUITransitionSpec::Define()
 		});
 	});
 
+	Describe("Turning round", [this]()
+	{
+		// Two of its five frames out: 60% of it shows, and it's 8 of the 20 pixels away.
+		const auto GoPartWayOut = [this]()
+		{
+			Player.PlayIn(MakeSlide());
+			Player.Finish();
+			Player.PlayOut(MakeSlide());
+			Step();
+			Step();
+		};
+		const auto MakeDelayed = []()
+		{
+			FModularUITransition Delayed = MakeSlide();
+			Delayed.Delay = 0.5f;
+			return Delayed;
+		};
+
+		It("comes in from however it looks on its way out, without its delay, and quicker the more of it shows", [this, GoPartWayOut, MakeDelayed]()
+		{
+			GoPartWayOut();
+			Player.PlayIn(MakeDelayed(), /*bFromHere*/ true);
+			TestEqual(TEXT("The opacity doesn't jump"), GetOpacity(), 0.6f, 0.01f);
+			TestEqual(TEXT("The place doesn't jump"), GetOffsetX(), -8.0f, 0.01f);
+
+			// 40% of its five frames are left: two.
+			Step();
+			TestEqual(TEXT("The opacity half way back"), GetOpacity(), 0.8f, 0.01f);
+			TestEqual(TEXT("The place half way back"), GetOffsetX(), -4.0f, 0.01f);
+			Step();
+			TestEqual(TEXT("The opacity in the end"), GetOpacity(), 1.0f, 0.01f);
+			TestEqual(TEXT("The place in the end"), GetOffsetX(), 0.0f, 0.01f);
+			Step();
+			TestFalse(TEXT("It still plays"), Player.IsPlaying());
+		});
+
+		It("goes out again from there, as quick as the part of it that shows", [this, GoPartWayOut, MakeDelayed]()
+		{
+			GoPartWayOut();
+			Player.PlayIn(MakeDelayed(), /*bFromHere*/ true);
+			Step();
+
+			// 80% of it shows, so four of its five frames are left.
+			Player.PlayOut(MakeSlide());
+			const float Opacities[] = { 0.6f, 0.4f, 0.2f, 0.0f };
+			for (int32 Frame = 0; Frame < 4; ++Frame)
+			{
+				Step();
+				TestEqual(*FString::Printf(TEXT("Opacity on frame %d"), Frame + 1), GetOpacity(), Opacities[Frame], 0.01f);
+			}
+			TestEqual(TEXT("The place in the end"), GetOffsetX(), -20.0f, 0.01f);
+		});
+
+		It("goes all the way out when it's sent back the way it came", [this, GoPartWayOut, MakeDelayed]()
+		{
+			GoPartWayOut();
+			Player.PlayIn(MakeDelayed(), /*bFromHere*/ true);
+			Step();
+
+			Player.ReverseIn();
+			Step();
+			TestEqual(TEXT("The opacity a frame back"), GetOpacity(), 0.6f, 0.01f);
+			TestEqual(TEXT("The place a frame back"), GetOffsetX(), -8.0f, 0.01f);
+			Step();
+			Step();
+			Step();
+			Step();
+			TestFalse(TEXT("It still plays"), Player.IsPlaying());
+			TestEqual(TEXT("The opacity in the end"), GetOpacity(), 0.0f, 0.01f);
+			TestEqual(TEXT("The place in the end"), GetOffsetX(), -20.0f, 0.01f);
+		});
+
+		It("comes in as usual once it's gone", [this, MakeDelayed]()
+		{
+			Player.PlayIn(MakeSlide());
+			Player.Finish();
+			FModularUITransition FadeOut = MakeSlide();
+			FadeOut.bSlide = false;
+			Player.PlayOut(FadeOut);
+			Player.Finish();
+
+			Player.PlayIn(MakeDelayed(), /*bFromHere*/ true);
+			TestEqual(TEXT("The opacity it starts with"), GetOpacity(), 0.0f, 0.01f);
+			TestEqual(TEXT("The place it starts from"), GetOffsetX(), -20.0f, 0.01f);
+			Step();
+			TestEqual(TEXT("The opacity while it waits"), GetOpacity(), 0.0f, 0.01f);
+			TestTrue(TEXT("It plays"), Player.IsPlaying());
+		});
+
+		It("changes nothing when all of it shows", [this, MakeDelayed]()
+		{
+			Player.PlayIn(MakeSlide());
+			Player.Finish();
+			Player.PlayIn(MakeDelayed(), /*bFromHere*/ true);
+			TestFalse(TEXT("It plays"), Player.IsPlaying());
+			TestEqual(TEXT("The opacity"), GetOpacity(), 1.0f, 0.01f);
+			TestEqual(TEXT("The place"), GetOffsetX(), 0.0f, 0.01f);
+		});
+
+		It("goes on growing from the corner that it shrank to", [this]()
+		{
+			FModularUITransition Shrink;
+			Shrink.Duration = 0.1f;
+			Shrink.bSlide = false;
+			Shrink.bScale = true;
+			Shrink.ScaleFrom = FVector2D(0.5, 0.5);
+			Player.PlayOut(Shrink);
+			Step();
+			const float Scale = GetScaleX();
+			TestTrue(TEXT("It shrank"), Scale < 0.99f);
+
+			// This one doesn't grow, but what shrank before has to come back.
+			Player.PlayIn(MakeSlide(), /*bFromHere*/ true);
+			TestEqual(TEXT("The size doesn't jump"), GetScaleX(), Scale, 0.001f);
+			TestEqual(TEXT("The corner it grows from"), GetPivotX(), 0.0f, 0.01f);
+			while (Step())
+			{
+			}
+			TestEqual(TEXT("The size in the end"), GetScaleX(), 1.0f, 0.001f);
+		});
+	});
+
 	Describe("Without effect", [this]()
 	{
 		It("shows and hides at once", [this]()

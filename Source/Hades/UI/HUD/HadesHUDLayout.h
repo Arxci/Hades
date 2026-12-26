@@ -2,18 +2,18 @@
 
 #include "CoreMinimal.h"
 
-#include "Containers/Ticker.h"
-
 #include "InventoryTypes.h"
 #include "ModularActivatableWidget.h"
-#include "ModularUITransition.h"
 
 #include "HadesHUDLayout.generated.h"
 
 class APawn;
 class UCommonActivatableWidget;
+class UHadesAmmoCounterWidget;
 class UHadesQuickSlotComponent;
+class UImage;
 class UInputAction;
+class UModularAutoHideBox;
 
 /**
  * The player's HUD, pushed onto the Game layer by the player controller. Pause Input Action opens Escape Menu Class on the Menu layer,
@@ -23,9 +23,9 @@ class UInputAction;
  * Its input config defaults to Game and Menu: with Game alone, Common UI ignores those actions.
  * Lay a Modular Message Feed for UI.Message.Toast in it to name each item the player takes from a pickup. The HUD hides while menus pause the
  * game, and the toasts with it, while their time runs on.
- * Quick Slot Group, the panel holding the quick slots, is hidden during play. It fades in when a quick slot's key is pressed, and when
- * something on the slots changes, stays for Quick Slot Stay Time, and fades out again. The player's Always Show Quick Slots setting keeps it
- * on screen instead.
+ * The quick slots and the ammo counter come and go, each in a Modular Auto Hide Box: Quick Slot Box and Ammo Counter Box. How they come, how
+ * long they stay and how they go is set on the boxes. The player's Quick Slots and Ammo Counter settings can keep either on screen, or off it.
+ * Center Dot is the dot of a player who wants one all the time.
  */
 UCLASS(Abstract, BlueprintType, Blueprintable)
 class HADES_API UHadesHUDLayout : public UModularActivatableWidget
@@ -36,9 +36,9 @@ public:
 	UHadesHUDLayout(const FObjectInitializer& ObjectInitializer);
 
 	/**
-	 * Shows the quick slots for Quick Slot Stay Time, as pressing a quick slot's key does, such as when something happens that the player
-	 * should look at them for. While they're on screen it only starts the stay time again, so they never blink. Called while the game is
-	 * paused, when the HUD is hidden, they show once play carries on.
+	 * Shows the quick slots for a moment, as pressing a quick slot's key does, such as when something happens that the player should look at them
+	 * for. While they're on screen it only starts their Stay Time again, so they never blink. Called while the game is paused, when the HUD is
+	 * hidden, they show once play carries on. A player who turned them off doesn't see them.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "HUD|Quick Slots")
 	void ShowQuickSlots();
@@ -52,6 +52,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	//~ End UUserWidget Interface
 
 	/** The pause menu, which Pause Input Action opens. Give it a Close Input Action that's only the gamepad's Start, such as IA_UI_Resume. */
@@ -70,23 +71,11 @@ protected:
 
 	// Quick slots
 	/**
-	 * The panel holding the quick slots and whatever shows with them. As it looks in the designer is how it looks while shown: the HUD hides
-	 * it as play starts, and fades it in and out from then on, up to the Render Opacity it has in the designer. Nothing in it takes clicks,
-	 * hover or focus.
+	 * The box around the quick slots and whatever shows with them. It shows them when a quick slot's key is pressed, and when something on them
+	 * changes. Nothing in it takes clicks, hover or focus.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|Quick Slots", meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> QuickSlotGroup;
-
-	/**
-	 * How long the quick slots stay on screen once they have faded in, in seconds, before they fade out. Whatever shows them again meanwhile
-	 * starts it again. It doesn't run while the game is paused. Not used while the player's Always Show Quick Slots setting is on.
-	 */
-	UPROPERTY(EditDefaultsOnly, Category = "HUD|Quick Slots", meta = (ClampMin = "0", Units = "s"))
-	float QuickSlotStayTime = 3.0f;
-
-	/** How long the quick slots take to fade in, and to fade out, in seconds. 0 shows and hides them at once. */
-	UPROPERTY(EditDefaultsOnly, Category = "HUD|Quick Slots", meta = (ClampMin = "0", Units = "s"))
-	float QuickSlotFadeTime = 0.2f;
+	TObjectPtr<UModularAutoHideBox> QuickSlotBox;
 
 	/**
 	 * The quick slots also show when something on them changes: a weapon lands on a slot or leaves one, or the weapon in hand changes. Off,
@@ -94,6 +83,22 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Quick Slots")
 	bool bShowQuickSlotsOnChange = true;
+
+	// Ammo counter
+	/** The box around the ammo counter. The counter shows it around a fight. */
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Ammo Counter", meta = (BindWidgetOptional))
+	TObjectPtr<UModularAutoHideBox> AmmoCounterBox;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Ammo Counter", meta = (BindWidgetOptional))
+	TObjectPtr<UHadesAmmoCounterWidget> AmmoCounter;
+
+	// Crosshair
+	/**
+	 * A dot in the middle of the screen. It only shows for a player whose Center Dot setting is Always, in their Crosshair Color and Crosshair
+	 * Size. The dot of While Aiming belongs to the crosshair.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "HUD|Crosshair", meta = (BindWidgetOptional))
+	TObjectPtr<UImage> CenterDot;
 
 	// Input actions, mapped in an Input Mapping Context in the player controller's Menu Mapping Contexts so they're added and can be rebound.
 	/** Opens Escape Menu Class, such as IA_UI_Pause on Escape and the gamepad's Start. Escape is Back in menus, so menus don't use this one. */
@@ -126,37 +131,16 @@ private:
 	UFUNCTION()
 	void HandleQuickSlotsChanged();
 
-	void HandleAlwaysShowQuickSlotsChanged(bool bAlwaysShow);
-
-	/**
-	 * Fades the quick slots in and out and counts their stay time down, from the core ticker, as timers and widget ticks stop with the HUD
-	 * while the game is paused. Paused, it waits: a change made in a menu shows the quick slots once play carries on.
-	 */
-	bool TickQuickSlots(float DeltaTime);
-
-	/** Starts fading the quick slots in, or out, from however shown they are now. */
-	void FadeQuickSlots(bool bIn);
+	/** Shows and hides the quick slots and the dot as the player's settings say. */
+	void FollowSettings();
 
 	/** Takes note of what the quick slots show: the weapon on each, and the slot whose weapon is in hand. True when that changed. */
 	bool NoteQuickSlots();
 
 	TWeakObjectPtr<UHadesQuickSlotComponent> QuickSlots;
 
-	FModularUITransitionPlayer QuickSlotPlayer;
-	FTSTicker::FDelegateHandle QuickSlotTickHandle;
-
-	/** Quick Slot Group's Render Opacity in the designer, which it has when fully shown. */
-	float QuickSlotOpacity = 1.0f;
-
-	/** Asked to show, and not yet due to go: the stay time left, in seconds, counts down once they have faded in. */
-	bool bQuickSlotsWanted = false;
-	float QuickSlotStayLeft = 0.0f;
-
-	/** Fading in or shown, rather than fading out or hidden. */
-	bool bQuickSlotsIn = false;
-
-	/** The player's Always Show Quick Slots setting. */
-	bool bAlwaysShowQuickSlots = false;
+	/** The dot's Color And Opacity in the designer, which the player's color tints. */
+	FLinearColor CenterDotColor = FLinearColor::White;
 
 	/**
 	 * What the quick slots showed when last noted, to tell a change on them from anything else the component reports. Not noted until the

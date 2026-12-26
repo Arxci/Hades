@@ -81,6 +81,11 @@ bool UModularWeaponAction::PlayAnimation(const FModularWeaponAnimation& WeaponAn
 	return UModularWeaponComponent::FindPlayback(*Weapon).Play(*Weapon, WeaponAnimation, SpeedMultiplier, *this, Events);
 }
 
+double UModularWeaponAction::GetAnimationEndTime() const
+{
+	return UModularWeaponComponent::FindPlayback(*GetWeapon()).GetEndTime(*this);
+}
+
 void UModularWeaponAction::CutShort()
 {
 	if (IsRunning())
@@ -96,9 +101,40 @@ bool UModularWeaponAction::StartOther(UModularWeaponAction& Other) const
 	return Component->Press(Other);
 }
 
+void UModularWeaponAction::GiveTag(FGameplayTag GivenTag)
+{
+	UAbilitySystemComponent* User = GetWeaponComponent()->GetAbilitySystem();
+	if (User && GivenTag.IsValid() && !GivenTags.HasTagExact(GivenTag))
+	{
+		// Noted first, as whoever hears of the tag can end the action, which takes it away again.
+		GivenTags.AddTag(GivenTag);
+		User->AddLooseGameplayTag(GivenTag);
+	}
+}
+
 bool UModularWeaponAction::IsRunning() const
 {
 	return Phase == EModularActionPhase::Starting || Phase == EModularActionPhase::Running;
+}
+
+bool UModularWeaponAction::MeetsUserRequirements() const
+{
+	const UModularWeaponComponent* Component = GetWeaponComponent();
+	const UAbilitySystemComponent* User = Component ? Component->GetAbilitySystem() : nullptr;
+	if (!User || UserRequirements.IsEmpty())
+	{
+		return User != nullptr;
+	}
+
+	FGameplayTagContainer UserTags = User->GetOwnedGameplayTags();
+	for (const FGameplayTag& GivenTag : GivenTags)
+	{
+		if (User->GetTagCount(GivenTag) <= 1)
+		{
+			UserTags.RemoveTag(GivenTag);
+		}
+	}
+	return UserRequirements.RequirementsMet(UserTags);
 }
 
 void UModularWeaponAction::HandleMoment()
@@ -152,6 +188,14 @@ void UModularWeaponAction_Attack::OnTick_Implementation(float DeltaSeconds)
 	{
 		Delivery->Prepare();
 	}
+
+	// Once the user doesn't meet its User Requirements anymore, nothing more goes off. Held on, it starts again by itself when they do. A burst goes
+	// on to its end, and a press that came early waits for them as long as it can.
+	const bool bGoesOnWithoutThem = bTriggerFinished || Trigger->IsInBurst() || Trigger->GetEarlyPressTime() > 0.0f;
+	if (!bGoesOnWithoutThem && !MeetsUserRequirements())
+	{
+		StopTrigger();
+	}
 	if (!bTriggerFinished)
 	{
 		Trigger->OnTick(DeltaSeconds);
@@ -168,6 +212,7 @@ void UModularWeaponAction_Attack::OnEnded_Implementation(bool bInterrupted)
 {
 	CallOffPending();
 	bAnimationPlays = false;
+	bEmptyAnimationPlays = false;
 	StopTrigger();
 	StopDelivery();
 }
@@ -182,10 +227,16 @@ void UModularWeaponAction_Attack::OnWeaponMoment_Implementation()
 
 void UModularWeaponAction_Attack::OnAnimationEnded_Implementation(bool bInterrupted)
 {
+	const bool bWasEmptyAnimation = bEmptyAnimationPlays;
 	bAnimationPlays = false;
+	bEmptyAnimationPlays = false;
 	if (bInterrupted)
 	{
 		CallOffPending();
+	}
+	else if (bWasEmptyAnimation && bReloadWhenEmpty)
+	{
+		ReloadMagazine();
 	}
 }
 
@@ -247,9 +298,14 @@ bool UModularWeaponAction_Attack::CanPayCosts() const
 	return Weapon && !Weapon->IsUsedUp() && !Costs.ContainsByPredicate([](const UModularWeaponCost* Cost) { return Cost && !Cost->CanPay(); });
 }
 
+bool UModularWeaponAction_Attack::CanGoOff() const
+{
+	return !bTriggerFinished && IsRunning() && IsDue() && (Trigger->IsInBurst() || MeetsUserRequirements());
+}
+
 bool UModularWeaponAction_Attack::AttackOnce(float Strength, double ReadyTime)
 {
-	if (bTriggerFinished || !IsRunning() || !IsDue())
+	if (!CanGoOff())
 	{
 		return false;
 	}
@@ -261,7 +317,7 @@ bool UModularWeaponAction_Attack::AttackOnce(float Strength, double ReadyTime)
 
 	// The last one's Delivery stops first. That can be the game's own code, so look again whether it can still start.
 	StopDelivery();
-	if (bTriggerFinished || !IsRunning() || !IsDue())
+	if (!CanGoOff())
 	{
 		return false;
 	}
@@ -272,6 +328,7 @@ bool UModularWeaponAction_Attack::AttackOnce(float Strength, double ReadyTime)
 	NextAttackTime = ModularWeaponRules::GetNextAttackTime(Component.GetTime(), LastAttackTime, ModularWeaponRules::GetInterval(Trigger->TimeBetweenAttacks, AttackSpeed));
 	PendingAttack = FMath::Max(ModularWeaponRules::MakeSafe(Strength), 0.0f);
 	bAnimationPlays = true;
+	bEmptyAnimationPlays = false;
 	if (Delivery)
 	{
 		Delivery->Prepare();
@@ -313,17 +370,29 @@ void UModularWeaponAction_Attack::HandleEmpty()
 	// Whoever hears of it can press the attack again, reload themselves, or take the weapon away.
 	UModularWeaponComponent* Component = GetWeaponComponent();
 	const int32 ThisPress = PressCount;
+	const auto GoesOn = [this, Component, ThisPress]() { return IsValid(Component) && IsRunning() && PressCount == ThisPress; };
 	if (!bWasEmpty)
 	{
 		bWasEmpty = true;
-		const TGuardValue<bool> Telling(bTellsEmpty, true);
-		Component->OnEmpty.Broadcast(Component, Weapon, Tag);
-		if (IsValid(Component))
 		{
-			PlayCue(Cues.Empty);
+			const TGuardValue<bool> Telling(bTellsEmpty, true);
+			Component->OnEmpty.Broadcast(Component, Weapon, Tag);
+			if (IsValid(Component))
+			{
+				PlayCue(Cues.Empty);
+			}
+		}
+		if (EmptyAnimation.IsSet() && GoesOn())
+		{
+			// The reload comes once it has ended. The next press counts from then on, or a little before that, as after an attack.
+			bAnimationPlays = true;
+			bEmptyAnimationPlays = true;
+			PlayAnimation(EmptyAnimation);
+			NextAttackTime = FMath::Max(NextAttackTime, GetAnimationEndTime());
+			return;
 		}
 	}
-	if (bReloadWhenEmpty && IsValid(Component) && IsRunning() && PressCount == ThisPress)
+	if (bReloadWhenEmpty && GoesOn())
 	{
 		ReloadMagazine();
 	}
@@ -352,6 +421,16 @@ double UModularWeaponAction_Attack::GetAttackTime() const
 float UModularWeaponAction_Attack::GetSpread() const
 {
 	return GetSpreadAt(GetTime());
+}
+
+float UModularWeaponAction_Attack::GetFocus() const
+{
+	return ModularWeaponRules::GetFocus(GetAddedSpreadAt(GetTime()), GetMaxAddedSpread());
+}
+
+void UModularWeaponAction_Attack::TickSpread()
+{
+	UpdateSpreadChange(GetTime());
 }
 
 void UModularWeaponAction_Attack::LandHits(const FModularAttack& Attack, const TArray<FHitResult>& HitResults)
@@ -497,8 +576,10 @@ void UModularWeaponAction_Attack::GoOff(float Strength)
 	}
 	if (IsValid(Component))
 	{
-		AddedSpread = FMath::Clamp(GetAddedSpreadAt(AttackTime) + GetNumber(Spread.AddedPerAttack), 0.0f, FMath::Max(GetNumber(Spread.MaxAdded), 0.0f));
+		AddedSpread = FMath::Clamp(GetAddedSpreadAt(AttackTime) + GetNumber(Spread.AddedPerAttack), 0.0f, GetMaxAddedSpread());
 		AddedSpreadTime = AttackTime;
+		SpreadRecoveryTime = AttackTime + Spread.RecoveryDelay;
+		UpdateSpreadChange(AttackTime);
 		MakeNoise();
 	}
 }
@@ -596,9 +677,20 @@ FName UModularWeaponAction_Attack::GetMuzzleSocket() const
 	return Delivery ? Delivery->GetMuzzleSocket() : NAME_None;
 }
 
+float UModularWeaponAction_Attack::GetMaxAddedSpread() const
+{
+	return FMath::Max(GetNumber(Spread.MaxAdded), 0.0f);
+}
+
 float UModularWeaponAction_Attack::GetAddedSpreadAt(double Time) const
 {
-	return ModularWeaponRules::GetLeftAfter(AddedSpread, Time - AddedSpreadTime, Spread.RecoveryDelay, GetNumber(Spread.RecoveryPerSecond));
+	const double Seconds = Time - AddedSpreadTime;
+	if (!bSpreadRecovers)
+	{
+		return ModularWeaponRules::GetGrownAfter(AddedSpread, Seconds, SpreadChangePerSecond, GetMaxAddedSpread());
+	}
+	const float DelayLeft = static_cast<float>(FMath::Max(SpreadRecoveryTime - AddedSpreadTime, 0.0));
+	return ModularWeaponRules::GetLeftAfter(AddedSpread, Seconds, DelayLeft, SpreadChangePerSecond);
 }
 
 float UModularWeaponAction_Attack::GetSpreadAt(double Time) const
@@ -606,6 +698,20 @@ float UModularWeaponAction_Attack::GetSpreadAt(double Time) const
 	const UModularWeaponComponent* Component = GetWeaponComponent();
 	const float Multiplier = Component ? Component->GetTagMultiplier(Spread.Multipliers) : 1.0f;
 	return FMath::Max((GetNumber(Spread.Angle) + GetAddedSpreadAt(Time)) * Multiplier, 0.0f);
+}
+
+void UModularWeaponAction_Attack::UpdateSpreadChange(double Time)
+{
+	const UModularWeaponComponent& Component = *GetWeaponComponent();
+	const bool bRecovers = Component.MeetsRequirements(Spread.RecoversWhile);
+	const float PerSecond = bRecovers ? GetNumber(Spread.RecoveryPerSecond) * Component.GetTagMultiplier(Spread.RecoveryMultipliers) : GetNumber(Spread.GrowthPerSecond);
+	if (bSpreadRecovers != bRecovers || SpreadChangePerSecond != PerSecond)
+	{
+		AddedSpread = GetAddedSpreadAt(Time);
+		AddedSpreadTime = Time;
+		bSpreadRecovers = bRecovers;
+		SpreadChangePerSecond = PerSecond;
+	}
 }
 
 
@@ -690,6 +796,12 @@ UModularWeaponAction_Aim::UModularWeaponAction_Aim()
 	Tag = ModularWeaponsTags::Weapon_Action_Aim;
 }
 
+void UModularWeaponAction_Aim::OnStarted_Implementation()
+{
+	AimedTime = GetWeaponComponent()->GetTime() + GetRaiseSeconds();
+	UpdateAimed();
+}
+
 void UModularWeaponAction_Aim::OnPressed_Implementation()
 {
 	if (IsToggled())
@@ -706,10 +818,28 @@ void UModularWeaponAction_Aim::OnReleased_Implementation()
 	}
 }
 
+void UModularWeaponAction_Aim::OnTick_Implementation(float DeltaSeconds)
+{
+	UpdateAimed();
+}
+
+float UModularWeaponAction_Aim::GetRaiseSeconds() const
+{
+	return FMath::Max(GetNumber(RaiseTime), 0.0f);
+}
+
 bool UModularWeaponAction_Aim::IsToggled() const
 {
 	const UModularWeaponComponent* Component = GetWeaponComponent();
 	return Component && Component->TogglesAim();
+}
+
+void UModularWeaponAction_Aim::UpdateAimed()
+{
+	if (ModularWeaponRules::IsDue(GetWeaponComponent()->GetTime(), AimedTime))
+	{
+		GiveTag(ModularWeaponsTags::Weapon_State_Aimed);
+	}
 }
 
 

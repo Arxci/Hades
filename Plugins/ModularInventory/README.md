@@ -777,6 +777,7 @@ Applies whatever sits in the owner's equipment slots. It has no settings.
 | Get Spawned Pieces (Item) | The actors and components an item spawned. Empty until its cosmetics finish loading. |
 | Get Item For Ability (Ability Spec Handle) | The equipped item that granted an ability. |
 | **On Item Equipped / On Item Unequipped** (events) | Item and slot. |
+| **On Item Cosmetics Applied** (event) | Item and slot. What an equipped item's cosmetics add is there now, such as its mesh: right after On Item Equipped, or later when that still had to load. |
 
 ### 6.3 Inventory Shortcut Component
 
@@ -2195,6 +2196,7 @@ The inventory's events fire after a change is committed, never during one, and n
 | On Container Changed | Inventory Subsystem | Any container in the world changed: its items, its capacity or its layout. |
 | On Item Changed | Inventory Subsystem | Any item in the world changed: moved, its count, tags or values, or destroyed. |
 | On Item Equipped / On Item Unequipped | Inventory Equipment Component | An item entered or left one of its equipment slots, after its grants were applied or removed. |
+| On Item Cosmetics Applied | Inventory Equipment Component | What an equipped item's cosmetics add is there, such as its mesh: right after On Item Equipped, or later when that still had to load. |
 | On Shortcuts Changed / On Shortcut Activated | Inventory Shortcut Component | A slot's item changed; a slot was activated. |
 | On Held Item Changed | Inventory UI Subsystem | The held item was picked up, put down, turned or split, or a mouse drag took the hold over, which changes how it's drawn (Is Held Item Snapped). |
 | On Hold Event | Inventory UI Subsystem | What just happened to the held item, for sounds and effects, after On Held Item Changed: Picked Up (part of a stack while Is Holding Part Of Stack says so), Placed, Merged, Swapped (traded places, or with Make Room, the items in its way moved aside), Refused (once for each press that can't put it down or turn it, and for the mouse wheel once for each spot), Rotated, Split, or Put Back, which an inventory screen also does as it starts to close or its items page is left. Nothing for a hold that ends because the item went away or was transferred, or that Clear Interaction drops. |

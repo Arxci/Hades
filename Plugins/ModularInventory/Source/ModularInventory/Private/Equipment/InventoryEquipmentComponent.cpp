@@ -422,7 +422,7 @@ void UInventoryEquipmentComponent::Reconcile()
 		}
 	}
 
-	ApplyLoadedCosmetics();
+	const TArray<FWantedItem> NewlyShown = ApplyLoadedCosmetics();
 
 	for (const FWantedItem& Want : Unequipped)
 	{
@@ -431,6 +431,10 @@ void UInventoryEquipmentComponent::Reconcile()
 	for (const FWantedItem& Want : NewlyEquipped)
 	{
 		OnItemEquipped.Broadcast(Want.Item, Want.Slot);
+	}
+	for (const FWantedItem& Shown : NewlyShown)
+	{
+		OnItemCosmeticsApplied.Broadcast(Shown.Item, Shown.Slot);
 	}
 }
 
@@ -642,8 +646,9 @@ void UInventoryEquipmentComponent::HandleCosmeticsLoaded(FInventoryItemHandle It
 	}
 }
 
-void UInventoryEquipmentComponent::ApplyLoadedCosmetics()
+TArray<UInventoryEquipmentComponent::FWantedItem> UInventoryEquipmentComponent::ApplyLoadedCosmetics()
 {
+	TArray<FWantedItem> Applied;
 	for (int32 Index = 0; Index < Equipped.Num(); ++Index)
 	{
 		FInventoryEquippedItem& Entry = Equipped[Index];
@@ -659,7 +664,9 @@ void UInventoryEquipmentComponent::ApplyLoadedCosmetics()
 			ApplyCosmetics(Entry, *Definition->Cosmetics);
 		}
 		Entry.bCosmeticsApplied = true;
+		Applied.Add({ Entry.Item, Entry.Slot, Entry.ParentItem });
 	}
+	return Applied;
 }
 
 void UInventoryEquipmentComponent::ApplyCosmetics(FInventoryEquippedItem& Entry, const UInventoryItemCosmetics& Cosmetics)

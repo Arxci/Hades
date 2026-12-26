@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 
+#include "Actions/ModularWeaponAction.h"
 #include "ModularWeapon.h"
 #include "ModularWeaponComponent.h"
 #include "ModularWeaponDefinition.h"
@@ -85,6 +86,8 @@ bool UModularWeaponPlayback::Play(const UModularWeapon& Weapon, const FModularWe
 	Current.EndTime = GetTime() + Current.RoundTime;
 	Current.Length = Current.RoundTime;
 	Current.Marks.Swings.Emplace(0.0f, static_cast<float>(Current.Length));
+	Current.Motion = Animation.Motion;
+	Current.MotionSpeed = Speed;
 	if (Ended.Listener == &Listener)
 	{
 		Ended = FPlay();
@@ -116,6 +119,22 @@ bool UModularWeaponPlayback::Play(const UModularWeapon& Weapon, const FModularWe
 	{
 		return false;
 	}
+
+	// Round by round, it waits for the first Loop of the user's montage.
+	if (Current.Motion.Poses.IsEmpty() || (Current.bByRound && Current.UserMontage.IsSet()))
+	{
+		EndMotion(GetTime(), true);
+	}
+	else
+	{
+		StartMotion(GetTime());
+	}
+	if (!Current.Motion.Poses.IsEmpty() && FindParts().IsEmpty() && ModularWeaponsLog::IsFirst(Weapon, *Weapon.GetDefinition(), TEXT("Motion")))
+	{
+		UE_LOG(LogModularWeapons, Warning, TEXT("[Weapons] A Motion of %s moves nothing, as the weapon has no mesh of its own on %s that can move. Give it one, such as in its Look, or clear the Motion."),
+			*GetNameSafe(Weapon.GetDefinition()), *GetNameSafe(Weapon.GetUser()));
+	}
+
 	if (Current.UserMontage.IsSet() || Current.MomentTime.IsSet())
 	{
 		return Current.Marks.Moment.IsSet();
@@ -131,6 +150,7 @@ void UModularWeaponPlayback::Stop(const UObject& Listener)
 		const FPlay Old = Current;
 		Current = FPlay();
 		CutShort(Old);
+		EndMotion(GetTime(), true);
 	}
 }
 
@@ -258,6 +278,120 @@ TArray<FModularWeaponSwingPart> UModularWeaponPlayback::TakeSwingParts(const UOb
 	if (bHasEnded)
 	{
 		Ended = FPlay();
+	}
+	return Parts;
+}
+
+double UModularWeaponPlayback::GetEndTime(const UObject& Listener) const
+{
+	if (Current.Listener != &Listener)
+	{
+		return GetTime();
+	}
+	const FAnimMontageInstance* Instance = Current.UserMontage.IsSet() ? Current.UserMontage->Find() : nullptr;
+	return Instance && Instance->IsValid() ? GetTime() + (FindEndOfSections(*Instance) - Instance->GetPosition()) / Current.Speed : Current.EndTime;
+}
+
+void UModularWeaponPlayback::MoveWeapon()
+{
+	if (Current.Section == ModularWeaponSections::End)
+	{
+		// The rounds are in, so what's left of the montage takes the weapon back.
+		EndMotion(GetTime(), false);
+	}
+
+	const UModularWeaponAction_Aim* Aim = nullptr;
+	UModularWeapon& TopWeapon = *CastChecked<UModularWeapon>(GetOuter());
+	for (const UModularWeapon* Weapon : TopWeapon.GetWeaponComponent()->GetWithAttached(TopWeapon))
+	{
+		for (const UModularWeaponAction* Action : Weapon->GetActions())
+		{
+			Aim = !Aim && Action->IsRunning() ? Cast<UModularWeaponAction_Aim>(Action) : Aim;
+		}
+	}
+	if (RaisedBy != Aim)
+	{
+		Mover.Raise(Aim ? Aim->RaisedPose : FModularWeaponPose(), (Aim ? Aim : RaisedBy.Get())->GetRaiseSeconds(), GetTime());
+		RaisedBy = Aim;
+	}
+
+	if (Mover.HasToMove(GetTime()))
+	{
+		Mover.Move(FindParts(), GetTime());
+	}
+}
+
+void UModularWeaponPlayback::WaitAtStart(const FModularWeaponMotion& Motion)
+{
+	FModularWeaponMotion Start = Motion;
+	Start.Poses.RemoveAll([](const FModularWeaponTimedPose& Pose) { return Pose.Time > 0.0f; });
+	Mover.Play(Start, 1.0, GetTime());
+	MoveWeapon();
+}
+
+void UModularWeaponPlayback::ResetMotion()
+{
+	Mover.Reset();
+	bMotionPlays = false;
+	RaisedBy = nullptr;
+}
+
+void UModularWeaponPlayback::StartMotion(double Time)
+{
+	if (Current.Motion.Poses.IsEmpty())
+	{
+		return;
+	}
+
+	// Taken out again while it was put away, it comes back from where it is, and not from where its Draw starts.
+	const UModularWeapon& Weapon = *CastChecked<UModularWeapon>(GetOuter());
+	Mover.Play(Current.Motion, Current.MotionSpeed, Time, Weapon.State == EModularWeaponState::Drawing && Weapon.bCameOut);
+	bMotionPlays = true;
+
+	// Not in the next frame, or one would show a weapon that has just come out in its own place.
+	MoveWeapon();
+}
+
+void UModularWeaponPlayback::EndMotion(double Time, bool bCutShort)
+{
+	if (!bMotionPlays)
+	{
+		return;
+	}
+	bMotionPlays = false;
+	if (bCutShort)
+	{
+		Mover.CutShort(Time);
+	}
+	else
+	{
+		Mover.Release(Time);
+	}
+}
+
+TArray<USceneComponent*> UModularWeaponPlayback::FindParts() const
+{
+	TArray<UMeshComponent*> Meshes;
+	UModularWeapon& TopWeapon = *CastChecked<UModularWeapon>(GetOuter());
+	for (const UModularWeapon* Weapon : TopWeapon.GetWeaponComponent()->GetWithAttached(TopWeapon))
+	{
+		Weapon->GatherMeshes(Meshes);
+	}
+
+	TArray<USceneComponent*> Parts;
+	const AActor* User = TopWeapon.GetUser();
+	for (UMeshComponent* Mesh : Meshes)
+	{
+		// A mesh of the user's own hangs there itself. One inside another actor goes along with that.
+		USceneComponent* Part = Mesh;
+		while (Part->GetOwner() != User && Part->GetAttachParent() && Part->GetAttachParent()->GetOwner() != User)
+		{
+			Part = Part->GetAttachParent();
+		}
+		if (Part->Mobility == EComponentMobility::Movable)
+		{
+			Parts.AddUnique(Part);
+		}
 	}
 	return Parts;
 }
@@ -490,6 +624,7 @@ void UModularWeaponPlayback::TickTime()
 			Current.EndTime += Current.RoundTime;
 			UpdateLoop();
 			Rewind(Current, true);
+			StartMotion(Current.EndTime - Current.RoundTime);
 		}
 		else
 		{
@@ -526,6 +661,7 @@ void UModularWeaponPlayback::GiveWay(const UAnimInstance& AnimInstance, const UA
 		if (CountRoundsLeft() > 0)
 		{
 			Rewind(Current, true);
+			StartMotion(GetTime());
 		}
 		return;
 	}
@@ -687,6 +823,7 @@ void UModularWeaponPlayback::Finish(bool bInterrupted)
 	Current = FPlay();
 	Ended = bInterrupted ? FPlay() : Old;
 	Ended.Events = FModularWeaponPlaybackEvents();
+	EndMotion(bInterrupted || Old.UserMontage.IsSet() ? GetTime() : Old.EndTime, bInterrupted);
 	Old.Events.OnEnded.ExecuteIfBound(bInterrupted);
 	if (bInterrupted)
 	{
@@ -713,6 +850,7 @@ void UModularWeaponPlayback::HandleSectionChanged(UAnimMontage* Montage, FName S
 	if (IsUserMontage(Number) && Current.Section == ModularWeaponSections::Loop)
 	{
 		Rewind(Current, true);
+		StartMotion(GetTime());
 	}
 }
 

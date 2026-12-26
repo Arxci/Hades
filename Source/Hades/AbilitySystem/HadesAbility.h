@@ -29,11 +29,21 @@ public:
 	bool EndsOnInputRelease() const { return bEndOnInputRelease; }
 	bool IsInputToggled(const FGameplayAbilityActorInfo* ActorInfo) const;
 
+	/** Whether a character with this tag can't use the ability. */
+	bool IsBlockedBy(const FGameplayTag& Tag) const { return Tag.MatchesAny(ActivationBlockedTags); }
+
+	/** Whether the ability ends another one as it starts. */
+	bool Cancels(const UGameplayAbility& Other) const { return Other.GetAssetTags().HasAny(CancelAbilitiesWithTag); }
+
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input", meta = (Categories = "Input"))
 	FGameplayTag InputTag;
 
-	/** Ends the ability when its input is released, and restarts it while the input is held once the ability that cancelled or blocked it finishes. If the player set this input to toggle, the next press ends it instead. */
+	/**
+	 * Ends the ability when its input is released, or when the character gets a tag that blocks it. While the input is held, the ability starts
+	 * again once what ended or blocked it is over, but it never ends another one that was pressed later. If the player set this input to toggle,
+	 * the next press ends it instead, and it doesn't start again by itself.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
 	bool bEndOnInputRelease = false;
 };

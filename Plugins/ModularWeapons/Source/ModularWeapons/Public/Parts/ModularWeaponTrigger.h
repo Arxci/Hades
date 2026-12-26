@@ -37,9 +37,9 @@ public:
 	float GetCharge() const;
 
 	/**
-	 * Makes the attack go off once, if Time Between Attacks has passed and its costs can be paid. Too early, nothing happens, so call it again from
-	 * On Tick. Without enough to pay, On Empty fires instead, and nothing goes off until the next press. With a Weapon Moment notify in the attack's
-	 * User Montage, it goes off there. Returns whether it started.
+	 * Makes the attack go off once, if Time Between Attacks has passed, the user meets its User Requirements, and its costs can be paid. Too early,
+	 * nothing happens, so call it again from On Tick. Without enough to pay, On Empty fires instead, and nothing goes off until the next press. With a
+	 * Weapon Moment notify in the attack's User Montage, it goes off there. Returns whether it started.
 	 * @param Strength Multiplies what its hits do, such as by how far it was charged.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Trigger")
@@ -90,7 +90,10 @@ public:
 	virtual void OnPressed_Implementation() override;
 	virtual void OnTick_Implementation(float DeltaSeconds) override;
 
-	/** A press this many seconds before the next attack is possible still counts, so quick presses aren't lost. */
+	/**
+	 * A press this many seconds before the next attack is possible still counts, so quick presses aren't lost. That's also one before the weapon is out,
+	 * or before the user meets the attack's User Requirements.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trigger", meta = (ClampMin = "0", Units = "s"))
 	float EarlyPressTime = 0.15f;
 
@@ -99,7 +102,7 @@ public:
 	virtual void Reset() override { PressedAt.Reset(); }
 
 private:
-	/** Attacks once it can, or gives the press up when that takes too long. */
+	/** Attacks once it can and may, or gives the press up when that takes too long. */
 	void TryAttack();
 
 	/** When it was pressed, for as long as that press waits for its attack. */

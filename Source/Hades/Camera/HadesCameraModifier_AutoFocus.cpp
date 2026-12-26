@@ -33,7 +33,7 @@ bool UHadesCameraModifier_AutoFocus::ModifyCamera(float DeltaTime, FMinimalViewI
 {
 	Super::ModifyCamera(DeltaTime, InOutPOV);
 
-	if (Alpha <= 0.0f || !IsViewingThroughPlayerPawn())
+	if ((Alpha <= 0.0f && !IsBlocked()) || !IsViewingThroughPlayerPawn())
 	{
 		// Pick focus up again instantly next time, instead of racking from a stale distance.
 		bHasFocus = false;
@@ -61,7 +61,8 @@ bool UHadesCameraModifier_AutoFocus::ModifyCamera(float DeltaTime, FMinimalViewI
 
 	FPostProcessSettings& Settings = InOutPOV.PostProcessSettings;
 	Settings.bOverride_DepthOfFieldFocalDistance = true;
-	Settings.DepthOfFieldFocalDistance = GetFocusDistance();
+	// A distance of 0 turns the focus off. Once a blocked tag has faded the blur out, that keeps out a volume's own focus, too.
+	Settings.DepthOfFieldFocalDistance = Alpha > 0.0f ? GetFocusDistance() : 0.0f;
 
 	if (bOverrideAperture)
 	{
@@ -90,16 +91,13 @@ bool UHadesCameraModifier_AutoFocus::ModifyCamera(float DeltaTime, FMinimalViewI
 
 float UHadesCameraModifier_AutoFocus::GetTargetAlpha()
 {
-	if (!BlockedTags.IsEmpty())
-	{
-		const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetViewTarget());
-		if (ASC && ASC->HasAnyMatchingGameplayTags(BlockedTags))
-		{
-			return 0.0f;
-		}
-	}
+	return IsBlocked() ? 0.0f : Super::GetTargetAlpha();
+}
 
-	return Super::GetTargetAlpha();
+bool UHadesCameraModifier_AutoFocus::IsBlocked() const
+{
+	const UAbilitySystemComponent* ASC = BlockedTags.IsEmpty() ? nullptr : UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetViewTarget());
+	return ASC && ASC->HasAnyMatchingGameplayTags(BlockedTags);
 }
 
 bool UHadesCameraModifier_AutoFocus::IsViewingThroughPlayerPawn() const

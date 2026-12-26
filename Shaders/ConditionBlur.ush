@@ -1,4 +1,4 @@
-﻿﻿// The edge blur and double vision of the low-health look, for UHadesConditionComponent's Blur Material.
+﻿// The edge blur and double vision of the low-health look, for UHadesConditionComponent's Blur Material.
 //
 // A post-process material: it redraws the game picture, so the HUD over it stays sharp.
 //   Edge blur: the picture smeared toward the middle of the screen, more the nearer the edge, swelling a little with each beat.

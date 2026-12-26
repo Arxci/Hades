@@ -52,6 +52,7 @@ namespace ModularWeaponTestTags
 	FGameplayTag Action_Heavy;
 	FGameplayTag Action_Inspect;
 	FGameplayTag State_Crouching;
+	FGameplayTag State_Walking;
 
 	void AddTags()
 	{
@@ -70,6 +71,7 @@ namespace ModularWeaponTestTags
 		Action_Heavy = Manager.AddNativeGameplayTag(TEXT("Weapon.Action.Attack.Test.Heavy"));
 		Action_Inspect = Manager.AddNativeGameplayTag(TEXT("Weapon.Action.Test.Inspect"));
 		State_Crouching = Manager.AddNativeGameplayTag(TEXT("Weapon.Test.State.Crouching"));
+		State_Walking = Manager.AddNativeGameplayTag(TEXT("Weapon.Test.State.Walking"));
 	}
 }
 
@@ -189,6 +191,10 @@ bool UModularTestMesh::DoesSocketExist(FName SocketName) const
 FTransform UModularTestMesh::GetSocketTransform(FName SocketName, ERelativeTransformSpace TransformSpace) const
 {
 	const FTransform* Socket = Sockets.Find(SocketName);
+	if (Socket && TransformSpace == RTS_Component)
+	{
+		return *Socket;
+	}
 	return Socket && TransformSpace == RTS_World ? *Socket * GetComponentTransform() : Super::GetSocketTransform(SocketName, TransformSpace);
 }
 

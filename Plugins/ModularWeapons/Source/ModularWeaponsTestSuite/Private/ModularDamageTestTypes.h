@@ -229,6 +229,9 @@ public:
 
 	TArray<FModularHit> Received;
 
+	/** The same in words, such as "Goblin 10 by Arrow". They're put down as each hit comes, as who did it may be gone once a test asks. */
+	TArray<FString> ReceivedInWords;
+
 protected:
 	//~ Begin UActorComponent Interface
 	virtual void OnRegister() override;

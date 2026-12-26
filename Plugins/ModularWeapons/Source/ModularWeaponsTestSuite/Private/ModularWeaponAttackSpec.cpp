@@ -293,6 +293,9 @@ void FModularWeaponAttackSpec::Define()
 				}
 				TestFalse(Who + TEXT(", while it isn't allowed, it can or does"), Hero.CanStartAction(Weapon_Action_Attack) || Hero.StartAction(Weapon_Action_Attack));
 				TestTrue(Who + TEXT(", the last one runs on"), GetAttack(Hero).IsRunning());
+
+				// Early Press Time is 0.15 seconds.
+				World->TickFor(0.2);
 				TestEqual(Who + TEXT(", attacks until then"), Hero.Attacks.Num(), 1);
 
 				if (bByTag)
@@ -306,6 +309,36 @@ void FModularWeaponAttackSpec::Define()
 				TestTrue(Who + TEXT(", once it's allowed, it can and does"), Hero.CanStartAction(Weapon_Action_Attack) && Hero.StartAction(Weapon_Action_Attack));
 				TestEqual(Who + TEXT(", attacks after that"), Hero.Attacks.Num(), 2);
 			}
+		});
+
+		It("isn't started for whoever asks when a press only waits for the user's tags, and goes off when they come in time", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Press>(0.1f);
+			AttackOf(Rifle).UserRequirements.RequireTags.AddTag(State_Crouching);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+
+			// Early Press Time is 0.15 seconds.
+			TestFalse(TEXT("Start Action without the tag"), Hero.StartAction(Weapon_Action_Attack));
+			World->TickFor(0.1);
+			Hero.GetAbilitySystem()->AddLooseGameplayTag(State_Crouching);
+			World->TickFor(0.1);
+			TestEqual(TEXT("Attacks once the tag is there"), Hero.Attacks.Num(), 1);
+		});
+
+		It("doesn't count the tags it gives the user itself among its User Requirements", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Hold>(0.1f);
+			AttackOf(Rifle).UserRequirements.IgnoreTags.AddTag(Weapon_Action);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+
+			Press(Hero, Input_Fire);
+			World->TickFor(0.25);
+			TestEqual(TEXT("While nothing else is done with a weapon"), Hero.Attacks.Num(), 3);
+
+			// Something else brings the same tag along, such as the attack of another weapon.
+			Hero.GetAbilitySystem()->AddLooseGameplayTag(Weapon_Action_Attack);
+			World->TickFor(0.5);
+			TestEqual(TEXT("Once something is"), Hero.Attacks.Num(), 3);
 		});
 
 		It("tells what it is, where it's aimed and how far it strays", [this]()
@@ -557,6 +590,55 @@ void FModularWeaponAttackSpec::Define()
 				TestEqual(Who + TEXT(", later"), Hero.Attacks.Num(), PressTime < 0.35 ? 1 : 2);
 			}
 		});
+
+		It("waits for the attack's User Requirements as long, also while the last attack still plays its animation", [this]()
+		{
+			for (const bool bLastOnePlays : { false, true })
+			{
+				for (const double Seconds : { 0.1, 0.2 })
+				{
+					UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Press>(0.1f);
+					AttackOf(Rifle).Animation.UserMontage = &World->MakeMontage(1.0f);
+					AttackOf(Rifle).UserRequirements.RequireTags.AddTag(State_Crouching);
+					UModularTestWeaponComponent& Hero = World->AddAnimatedUser({ World->MakeStart(Rifle) });
+					UAbilitySystemComponent& AbilitySystem = *Hero.GetAbilitySystem();
+					const FString Who = FString::Printf(TEXT("Pressed %.1f seconds before that, %s"), Seconds, bLastOnePlays ? TEXT("while the last one plays") : TEXT("as the first one"));
+					if (bLastOnePlays)
+					{
+						AbilitySystem.AddLooseGameplayTag(State_Crouching);
+						Tap(Hero);
+						World->TickFor(0.3);
+						AbilitySystem.RemoveLooseGameplayTag(State_Crouching);
+					}
+					Hero.Attacks.Reset();
+
+					TestFalse(Who + TEXT(", an AI hears that it can attack now"), Hero.CanStartAction(Weapon_Action_Attack));
+					Tap(Hero);
+					World->TickFor(Seconds);
+					TestEqual(Who + TEXT(", until then"), Hero.Attacks.Num(), 0);
+					AbilitySystem.AddLooseGameplayTag(State_Crouching);
+					World->TickFor(0.1);
+
+					// Early Press Time is 0.15 seconds.
+					TestEqual(Who + TEXT(", after it"), Hero.Attacks.Num(), Seconds < 0.15 ? 1 : 0);
+				}
+			}
+		});
+
+		It("needs the User Requirements when it goes off, and not only when it's pressed", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Press>(0.5f);
+			AttackOf(Rifle).UserRequirements.IgnoreTags.AddTag(State_Crouching);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+
+			Tap(Hero);
+			World->TickFor(0.4);
+			Tap(Hero);
+			Hero.GetAbilitySystem()->AddLooseGameplayTag(State_Crouching);
+			World->TickFor(0.5);
+			TestEqual(TEXT("Pressed early, and not allowed anymore by then"), Hero.Attacks.Num(), 1);
+			TestFalse(TEXT("It runs after that"), GetAttack(Hero).IsRunning());
+		});
 	});
 
 	Describe("The trigger Hold", [this]()
@@ -588,6 +670,25 @@ void FModularWeaponAttackSpec::Define()
 			TestEqual(TEXT("Before the end of its Draw"), Hero.Attacks.Num(), 0);
 			World->TickFor(0.1);
 			TestEqual(TEXT("After it"), Hero.Attacks.Num(), 1);
+		});
+
+		It("ends without the attack's User Requirements, and goes on by itself once they're met again", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Hold>(0.1f);
+			AttackOf(Rifle).UserRequirements.RequireTags.AddTag(State_Crouching);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			UAbilitySystemComponent& AbilitySystem = *Hero.GetAbilitySystem();
+			AbilitySystem.AddLooseGameplayTag(State_Crouching);
+			Hero.TakeEvents();
+
+			Press(Hero, Input_Fire);
+			World->TickFor(0.15);
+			AbilitySystem.RemoveLooseGameplayTag(State_Crouching);
+			World->TickFor(0.5);
+			TestEqual(TEXT("Until it isn't allowed anymore, and after that"), Hero.TakeEvents(), TEXT("Rifle Attack started, Rifle attacks, Rifle attacks, Rifle Attack ended"));
+			AbilitySystem.AddLooseGameplayTag(State_Crouching);
+			World->TickFor(0.05);
+			TestEqual(TEXT("Once it is again"), Hero.TakeEvents(), TEXT("Rifle Attack started, Rifle attacks"));
 		});
 	});
 
@@ -663,6 +764,26 @@ void FModularWeaponAttackSpec::Define()
 			TestEqual(TEXT("At 0.65 seconds, in the middle of the second burst"), Hero.Attacks.Num(), 5);
 			World->Tick(0.4f);
 			TestEqual(TEXT("At 1.05 seconds, in the middle of the third one"), Hero.Attacks.Num(), 7);
+		});
+
+		It("finishes a burst without the attack's User Requirements, and begins none", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Burst>(0.1f);
+			TriggerOf<UModularWeaponTrigger_Burst>(Rifle).TimeBetweenBursts = 0.3f;
+			TriggerOf<UModularWeaponTrigger_Burst>(Rifle).bRepeatWhileHeld = true;
+			AttackOf(Rifle).UserRequirements.IgnoreTags.AddTag(State_Crouching);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			UAbilitySystemComponent& AbilitySystem = *Hero.GetAbilitySystem();
+
+			Press(Hero, Input_Fire);
+			World->TickFor(0.05);
+			AbilitySystem.AddLooseGameplayTag(State_Crouching);
+			World->TickFor(1.0);
+			TestEqual(TEXT("Not allowed anymore after the first attack"), Hero.Attacks.Num(), 3);
+			TestFalse(TEXT("It runs after the burst"), GetAttack(Hero).IsRunning());
+			AbilitySystem.RemoveLooseGameplayTag(State_Crouching);
+			World->TickFor(0.25);
+			TestEqual(TEXT("Allowed again, and still held"), Hero.Attacks.Num(), 6);
 		});
 
 		It("begins anew after it was cut short", [this]()
@@ -798,6 +919,31 @@ void FModularWeaponAttackSpec::Define()
 
 				TestEqual(bCanceled ? TEXT("Canceled") : TEXT("Without its input"), Hero.TakeEvents(), TEXT("Rifle Attack started, Rifle Attack interrupted"));
 				TestEqual(TEXT("Its charge"), Hero.GetCharge(), 0.0f);
+			}
+		});
+
+		It("loses its charge without the attack's User Requirements, also when it's let go in the same moment", [this]()
+		{
+			for (const bool bSameMoment : { true, false })
+			{
+				UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Charge>(0.1f);
+				AttackOf(Rifle).UserRequirements.IgnoreTags.AddTag(State_Crouching);
+				UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+				const FString Who = bSameMoment ? TEXT("Let go in the same moment") : TEXT("Held on");
+
+				Press(Hero, Input_Fire);
+				World->TickFor(0.5);
+				Hero.GetAbilitySystem()->AddLooseGameplayTag(State_Crouching);
+				if (!bSameMoment)
+				{
+					World->TickFor(0.1);
+					TestEqual(Who + TEXT(", its charge"), Hero.GetCharge(), 0.0f);
+				}
+				Release(Hero, Input_Fire);
+				World->TickFor(0.5);
+
+				TestEqual(Who + TEXT(", attacks"), Hero.Attacks.Num(), 0);
+				TestFalse(Who + TEXT(", it runs in the end"), GetAttack(Hero).IsRunning());
 			}
 		});
 
@@ -1054,6 +1200,111 @@ void FModularWeaponAttackSpec::Define()
 				World->TickFor(1.0, 1.0f / FramesPerSecond);
 				TestEqual(Who + TEXT(", in the end"), GetAttack(Hero).GetSpread(), 1.0f);
 			}
+		});
+
+		It("only recovers while its tags allow it, and grows until then, the same at any frame rate", [this]()
+		{
+			for (const float FramesPerSecond : { 30.0f, 144.0f })
+			{
+				UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Press>(0.1f);
+				FModularWeaponSpread& Spread = AttackOf(Rifle).Spread;
+				Spread.Angle = 1.0f;
+				Spread.MaxAdded = 2.0f;
+				Spread.RecoveryPerSecond = 1.0f;
+				Spread.RecoversWhile.RequireTags.AddTag(State_Crouching);
+				Spread.RecoversWhile.IgnoreTags.AddTag(State_Walking);
+				Spread.GrowthPerSecond = 4.0f;
+				UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+				UAbilitySystemComponent& AbilitySystem = *Hero.GetAbilitySystem();
+				const float FrameTime = 1.0f / FramesPerSecond;
+				const FString Who = FString::Printf(TEXT("At %.0f frames a second"), FramesPerSecond);
+
+				// What the tags change counts from the next frame on.
+				World->Tick(FrameTime);
+				double Start = World->GetTime();
+				World->TickFor(0.25, FrameTime);
+				TestEqual(Who + TEXT(", a moment after it came out"), Hero.GetSpread(), static_cast<float>(1.0 + 4.0 * (World->GetTime() - Start)), 0.001f);
+				World->TickFor(0.5, FrameTime);
+				TestEqual(Who + TEXT(", at its most"), Hero.GetSpread(), 3.0f);
+				TestEqual(Who + TEXT(", its focus then"), Hero.GetFocus(), 0.0f);
+
+				AbilitySystem.AddLooseGameplayTag(State_Crouching);
+				World->Tick(FrameTime);
+				Start = World->GetTime();
+				World->TickFor(1.0, FrameTime);
+				const float Left = static_cast<float>(2.0 - (World->GetTime() - Start));
+				TestEqual(Who + TEXT(", while it recovers"), Hero.GetSpread(), 1.0f + Left, 0.001f);
+				TestEqual(Who + TEXT(", its focus while it recovers"), Hero.GetFocus(), 1.0f - Left / 2.0f, 0.001f);
+				World->TickFor(1.1, FrameTime);
+				TestEqual(Who + TEXT(", once it recovered"), Hero.GetSpread(), 1.0f);
+				TestEqual(Who + TEXT(", its focus once it recovered"), Hero.GetFocus(), 1.0f, 0.0f);
+
+				AbilitySystem.AddLooseGameplayTag(State_Walking);
+				World->TickFor(1.0, FrameTime);
+				TestEqual(Who + TEXT(", with a tag it can't be with"), Hero.GetSpread(), 3.0f);
+			}
+		});
+
+		It("starts to recover its Recovery Delay after the attack, however late its tags allow it", [this]()
+		{
+			for (const double WaitTime : { 0.2, 0.8 })
+			{
+				UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Press>(0.1f);
+				FModularWeaponSpread& Spread = AttackOf(Rifle).Spread;
+				Spread.AddedPerAttack = 2.0f;
+				Spread.MaxAdded = 2.0f;
+				Spread.RecoveryPerSecond = 2.0f;
+				Spread.RecoveryDelay = 0.5f;
+				Spread.RecoversWhile.RequireTags.AddTag(State_Crouching);
+				UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+				const FString Who = FString::Printf(TEXT("Allowed after %.1f seconds"), WaitTime);
+
+				const double AttackTime = World->GetTime();
+				Tap(Hero);
+				World->TickFor(WaitTime);
+				TestEqual(Who + TEXT(", before that"), Hero.GetSpread(), 2.0f);
+				Hero.GetAbilitySystem()->AddLooseGameplayTag(State_Crouching);
+				World->Tick();
+				const double RecoveryStart = FMath::Max(World->GetTime(), AttackTime + 0.5);
+				World->TickFor(0.6);
+				TestEqual(Who + TEXT(", 0.6 seconds later"), Hero.GetSpread(), static_cast<float>(2.0 - 2.0 * (World->GetTime() - RecoveryStart)), 0.001f);
+			}
+		});
+
+		It("recovers faster with its Recovery Multipliers, from where it is by then", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Press>(0.1f);
+			FModularWeaponSpread& Spread = AttackOf(Rifle).Spread;
+			Spread.AddedPerAttack = 4.0f;
+			Spread.MaxAdded = 4.0f;
+			Spread.RecoveryPerSecond = 1.0f;
+			FModularTagMultiplier Crouching;
+			Crouching.Tag = State_Crouching;
+			Crouching.Multiplier = 3.0f;
+			Spread.RecoveryMultipliers = { Crouching };
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+
+			Tap(Hero);
+			World->TickFor(1.0);
+			const float Standing = Hero.GetSpread();
+			TestEqual(TEXT("After a second"), Standing, 3.0f, 0.02f);
+			Hero.GetAbilitySystem()->AddLooseGameplayTag(State_Crouching);
+			TestEqual(TEXT("As it changes"), Hero.GetSpread(), Standing);
+			World->TickFor(0.5);
+			TestEqual(TEXT("Half a second after that"), Hero.GetSpread(), 1.5f, 0.05f);
+		});
+
+		It("leaves the aim steady without anything that adds to it, and with empty hands there's none", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeRifle<UModularWeaponTrigger_Press>(0.1f);
+			AttackOf(Rifle).Spread.Angle = 2.0f;
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+
+			Tap(Hero);
+			TestEqual(TEXT("After an attack"), Hero.GetFocus(), 1.0f, 0.0f);
+			Hero.PutAwayWeapon();
+			TestEqual(TEXT("With empty hands"), Hero.GetFocus(), 0.0f);
+			TestEqual(TEXT("The one that's put away"), Hero.GetFocus(&World->GetWeapon(Hero)), 1.0f, 0.0f);
 		});
 	});
 

@@ -114,6 +114,7 @@ void UModularTestHitReceiver::OnRegister()
 void UModularTestHitReceiver::HandleHitReceived(UModularHitReceiverComponent* Receiver, const FModularHit& Hit)
 {
 	Received.Add(Hit);
+	ReceivedInWords.Add(FString::Printf(TEXT("%s %g by %s"), *GetNameSafe(Hit.Target), Hit.GetTotal(EModularHitType::Damage), *GetNameSafe(Hit.Source.User)));
 	if (React)
 	{
 		React(Hit);

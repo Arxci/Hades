@@ -20,7 +20,7 @@
 
 namespace
 {
-	/** A weapon's attacks, in the order of its asset. The first is its main one. */
+	/** A weapon's attacks, in the order of its asset. The first is its main one, whose spread counts for a crosshair. */
 	TArray<const UModularWeaponAction_Attack*> FindAttacks(const UModularWeapon& Weapon)
 	{
 		TArray<const UModularWeaponAction_Attack*> Attacks;
@@ -338,6 +338,10 @@ void UModularWeaponComponent::RemoveWeapon(UModularWeapon& Weapon)
 		RemoveLook(*Member);
 		Member->ReleaseAssets();
 	}
+	if (Weapon.Playback)
+	{
+		Weapon.Playback->ResetMotion();
+	}
 	for (UModularWeapon* Member : Family)
 	{
 		OnWeaponUnequipped.Broadcast(this, Member);
@@ -418,6 +422,13 @@ float UModularWeaponComponent::GetSpread(const UModularWeapon* Weapon) const
 	const UModularWeapon* Found = FindWeapon(Weapon);
 	const TArray<const UModularWeaponAction_Attack*> Attacks = Found ? FindAttacks(*Found) : TArray<const UModularWeaponAction_Attack*>();
 	return Attacks.IsEmpty() ? 0.0f : Attacks[0]->GetSpread();
+}
+
+float UModularWeaponComponent::GetFocus(const UModularWeapon* Weapon) const
+{
+	const UModularWeapon* Found = FindWeapon(Weapon);
+	const TArray<const UModularWeaponAction_Attack*> Attacks = Found ? FindAttacks(*Found) : TArray<const UModularWeaponAction_Attack*>();
+	return Attacks.IsEmpty() ? 0.0f : Attacks[0]->GetFocus();
 }
 
 float UModularWeaponComponent::GetCharge(const UModularWeapon* Weapon) const
@@ -664,4 +675,10 @@ float UModularWeaponComponent::GetTagMultiplier(const TArray<FModularTagMultipli
 		}
 	}
 	return Result;
+}
+
+bool UModularWeaponComponent::MeetsRequirements(const FGameplayTagRequirements& Requirements) const
+{
+	const UAbilitySystemComponent* UserAbilitySystem = GetAbilitySystem();
+	return Requirements.IsEmpty() || (UserAbilitySystem && Requirements.RequirementsMet(UserAbilitySystem->GetOwnedGameplayTags()));
 }

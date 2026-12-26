@@ -11,3 +11,13 @@ void UHadesPlayerSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	Settings = Cast<UHadesPlayerSettings>(ULocalPlayerSaveGame::LoadOrCreateSaveGameForLocalPlayer(
 		UHadesPlayerSettings::StaticClass(), GetLocalPlayer(), TEXT("PlayerSettings")));
 }
+
+void UHadesPlayerSettingsSubsystem::Deinitialize()
+{
+	if (Settings)
+	{
+		Settings->SaveChanges();
+	}
+
+	Super::Deinitialize();
+}

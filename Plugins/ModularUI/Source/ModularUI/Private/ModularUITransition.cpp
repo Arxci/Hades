@@ -53,6 +53,8 @@ void FModularUITransitionPlayer::Init(UWidget* InFadeTarget, UWidget* InMoveTarg
 
 	Transition = FModularUITransition();
 	bOut = false;
+	StartPart = 0.0f;
+	StartLook = FLook();
 	Position = 1.0f;
 	Rate = 0.0f;
 	Wait = 0.0f;
@@ -68,16 +70,23 @@ void FModularUITransitionPlayer::SetOrigin(const FVector2D& InAway, const FVecto
 	}
 }
 
-void FModularUITransitionPlayer::PlayIn(const FModularUITransition& InTransition)
+void FModularUITransitionPlayer::PlayIn(const FModularUITransition& InTransition, bool bFromHere)
 {
+	const float Shown = bFromHere ? GetShownPart() : 0.0f;
+	const bool bTurnsRound = Shown > 0.0f;
+	StartLook = GetLook();
+	StartPart = Shown;
 	Transition = InTransition;
 	bOut = false;
-	bGrowFromCorner = InTransition.bScale && InTransition.ScaleOrigin == EModularUIScaleOrigin::Origin;
+	if (InTransition.bScale || !bTurnsRound)
+	{
+		bGrowFromCorner = InTransition.bScale && InTransition.ScaleOrigin == EModularUIScaleOrigin::Origin;
+	}
 
-	const bool bPlays = InTransition.HasEffect();
+	const bool bPlays = InTransition.HasEffect() && Shown < 1.0f;
 	Position = bPlays ? 0.0f : 1.0f;
-	Rate = bPlays ? GetRate(InTransition.Duration) : 0.0f;
-	Wait = bPlays ? InTransition.Delay : 0.0f;
+	Rate = bPlays ? GetRate(InTransition.Duration * (1.0f - Shown)) : 0.0f;
+	Wait = bPlays && !bTurnsRound ? InTransition.Delay : 0.0f;
 	Apply(GetLook());
 }
 
@@ -85,6 +94,15 @@ void FModularUITransitionPlayer::ReverseIn()
 {
 	if (bOut || !Transition.HasEffect())
 	{
+		return;
+	}
+
+	// The way that one came which turned round doesn't lead back to hidden.
+	if (StartPart > 0.0f)
+	{
+		FModularUITransition Back = Transition;
+		Back.Delay = 0.0f;
+		PlayOut(Back);
 		return;
 	}
 
@@ -101,8 +119,9 @@ void FModularUITransitionPlayer::PlayOut(const FModularUITransition& InTransitio
 	}
 
 	// From however it looks now, and as much quicker as it's less shown, so a widget closed as it opens doesn't linger.
-	const float Shown = bOut ? 0.0f : Position;
-	OutFrom = GetLook();
+	const float Shown = bOut ? 0.0f : GetShownPart();
+	StartLook = GetLook();
+	StartPart = Shown;
 	Transition = InTransition;
 	bOut = true;
 	if (InTransition.bScale)
@@ -216,12 +235,21 @@ double FModularUITransitionPlayer::GetSlideLength(const FModularUITransition& In
 	return InTransition.SlideDistance * (Size.X * Along.X + Size.Y * Along.Y);
 }
 
+float FModularUITransitionPlayer::GetShownPart() const
+{
+	return FMath::Lerp(StartPart, bOut ? 0.0f : 1.0f, Position);
+}
+
 FModularUITransitionPlayer::FLook FModularUITransitionPlayer::GetLook() const
 {
 	// Exactly as it starts and ends, whatever a curve does on the way. Going out, what the transition doesn't change stays where it was.
 	const float Alpha = Position <= 0.0f ? 0.0f : Position >= 1.0f ? 1.0f : Transition.Ease(Position);
+	if (bOut)
+	{
+		return Lerp(StartLook, GetHiddenLook(Transition, StartLook), Alpha);
+	}
 	const FLook Shown = FLook();
-	return bOut ? Lerp(OutFrom, GetHiddenLook(Transition, OutFrom), Alpha) : Lerp(GetHiddenLook(Transition, Shown), Shown, Alpha);
+	return Lerp(StartPart > 0.0f ? StartLook : GetHiddenLook(Transition, Shown), Shown, Alpha);
 }
 
 void FModularUITransitionPlayer::Apply(const FLook& Look) const

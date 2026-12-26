@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 
+#include "GameplayEffectTypes.h"
 #include "GameplayTagContainer.h"
 
 #include "ModularWeaponTypes.h"
@@ -26,7 +27,7 @@ struct MODULARWEAPONS_API FModularWeaponSpread
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spread")
 	FModularNumber AddedPerAttack;
 
-	/** The most the attacks can add, in degrees. */
+	/** The most that can be added, in degrees. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spread")
 	FModularNumber MaxAdded;
 
@@ -37,6 +38,21 @@ struct MODULARWEAPONS_API FModularWeaponSpread
 	/** Seconds after an attack before it starts to go away. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spread", meta = (ClampMin = "0", Units = "s"))
 	float RecoveryDelay = 0.0f;
+
+	/**
+	 * Tags the user must have or must not have for it to go away, such as Weapon.Action.Aim, so a weapon only settles while it's aimed. Empty is
+	 * always.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spread")
+	FGameplayTagRequirements RecoversWhile;
+
+	/** Added each second while Recovers While doesn't let it go away, in degrees, up to Max Added. 0 leaves it as it is until then. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spread")
+	FModularNumber GrowthPerSecond;
+
+	/** Changes how fast it goes away while the user has a tag, such as 1.5 while crouching. Several multiply each other. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spread", meta = (TitleProperty = "Tag"))
+	TArray<FModularTagMultiplier> RecoveryMultipliers;
 
 	/** Changes the whole spread while the user has a tag, such as 0.3 while aiming. Several multiply each other. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spread", meta = (TitleProperty = "Tag"))

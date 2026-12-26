@@ -8,9 +8,11 @@
 
 
 /**
- * The crosshair on the HUD. It shows while the player aims, and goes by their own settings: Crosshair, Crosshair Color, which tints the color
- * it has in the designer, and Crosshair Size. Its Show While says that it's for aiming. For a weapon that shouldn't have one, such as a knife,
- * put a tag of the weapon under Show While's Must Not Have Tags.
+ * The crosshair on the HUD. It shows while the player aims, and goes by their own settings: Crosshair, Center Dot, Crosshair Color, which tints
+ * the color it has in the designer, and Crosshair Size. The dot of a player who wants one all the time is the HUD's own, so the crosshair has
+ * none then.
+ * Its Show While says that it's for aiming. For a crosshair of its own for each kind of gun, place one for each on the HUD, and add the tag of
+ * the gun there, such as Weapon.Type.Handgun.
  */
 UCLASS(Abstract)
 class HADES_API UHadesCrosshairWidget : public UModularCrosshairWidget
@@ -19,10 +21,6 @@ class HADES_API UHadesCrosshairWidget : public UModularCrosshairWidget
 
 public:
 	UHadesCrosshairWidget(const FObjectInitializer& ObjectInitializer);
-
-#if WITH_EDITOR
-	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
-#endif
 
 protected:
 	//~ Begin UUserWidget Interface

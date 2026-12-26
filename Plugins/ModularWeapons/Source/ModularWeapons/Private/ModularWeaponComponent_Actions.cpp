@@ -135,9 +135,9 @@ bool UModularWeaponComponent::CanStartAction(FGameplayTag Action, UModularWeapon
 			return CanActivate(*Found);
 		}
 
-		// One that still plays its animation takes a new press as well.
+		// One that still plays its animation takes a new press as well. A press that would only wait for the user's tags doesn't start it now.
 		const bool bWaitsForPress = Attack->IsRunning() && Attack->IsOver() && (Attack->IsDue() || Attack->IsInTime(GetTime()));
-		return Attack->CanPayCosts() && ((bWaitsForPress && MayAttackAgain(*Attack)) || CanActivate(*Attack));
+		return Attack->IsAllowed() && Attack->CanPayCosts() && ((bWaitsForPress && MayAttackAgain(*Attack)) || CanActivate(*Attack));
 	});
 }
 
@@ -296,7 +296,7 @@ bool UModularWeaponComponent::MayAttackAgain(const UModularWeaponAction_Attack& 
 {
 	const UGameplayAbility* Ability = FindAbility(Attack);
 	return Ability && !AbilitySystem->AreAbilityTagsBlocked(Ability->GetAssetTags()) && !FindBusyAction(Attack)
-		&& Attack.UserRequirements.RequirementsMet(AbilitySystem->GetOwnedGameplayTags()) && Attack.CanStart();
+		&& (Attack.IsAllowed() || Attack.IsInTime(GetTime()));
 }
 
 UModularWeaponComponent::EStart UModularWeaponComponent::FindStart(const UModularWeaponAction& Action) const
@@ -306,7 +306,7 @@ UModularWeaponComponent::EStart UModularWeaponComponent::FindStart(const UModula
 	const bool bGoesOn = GoingOn == &Action;
 	const bool bWaits = Action.Phase == EModularActionPhase::Waiting;
 
-	// An attack that was pressed a moment too early waits, also for the Draw to end.
+	// An attack that was pressed a moment too early waits, also for the Draw to end, and for the user to get the tags it needs.
 	const bool bIsInTime = Attack && !bGoesOn && Attack->IsInTime(bWaits ? Action.PressTime : GetTime());
 	const EStart Otherwise = bIsInTime ? EStart::Later : EStart::No;
 	if (Attack && Action.GetWeapon()->State == EModularWeaponState::Drawing && (bWaits || Action.Phase == EModularActionPhase::Idle))
@@ -314,10 +314,17 @@ UModularWeaponComponent::EStart UModularWeaponComponent::FindStart(const UModula
 		return Otherwise;
 	}
 
-	const EStart Alone = FindStartAlone(Action);
-	if (Alone != EStart::Now || !Action.TakesTurns())
+	if (!CanBegin(Action))
 	{
-		return Alone;
+		return EStart::No;
+	}
+	if (!Action.IsAllowed())
+	{
+		return Otherwise;
+	}
+	if (!Action.TakesTurns())
+	{
+		return EStart::Now;
 	}
 	if (Attack && bGoesOn && !Attack->CanPayCosts())
 	{
@@ -354,15 +361,10 @@ UModularWeaponComponent::EStart UModularWeaponComponent::FindStart(const UModula
 	return Attack && bLetsAttacksStopIt && bIsNewPress && Attack->CanPayCosts() ? EStart::Now : Otherwise;
 }
 
-UModularWeaponComponent::EStart UModularWeaponComponent::FindStartAlone(const UModularWeaponAction& Action) const
+bool UModularWeaponComponent::CanBegin(const UModularWeaponAction& Action) const
 {
-	const UAbilitySystemComponent* User = GetAbilitySystem();
-	const bool bCanBegin = Action.Phase == EModularActionPhase::Idle || Action.Phase == EModularActionPhase::Waiting;
-	if (!User || !bCanBegin || Action.GetWeapon()->State != EModularWeaponState::Ready)
-	{
-		return EStart::No;
-	}
-	return Action.UserRequirements.RequirementsMet(User->GetOwnedGameplayTags()) && Action.CanStart() ? EStart::Now : EStart::No;
+	const bool bIsNotRunning = Action.Phase == EModularActionPhase::Idle || Action.Phase == EModularActionPhase::Waiting;
+	return GetAbilitySystem() && bIsNotRunning && Action.GetWeapon()->State == EModularWeaponState::Ready;
 }
 
 UModularWeaponAction* UModularWeaponComponent::FindBusyAction(const UModularWeaponAction& Action) const
@@ -396,7 +398,7 @@ UModularWeaponAction* UModularWeaponComponent::FindBusyAction(const UModularWeap
 
 bool UModularWeaponComponent::CouldParentReload(const UModularWeaponAction& Reload) const
 {
-	const auto CouldReload = [this](const UModularWeaponAction* Other) { return Other->IsA<UModularWeaponAction_Reload>() && FindStartAlone(*Other) == EStart::Now; };
+	const auto CouldReload = [this](const UModularWeaponAction* Other) { return Other->IsA<UModularWeaponAction_Reload>() && CanBegin(*Other) && Other->IsAllowed(); };
 	for (const UModularWeapon* Parent = Reload.GetWeapon()->GetParentWeapon(); Parent; Parent = Parent->GetParentWeapon())
 	{
 		if (Parent->Actions.ContainsByPredicate(CouldReload))
@@ -444,6 +446,10 @@ bool UModularWeaponComponent::Press(UModularWeaponAction& Action)
 
 	const UModularWeaponAction_Attack* Attack = Cast<UModularWeaponAction_Attack>(&Action);
 	const int32 AttacksBefore = Attack ? Attack->CountAttacks() : 0;
+
+	// A press for the next attack can also wait to be allowed, such as for a tag of the user, and that may never come.
+	const bool bIsForNext = Attack && (!Action.IsRunning() || Attack->IsOver());
+	const bool bOnlyHopes = bIsForNext && !Action.IsAllowed();
 	bool bTakesPress = false;
 	if (Action.Phase == EModularActionPhase::Idle)
 	{
@@ -454,13 +460,14 @@ bool UModularWeaponComponent::Press(UModularWeaponAction& Action)
 		HandlePressed(Action);
 		bTakesPress = Action.IsWaitingOrRunning();
 	}
-	if (!Attack || Action.Phase == EModularActionPhase::Waiting)
+	if (!Attack)
 	{
 		return bTakesPress;
 	}
 
 	// It can run and only click, and it can have ended again since it went off.
-	return Attack->CountAttacks() != AttacksBefore || (Action.IsRunning() && !Attack->IsOver());
+	const bool bWaitsOrGoesOn = Action.Phase == EModularActionPhase::Waiting || (Action.IsRunning() && !Attack->IsOver());
+	return Attack->CountAttacks() != AttacksBefore || (bWaitsOrGoesOn && !bOnlyHopes);
 }
 
 void UModularWeaponComponent::Release(UModularWeaponAction& Action)
@@ -560,11 +567,7 @@ void UModularWeaponComponent::Begin(UModularWeaponAction& Action)
 	const int32 ThisStart = Action.StartCount;
 	const auto IsStill = [&Action, ThisStart](EModularActionPhase Phase) { return Action.StartCount == ThisStart && Action.Phase == Phase; };
 
-	if (Action.Tag.IsValid())
-	{
-		Action.bGaveTag = true;
-		AbilitySystem->AddLooseGameplayTag(Action.Tag);
-	}
+	Action.GiveTag(Action.Tag);
 	if (IsStill(EModularActionPhase::Waiting))
 	{
 		Action.Phase = EModularActionPhase::Starting;
@@ -709,18 +712,17 @@ void UModularWeaponComponent::HandleEnded(UModularWeaponAction& Action, bool bIn
 	}
 
 	UModularWeapon& Weapon = *Action.GetWeapon();
+	const FGameplayTagContainer GivenTags = Action.GivenTags;
+	Action.GivenTags.Reset();
 	{
-		// When its weapon goes meanwhile, its ability goes after this, as Unreal still needs it. An ability system that's gone took its tag along.
+		// When its weapon goes meanwhile, its ability goes after this, as Unreal still needs it. An ability system that's gone took its tags along.
 		TOptional<FScopedAbilityListLock> Lock;
 		if (UAbilitySystemComponent* User = GetAbilitySystem())
 		{
+			// All of them at once, so whoever hears of one finds none of the others anymore.
 			Lock.Emplace(*User);
-			if (Action.bGaveTag)
-			{
-				User->RemoveLooseGameplayTag(Action.Tag);
-			}
+			User->RemoveLooseGameplayTags(GivenTags);
 		}
-		Action.bGaveTag = false;
 		if (bInterrupted)
 		{
 			FindPlayback(Weapon).Stop(Action);
@@ -807,13 +809,17 @@ void UModularWeaponComponent::TickActions(float DeltaTime)
 		TickAction(*Action, DeltaTime);
 	}
 
-	// The view comes back also once the attack has ended.
+	// The spread and the view come back also once the attack has ended.
 	for (UModularWeaponAction* Action : GatherActions())
 	{
-		const UModularWeaponAction_Attack* Attack = Cast<UModularWeaponAction_Attack>(Action);
-		if (Attack && Attack->Recoil && Attack->GetWeapon()->State != EModularWeaponState::PutAway)
+		UModularWeaponAction_Attack* Attack = Cast<UModularWeaponAction_Attack>(Action);
+		if (Attack && Attack->GetWeapon()->State != EModularWeaponState::PutAway)
 		{
-			Attack->Recoil->OnTick(DeltaTime);
+			Attack->TickSpread();
+			if (Attack->Recoil)
+			{
+				Attack->Recoil->OnTick(DeltaTime);
+			}
 		}
 	}
 

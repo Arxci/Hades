@@ -5,6 +5,8 @@
 #include "UObject/Object.h"
 
 #include "Animation/ModularWeaponMarks.h"
+#include "Animation/ModularWeaponMover.h"
+#include "ModularWeaponTypes.h"
 
 #include "ModularWeaponPlayback.generated.h"
 
@@ -13,10 +15,11 @@ class UAnimInstance;
 class UAnimMontage;
 class UAnimSequenceBase;
 class UModularWeapon;
+class UModularWeaponAction_Aim;
+class USceneComponent;
 class USkeletalMeshComponent;
 struct FAnimMontageInstance;
 struct FAnimNotifyEventReference;
-struct FModularWeaponAnimation;
 
 
 /** The sections a montage needs to play one round at a time: Start, then Loop once for each round, then End. */
@@ -92,6 +95,18 @@ public:
 	 */
 	TArray<FModularWeaponSwingPart> TakeSwingParts(const UObject& Listener);
 
+	/** When what plays for someone ends, as far as that can be told now. It's now when nothing does. */
+	double GetEndTime(const UObject& Listener) const;
+
+	/** Moves the weapon as a whole, by the Motion of what plays and by its Aim. The Weapon Component calls it each frame while it's out. */
+	void MoveWeapon();
+
+	/** Keeps the weapon where its Draw starts, such as below the view, until that can play. */
+	void WaitAtStart(const FModularWeaponMotion& Motion);
+
+	/** Leaves the weapon in its own place, as it's away. */
+	void ResetMotion();
+
 private:
 	/** A montage that was started here. Unreal gives each start a number, which tells it from the same montage started again. */
 	struct FStartedMontage
@@ -131,6 +146,10 @@ private:
 		/** It plays one round at a time. Without a montage on the user, each round takes this long, and its End Time is that of the next one. */
 		bool bByRound = false;
 		double RoundTime = 0.0;
+
+		/** How the weapon moves as a whole, and how fast. Round by round, it goes through that again with each of them. */
+		FModularWeaponMotion Motion;
+		double MotionSpeed = 1.0;
 
 		/** The section the user's montage last went to. */
 		FName Section;
@@ -204,6 +223,15 @@ private:
 	/** Ends what is left of something that played, but for what the new one has replaced already. */
 	void CutShort(const FPlay& Old) const;
 
+	/** Goes through the Motion of what plays now, from this time on. */
+	void StartMotion(double Time);
+
+	/** Goes back from the Motion of what is over. From one that was cut short, it does so at once, and else after its last pose. */
+	void EndMotion(double Time, bool bCutShort);
+
+	/** What hangs on the user, of the weapon and of what's attached to it: a mesh of its own, or the actor it's in, such as a Look. */
+	TArray<USceneComponent*> FindParts() const;
+
 	/** What has played since the last time someone asked for it, in order. One of no length is an animation that stands still, such as in a hit stop. */
 	TArray<FPlayedBit> TakePlayedBits(FPlay& Play, bool bHasEnded) const;
 
@@ -222,4 +250,13 @@ private:
 	/** What last ended by itself, for a swing that still has to look at its last bit. */
 	FPlay Ended;
 	int32 LastNumber = 0;
+
+	FModularWeaponMover Mover;
+
+	/** It goes through the Motion of something that isn't over yet. */
+	bool bMotionPlays = false;
+
+	/** The Aim that raises the weapon. It's kept until the weapon goes back down, also when it was taken away with what's attached. */
+	UPROPERTY(Transient)
+	TObjectPtr<const UModularWeaponAction_Aim> RaisedBy;
 };

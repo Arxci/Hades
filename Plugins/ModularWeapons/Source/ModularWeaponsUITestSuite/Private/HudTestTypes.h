@@ -22,6 +22,7 @@
 
 class SHudTestPart;
 class UAbilitySystemComponent;
+class UMaterialInterface;
 class UModularWeapon;
 class UWidgetAnimation;
 struct FGeometry;
@@ -259,6 +260,12 @@ public:
 	/** Fills the designer: a dot of 4 by 4, two lines of 4 by 12 above and below, and two of 12 by 4 to the sides. All sit in the middle of a panel. */
 	void MakeParts(TSubclassOf<UPanelWidget> PanelClass = UOverlay::StaticClass());
 
+	/** Fills the designer with nothing but a Reticle of 512 by 512, in the middle of a panel. */
+	void MakeReticle(UMaterialInterface& Material);
+
+	/** What a Scalar Parameter of the Reticle's material is now. */
+	double GetReticleNumber(const TCHAR* ParameterName) const;
+
 	//~ Begin UObject Interface
 	virtual void ProcessEvent(UFunction* Function, void* Parameters) override;
 	//~ End UObject Interface
@@ -266,12 +273,17 @@ public:
 	using UModularCrosshairWidget::GetSpreadRadius;
 	using UModularCrosshairWidget::ShowWhile;
 	using UModularCrosshairWidget::Gap;
+	using UModularCrosshairWidget::ReticleMaterial;
+	using UModularCrosshairWidget::FocusTime;
+	using UModularCrosshairWidget::ViewAngle;
 	using UModularCrosshairWidget::FadeTime;
+	using UModularCrosshairWidget::FadeEasing;
 	using UModularCrosshairWidget::Dot;
 	using UModularCrosshairWidget::TopLine;
 	using UModularCrosshairWidget::BottomLine;
 	using UModularCrosshairWidget::LeftLine;
 	using UModularCrosshairWidget::RightLine;
+	using UModularCrosshairWidget::Reticle;
 #if WITH_EDITORONLY_DATA
 	using UModularCrosshairWidget::PreviewSpread;
 #endif

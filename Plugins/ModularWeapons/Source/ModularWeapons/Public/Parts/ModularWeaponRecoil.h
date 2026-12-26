@@ -56,6 +56,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recoil", meta = (ClampMin = "0", ClampMax = "1"))
 	float Recovery = 0.5f;
 
+	/** Seconds the view stays where the kick took it before that. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recoil", meta = (ClampMin = "0", Units = "s"))
+	float RecoveryDelay = 0.0f;
+
 	/** Seconds it takes to come back. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Recoil", meta = (ClampMin = "0", Units = "s"))
 	float RecoveryTime = 0.3f;
@@ -79,6 +83,7 @@ private:
 	FVector2D RecoveryLeft = FVector2D::ZeroVector;
 	FVector2D Owed = FVector2D::ZeroVector;
 	float KickSecondsLeft = 0.0f;
+	float DelaySecondsLeft = 0.0f;
 	float RecoverySecondsLeft = 0.0f;
 
 	/** The view as it was left in the last frame, and when that was. */

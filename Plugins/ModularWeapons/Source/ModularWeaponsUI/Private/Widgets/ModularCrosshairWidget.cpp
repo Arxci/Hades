@@ -3,9 +3,13 @@
 #include "AbilitySystemComponent.h"
 #include "Algo/AnyOf.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
 #include "Components/Widget.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Math/PerspectiveMatrix.h"
 #include "SceneView.h"
 #include "Slate/WidgetTransform.h"
 #include "Widgets/SWidget.h"
@@ -21,11 +25,20 @@
 
 namespace
 {
-	/** Without a view, such as in the designer, the screen is 1920 wide and shows 90 degrees. */
-	constexpr float DefaultViewWidth = 1920.0f;
+	/** Without a view, such as in the designer, the screen is this large and shows 90 degrees across. */
+	const FIntPoint DefaultViewSize(1920, 1080);
+
+	/** The screen that a camera's Field of View is for. On a wider one, Unreal shows more to the sides by default. */
+	constexpr float CameraWidth = 16.0f;
+	constexpr float CameraHeight = 9.0f;
 
 	/** A shot that strays further is beside any screen, or behind it. */
 	constexpr float MaxSpread = 89.0f;
+
+	/** The Scalar Parameters that a Reticle's material gets. */
+	const FName SpreadParameter(TEXT("Spread"));
+	const FName FocusParameter(TEXT("Focus"));
+	const FName DotParameter(TEXT("Dot"));
 
 	/** The Render Opacity a part is set to. Unreal's own getter gives back the one it's painted with, which fades along with the crosshair. */
 	float GetOwnOpacity(const UWidget& Part)
@@ -55,13 +68,18 @@ void UModularCrosshairWidget::ValidateCompiledWidgetTree(const UWidgetTree& Blue
 		GET_MEMBER_NAME_CHECKED(UModularCrosshairWidget, TopLine),
 		GET_MEMBER_NAME_CHECKED(UModularCrosshairWidget, BottomLine),
 		GET_MEMBER_NAME_CHECKED(UModularCrosshairWidget, LeftLine),
-		GET_MEMBER_NAME_CHECKED(UModularCrosshairWidget, RightLine)
+		GET_MEMBER_NAME_CHECKED(UModularCrosshairWidget, RightLine),
+		GET_MEMBER_NAME_CHECKED(UModularCrosshairWidget, Reticle)
 	};
 	const bool bHasPart = Algo::AnyOf(PartNames, [&BlueprintWidgetTree](const FName& PartName) { return BlueprintWidgetTree.FindWidget(PartName) != nullptr; });
 	const bool bHasEvent = GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularCrosshairWidget, OnCrosshairShownChanged));
 	if (!bHasPart && !bHasEvent)
 	{
-		ReportShowsNothing(StaticClass(), LOCTEXT("ShownNowhere", "The designer has no widget named Dot, TopLine, BottomLine, LeftLine or RightLine, and On Crosshair Shown Changed isn't used, so this Blueprint shows no crosshair. Name an Image Dot for a point in the middle, and four more after the lines."), CompileLog);
+		ReportShowsNothing(StaticClass(), LOCTEXT("ShownNowhere", "The designer has no widget named Dot, TopLine, BottomLine, LeftLine, RightLine or Reticle, and On Crosshair Shown Changed isn't used, so this Blueprint shows no crosshair. Name an Image Dot for a point in the middle, and four more after the lines. Or name one Image Reticle, and give it a material that draws all of it."), CompileLog);
+	}
+	if (ReticleMaterial && !BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularCrosshairWidget, Reticle)))
+	{
+		CompileLog.Warning(LOCTEXT("NoReticle", "Reticle Material does nothing, because the designer has no Image named Reticle. Add one, or clear Reticle Material."));
 	}
 }
 #endif
@@ -81,6 +99,11 @@ void UModularCrosshairWidget::SetAlwaysShowDot(bool bNewAlwaysShowDot)
 	bAlwaysShowDot = bNewAlwaysShowDot;
 }
 
+void UModularCrosshairWidget::SetShowDot(bool bNewShowDot)
+{
+	bShowDot = bNewShowDot;
+}
+
 #if WITH_EDITOR
 void UModularCrosshairWidget::OnWidgetRebuilt()
 {
@@ -91,12 +114,22 @@ void UModularCrosshairWidget::OnWidgetRebuilt()
 		// The designer never ticks a widget. Slate's own timer runs each time it's painted there, so the preview goes by Gap and Preview Spread at once.
 		GetCachedWidget()->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateWeakLambda(this, [this](double CurrentTime, float DeltaTime)
 		{
-			PlaceParts(GetSpreadRadius(PreviewSpread, FMatrix::Identity, DefaultViewWidth), 1.0f);
+			PlaceParts(FindSpreadRadius(PreviewSpread), 1.0f);
 			return EActiveTimerReturnType::Continue;
 		}));
 	}
 }
 #endif
+
+void UModularCrosshairWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+	if (Reticle && ReticleMaterial)
+	{
+		Reticle->SetBrushFromMaterial(ReticleMaterial);
+	}
+}
 
 void UModularCrosshairWidget::NativeConstruct()
 {
@@ -105,8 +138,9 @@ void UModularCrosshairWidget::NativeConstruct()
 	// Put on the screen again, it starts anew.
 	bShown = false;
 	ShownFraction = 0.0f;
-	Spread = 0.0f;
-	PlaceParts(Spread, ShownFraction);
+	SpreadRadius = 0.0f;
+	FocusFraction = 0.0f;
+	PlaceParts(SpreadRadius, ShownFraction);
 	SetShown(ShouldShow());
 }
 
@@ -115,13 +149,22 @@ void UModularCrosshairWidget::NativeTick(const FGeometry& MyGeometry, float InDe
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
 	SetShown(ShouldShow());
+	const bool bWasGone = ShownFraction <= 0.0f;
 	const float Wanted = bShown ? 1.0f : 0.0f;
 	ShownFraction = FadeTime > 0.0f ? FMath::FInterpConstantTo(ShownFraction, Wanted, InDeltaTime, 1.0f / FadeTime) : Wanted;
 
-	const UModularWeaponComponent* Component = GetWeaponComponent();
-	const UModularWeapon* Weapon = Component ? Component->GetDrawnWeapon() : nullptr;
-	Spread = Weapon ? Component->GetSpread(Weapon) : Spread;
-	PlaceParts(FindSpreadRadius(), ShownFraction);
+	// While it fades out, it stands still. By then the weapon may be lowered, so that its shots stray further, and the camera may zoom out.
+	const UModularWeaponComponent* Component = bShown ? GetWeaponComponent() : nullptr;
+	if (const UModularWeapon* Weapon = Component ? Component->GetDrawnWeapon() : nullptr)
+	{
+		SpreadRadius = FindSpreadRadius(Component->GetSpread(Weapon));
+
+		// As it comes up, it shows the weapon as it is by then. Only a change takes time.
+		const bool bFocused = Component->GetFocus(Weapon) >= 1.0f;
+		const float NewFocus = bWasGone || FocusTime <= 0.0f ? 1.0f : FMath::Min(FocusFraction + InDeltaTime / FocusTime, 1.0f);
+		FocusFraction = bFocused ? NewFocus : 0.0f;
+	}
+	PlaceParts(SpreadRadius, static_cast<float>(UKismetMathLibrary::Ease(0.0, 1.0, ShownFraction, FadeEasing)));
 }
 
 float UModularCrosshairWidget::GetSpreadRadius(float SpreadDegrees, const FMatrix& Projection, float ViewWidth)
@@ -131,16 +174,39 @@ float UModularCrosshairWidget::GetSpreadRadius(float SpreadDegrees, const FMatri
 	return static_cast<float>(Tangent * Projection.M[0][0] * ViewWidth * 0.5);
 }
 
-void UModularCrosshairWidget::PlaceParts(float SpreadRadius, float ShownOpacity) const
+void UModularCrosshairWidget::PlaceParts(float Radius, float ShownOpacity) const
 {
-	PlacePart(Dot, FVector2f::ZeroVector, SpreadRadius, bAlwaysShowDot ? 1.0f : ShownOpacity);
-	PlacePart(TopLine, FVector2f(0.0f, -1.0f), SpreadRadius, ShownOpacity);
-	PlacePart(BottomLine, FVector2f(0.0f, 1.0f), SpreadRadius, ShownOpacity);
-	PlacePart(LeftLine, FVector2f(-1.0f, 0.0f), SpreadRadius, ShownOpacity);
-	PlacePart(RightLine, FVector2f(1.0f, 0.0f), SpreadRadius, ShownOpacity);
+	const float DotOpacity = bAlwaysShowDot ? 1.0f : ShownOpacity;
+	PlacePart(Dot, FVector2f::ZeroVector, Radius, bShowDot ? DotOpacity : 0.0f);
+	PlacePart(TopLine, FVector2f(0.0f, -1.0f), Radius, ShownOpacity);
+	PlacePart(BottomLine, FVector2f(0.0f, 1.0f), Radius, ShownOpacity);
+	PlacePart(LeftLine, FVector2f(-1.0f, 0.0f), Radius, ShownOpacity);
+	PlacePart(RightLine, FVector2f(1.0f, 0.0f), Radius, ShownOpacity);
+	PlacePart(Reticle, FVector2f::ZeroVector, Radius, ShownOpacity);
+	DrawReticle(Radius);
 }
 
-void UModularCrosshairWidget::PlacePart(const UWidget* Part, const FVector2f& Direction, float SpreadRadius, float ShownOpacity) const
+void UModularCrosshairWidget::DrawReticle(float Radius) const
+{
+	// The designer leaves the material alone, as a copy of it would show up there in place of the one that was picked.
+	const TSharedPtr<SWidget> Painted = Reticle && !IsDesignTime() ? Reticle->GetCachedWidget() : nullptr;
+	UMaterialInstanceDynamic* Material = Painted.IsValid() ? Reticle->GetDynamicMaterial() : nullptr;
+	if (!Material)
+	{
+		return;
+	}
+
+	// The spread is told as a part of the image's width, so a material needs to know neither the image nor the screen. The width is the one it's
+	// painted with, in pixels, also when the image is turned or scaled itself.
+	const FVector2f ImageSize = FVector2f(Painted->GetTickSpaceGeometry().GetLocalSize());
+	const FVector2f Across = Reticle->GetRenderTransform().ToSlateRenderTransform().TransformVector(FVector2f(ImageSize.X, 0.0f)) * Size;
+	const float Width = Across.Size() * FindPixelsPerUnit(*Painted, Across.GetSafeNormal());
+	Material->SetScalarParameterValue(SpreadParameter, Width > UE_KINDA_SMALL_NUMBER ? Radius / Width : 0.0f);
+	Material->SetScalarParameterValue(FocusParameter, FocusFraction);
+	Material->SetScalarParameterValue(DotParameter, bShowDot ? 1.0f : 0.0f);
+}
+
+void UModularCrosshairWidget::PlacePart(const UWidget* Part, const FVector2f& Direction, float Radius, float ShownOpacity) const
 {
 	// Only what's painted moves. The part itself is never changed, so what the designer, a Blueprint or an animation gives it stays, and counts too.
 	const TSharedPtr<SWidget> Painted = Part ? Part->GetCachedWidget() : nullptr;
@@ -161,7 +227,7 @@ void UModularCrosshairWidget::PlacePart(const UWidget* Part, const FVector2f& Di
 
 	// The size scales all of it about the middle of the crosshair. Only the spread stays, as it's where shots can land.
 	const float PixelsPerUnit = FindPixelsPerUnit(*Painted, Direction);
-	const float SpreadInUnits = PixelsPerUnit > UE_KINDA_SMALL_NUMBER ? SpreadRadius / PixelsPerUnit : 0.0f;
+	const float SpreadInUnits = PixelsPerUnit > UE_KINDA_SMALL_NUMBER ? Radius / PixelsPerUnit : 0.0f;
 	const FVector2f Place = (FVector2f(Transform.Translation) + Direction * (Gap - InnerEnd)) * Size + Pivot * (Size - 1.0f) + Direction * SpreadInUnits;
 	Transform.Translation = FVector2D(Place);
 	Transform.Scale *= Size;
@@ -186,17 +252,22 @@ float UModularCrosshairWidget::FindPixelsPerUnit(const SWidget& Part, const FVec
 	return Around.GetAccumulatedRenderTransform().TransformVector(Direction).Size() * PartScale;
 }
 
-float UModularCrosshairWidget::FindSpreadRadius() const
+float UModularCrosshairWidget::FindSpreadRadius(float SpreadDegrees) const
 {
 	// What the player sees, and not the camera's field of view: Unreal keeps the vertical one by default, so on a wide screen the camera's
 	// number is wrong.
 	FSceneViewProjectionData View;
 	const ULocalPlayer* Player = GetOwningLocalPlayer();
-	if (Player && Player->ViewportClient && Player->GetProjectionData(Player->ViewportClient->Viewport, View))
+	const bool bHasView = Player && Player->ViewportClient && Player->GetProjectionData(Player->ViewportClient->Viewport, View);
+	const FIntPoint ViewSize = bHasView ? View.GetConstrainedViewRect().Size() : DefaultViewSize;
+	if (ViewAngle <= 0.0f)
 	{
-		return GetSpreadRadius(Spread, View.ProjectionMatrix, View.GetConstrainedViewRect().Width());
+		return GetSpreadRadius(SpreadDegrees, bHasView ? View.ProjectionMatrix : FMatrix::Identity, ViewSize.X);
 	}
-	return GetSpreadRadius(Spread, FMatrix::Identity, DefaultViewWidth);
+
+	// For the same reason, a fixed angle goes by the height: a wide screen shows it as large as one of 16 to 9.
+	const FMatrix FixedView = FPerspectiveMatrix(FMath::DegreesToRadians(ViewAngle * 0.5f), CameraWidth, CameraHeight, UE_KINDA_SMALL_NUMBER);
+	return GetSpreadRadius(SpreadDegrees, FixedView, ViewSize.Y * CameraWidth / CameraHeight);
 }
 
 bool UModularCrosshairWidget::ShouldShow() const

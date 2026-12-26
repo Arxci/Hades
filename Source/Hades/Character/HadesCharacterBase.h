@@ -34,6 +34,7 @@ public:
 	//~ End IAbilitySystemInterface
 
 	//~ Begin ACharacter Interface
+	virtual void UnPossessed() override;
 	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
 	//~ End ACharacter Interface
@@ -41,7 +42,10 @@ public:
 	//Movement
 	virtual void OnStartRun();
 	virtual void OnEndRun();
-	
+
+	/** The character starts to move, or comes to a stand. */
+	virtual void OnMovingChanged(bool bNowMoving);
+
 	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "OnStartRun", ScriptName = "OnStartRun"))
 	void K2_OnStartRun();
 	UFUNCTION(BlueprintImplementableEvent, Category = "Character", meta = (DisplayName = "OnEndRun", ScriptName = "OnEndRun"))

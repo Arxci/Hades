@@ -15,6 +15,7 @@
 #include "Kismet2/CompilerResultsLog.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Logging/TokenizedMessage.h"
+#include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
 #include "MovieScene.h"
 #include "UObject/Package.h"
@@ -230,10 +231,32 @@ void FModularWidgetCompilingSpec::Define()
 	FKind Crosshair;
 	Crosshair.PluginClass = UModularCrosshairWidget::StaticClass();
 	Crosshair.OwnClass = UHudTestOwnCrosshair::StaticClass();
-	Crosshair.PartNames = { TEXT("Dot"), TEXT("TopLine"), TEXT("BottomLine"), TEXT("LeftLine"), TEXT("RightLine") };
+	Crosshair.PartNames = { TEXT("Dot"), TEXT("TopLine"), TEXT("BottomLine"), TEXT("LeftLine"), TEXT("RightLine"), TEXT("Reticle") };
 	Crosshair.AddPart = [](UWidgetBlueprint& Blueprint, const FString& PartName) { AddToDesigner<UImage>(Blueprint, PartName); };
 	Crosshair.EventName = TEXT("OnCrosshairShownChanged");
 	DescribeKind(TEXT("A crosshair"), Crosshair);
+
+	Describe("A crosshair's Reticle Material", [this]()
+	{
+		It("gets a warning without a Reticle, and none with one", [this]()
+		{
+			for (const TCHAR* PartName : { TEXT("Dot"), TEXT("Reticle") })
+			{
+				UWidgetBlueprint& Blueprint = MakeBlueprint(UModularCrosshairWidget::StaticClass());
+				AddToDesigner<UImage>(Blueprint, PartName);
+				TestNoWarning(PartName, Compile(Blueprint));
+
+				const FObjectProperty* Property = FindFProperty<FObjectProperty>(Blueprint.GeneratedClass, TEXT("ReticleMaterial"));
+				Property->SetObjectPropertyValue_InContainer(Blueprint.GeneratedClass->GetDefaultObject(), UMaterial::GetDefaultMaterial(MD_Surface));
+				const FSaid Said = Compile(Blueprint);
+				const bool bHasReticle = FCString::Strcmp(PartName, TEXT("Reticle")) == 0;
+				if (TestEqual(FString::Printf(TEXT("%s: how many warnings"), PartName), Said.Warnings.Num(), bHasReticle ? 0 : 1) && !bHasReticle)
+				{
+					TestTrue(FString::Printf(TEXT("It names the setting: %s"), *Said.Warnings[0]), Said.Warnings[0].Contains(TEXT("Reticle Material")));
+				}
+			}
+		});
+	});
 
 	FKind HitMarker;
 	HitMarker.PluginClass = UModularHitMarkerWidget::StaticClass();

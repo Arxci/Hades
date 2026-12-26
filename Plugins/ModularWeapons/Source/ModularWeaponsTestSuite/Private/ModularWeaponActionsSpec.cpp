@@ -13,6 +13,7 @@
 #include "ModularWeaponDefinition.h"
 #include "ModularWeaponsLibrary.h"
 #include "ModularWeaponsTags.h"
+#include "Parts/ModularWeaponTrigger.h"
 
 BEGIN_DEFINE_SPEC(FModularWeaponActionsSpec, "ModularWeapons.Actions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	TUniquePtr<FModularWeaponAnimationTestWorld> World;
@@ -966,6 +967,65 @@ void FModularWeaponActionsSpec::Define()
 
 				TestEqual(bToggled ? TEXT("Toggled") : TEXT("Held"), HasTag(Hero, ModularWeaponsTags::Weapon_Action_Aim), bToggled);
 			}
+		});
+
+		It("tells that the weapon is up once its Raise Time has passed, anew each time it's aimed", [this, MakeWeaponThatAims]()
+		{
+			using namespace ModularWeaponsTags;
+
+			UModularWeaponDefinition& Rifle = MakeWeaponThatAims();
+			UModularTestWeaponComponent& AtOnce = World->AddUser({ World->MakeStart(Rifle) });
+			Press(AtOnce, Input_Aim);
+			TestTrue(TEXT("Without a Raise Time, it's up at once"), HasTag(AtOnce, Weapon_Action_Aim) && HasTag(AtOnce, Weapon_State_Aimed));
+			Release(AtOnce, Input_Aim);
+			TestFalse(TEXT("Let go, one of its tags is still there"), HasTag(AtOnce, Weapon_Action_Aim) || HasTag(AtOnce, Weapon_State_Aimed));
+
+			World->AddStat(Rifle, Stat_Speed, 0.5f);
+			CastChecked<UModularWeaponAction_Aim>(Rifle.Actions[0])->RaiseTime = World->MakeNumber(0.6f, Stat_Speed);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			for (const TCHAR* When : { TEXT("The first time"), TEXT("The second time") })
+			{
+				Press(Hero, Input_Aim);
+				World->TickFor(0.25);
+				TestTrue(FString(When) + TEXT(", they aim before 0.6 times 0.5 seconds"), HasTag(Hero, Weapon_Action_Aim));
+				TestFalse(FString(When) + TEXT(", it's up before that"), HasTag(Hero, Weapon_State_Aimed));
+				World->TickFor(0.1);
+				TestTrue(FString(When) + TEXT(", it's up after it"), HasTag(Hero, Weapon_State_Aimed));
+				Release(Hero, Input_Aim);
+				TestFalse(FString(When) + TEXT(", it's still up when it's let go"), HasTag(Hero, Weapon_State_Aimed));
+			}
+		});
+
+		It("lets an attack wait until the weapon is up, that needs it", [this, MakeWeaponThatAims]()
+		{
+			UModularWeaponDefinition& Rifle = MakeWeaponThatAims();
+			CastChecked<UModularWeaponAction_Aim>(Rifle.Actions[0])->RaiseTime = 0.3f;
+			UModularWeaponAction_Attack& Attack = World->AddAction<UModularWeaponAction_Attack>(Rifle);
+			Attack.InputTag = Input_Fire;
+			Attack.UserRequirements.RequireTags.AddTag(ModularWeaponsTags::Weapon_State_Aimed);
+			UModularWeaponTrigger_Press& Trigger = World->MakePart<UModularWeaponTrigger_Press>(Attack);
+			Trigger.TimeBetweenAttacks = 0.1f;
+			Trigger.EarlyPressTime = 0.35f;
+			Attack.Trigger = &Trigger;
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			Hero.TakeEvents();
+
+			Press(Hero, Input_Fire);
+			World->TickFor(0.5);
+			TestEqual(TEXT("Pressed without aiming"), Hero.TakeEvents(), FString());
+			Press(Hero, Input_Aim);
+			World->TickFor(0.5);
+			TestEqual(TEXT("Aimed with it still held"), Hero.TakeEvents(), TEXT("Rifle Aim started"));
+			Release(Hero, Input_Fire);
+			Release(Hero, Input_Aim);
+			Hero.TakeEvents();
+
+			Press(Hero, Input_Aim);
+			Press(Hero, Input_Fire);
+			World->TickFor(0.25);
+			TestEqual(TEXT("Both pressed at once, before it's up"), Hero.TakeEvents(), TEXT("Rifle Aim started"));
+			World->TickFor(0.1);
+			TestEqual(TEXT("Once it's up"), Hero.TakeEvents(), TEXT("Rifle Attack started, Rifle attacks"));
 		});
 
 		It("is stopped by what it is as well, whatever its Tag is", [this, MakeWeaponThatAims]()

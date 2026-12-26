@@ -6,9 +6,12 @@
 #include "GameFramework/Pawn.h"
 #include "Misc/AutomationTest.h"
 
+#include "Actions/ModularWeaponAction.h"
+#include "Animation/ModularWeaponAnimInstance.h"
 #include "ModularWeapon.h"
 #include "ModularWeaponAnimationTestWorld.h"
 #include "ModularWeaponDefinition.h"
+#include "ModularWeaponsTags.h"
 
 BEGIN_DEFINE_SPEC(FModularWeaponLookSpec, "ModularWeapons.Look", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	TUniquePtr<FModularWeaponAnimationTestWorld> World;
@@ -220,6 +223,59 @@ void FModularWeaponLookSpec::Define()
 			TestTrue(TEXT("With one of two pistols put away"), GetLayers(Hero).Contains(UModularTestAnimLayer::StaticClass()));
 			Hero.PutAwayWeapon(&World->GetWeapon(Hero, 1));
 			TestEqual(TEXT("How many there are with both away"), GetLayers(Hero).Num(), 0);
+		});
+	});
+
+	Describe("The Modular Weapon Anim Instance of a weapon's own mesh", [this]()
+	{
+		It("knows the weapon's rounds, whether it's empty, and whether it's aimed", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeWeapon(TEXT("Rifle"));
+			World->AddMagazine(Rifle, ModularWeaponTestTags::Rounds, 5.0f, ModularWeaponTestTags::Ammo_Bullet);
+			World->AddAction<UModularWeaponAction_Aim>(Rifle);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			const AModularTestLook* Look = FindLook(Hero);
+			if (Look)
+			{
+				Look->Slide->SetAnimInstanceClass(UModularWeaponAnimInstance::StaticClass());
+			}
+			const UModularWeaponAnimInstance* Slide = Look ? Cast<UModularWeaponAnimInstance>(Look->Slide->GetAnimInstance()) : nullptr;
+			if (!TestNotNull(TEXT("The Anim Instance"), Slide))
+			{
+				return;
+			}
+
+			World->Tick();
+			TestTrue(TEXT("Its weapon"), Slide->GetWeapon() == &World->GetWeapon(Hero));
+			TestEqual(TEXT("Rounds"), Slide->Rounds, 5);
+			TestFalse(TEXT("It's empty"), Slide->bIsEmpty);
+			TestFalse(TEXT("It's aimed"), Slide->bIsAiming);
+
+			World->GetWeapon(Hero).SetWeaponValue(ModularWeaponTestTags::Rounds, 0.0f);
+			Hero.StartAction(ModularWeaponsTags::Weapon_Action_Aim);
+			World->Tick();
+			TestEqual(TEXT("Rounds without one"), Slide->Rounds, 0);
+			TestTrue(TEXT("It's empty then"), Slide->bIsEmpty);
+			TestTrue(TEXT("It's aimed after an Aim started"), Slide->bIsAiming);
+		});
+
+		It("is never empty without a magazine, and finds no weapon on the user's own mesh", [this]()
+		{
+			AActor& Pawn = World->AddCharacter();
+			USkeletalMeshComponent& Arms = World->AddMesh(Pawn, NAME_None, UModularWeaponAnimInstance::StaticClass());
+			UModularTestWeaponComponent& Hero = World->AddWeaponComponent(Pawn, { World->MakeStart(MakeWeapon(TEXT("Knife"))) });
+			const AModularTestLook* Look = FindLook(Hero);
+			if (Look)
+			{
+				Look->Slide->SetAnimInstanceClass(UModularWeaponAnimInstance::StaticClass());
+			}
+			const UModularWeaponAnimInstance* Blade = Look ? Cast<UModularWeaponAnimInstance>(Look->Slide->GetAnimInstance()) : nullptr;
+			const UModularWeaponAnimInstance* Hands = Cast<UModularWeaponAnimInstance>(Arms.GetAnimInstance());
+
+			World->Tick();
+			TestTrue(TEXT("The knife's weapon"), Blade && Blade->GetWeapon() == &World->GetWeapon(Hero));
+			TestFalse(TEXT("The knife is empty"), Blade && Blade->bIsEmpty);
+			TestTrue(TEXT("The arms have no weapon"), Hands && !Hands->GetWeapon());
 		});
 	});
 

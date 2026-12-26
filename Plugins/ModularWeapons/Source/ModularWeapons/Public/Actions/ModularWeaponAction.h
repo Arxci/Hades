@@ -114,7 +114,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action")
 	FGameplayTag InputTag;
 
-	/** Tags the user must have or must not have for it to start, such as not while exhausted. */
+	/**
+	 * Tags the user must have or must not have for it to start, such as not while exhausted. An attack that goes on while it's held also ends without
+	 * them, and starts again once they are back.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action", meta = (EditCondition = "HasOwnRules()", EditConditionHides))
 	FGameplayTagRequirements UserRequirements;
 
@@ -135,6 +138,12 @@ public:
 	/** Whether it goes on when its input is taken away without being let go, such as by a menu. A toggled Aim does. */
 	virtual bool StaysOnWithoutInput() const { return false; }
 
+	/** Whether the user meets its User Requirements now. What they only have from the action itself doesn't count, as it isn't there when it starts. */
+	bool MeetsUserRequirements() const;
+
+	/** Whether it may start now, by its User Requirements and by its own rules. */
+	bool IsAllowed() const { return MeetsUserRequirements() && CanStart(); }
+
 protected:
 #if WITH_EDITOR
 	/** Whether User Requirements and Stops Abilities count, to show them. */
@@ -149,8 +158,14 @@ protected:
 	 */
 	bool PlayAnimation(const FModularWeaponAnimation& WeaponAnimation, float SpeedMultiplier = 1.0f, const TDelegate<int32()>& CountRounds = TDelegate<int32()>());
 
+	/** When what it plays ends, by the Weapon Component's Get Time, as far as that can be told now. It's now when nothing plays for it. */
+	double GetAnimationEndTime() const;
+
 	/** Ends it as interrupted, such as a reload whose animation gave way to another one. */
 	void CutShort();
+
+	/** Gives the user another tag until the action ends, besides its own Tag. */
+	void GiveTag(FGameplayTag GivenTag);
 
 	/** Starts another action of the same weapon, such as the reload of an attack that ran dry. Returns whether it started, or waits to. */
 	bool StartOther(UModularWeaponAction& Other) const;
@@ -180,8 +195,8 @@ private:
 	/** Counts its starts, so one stops halfway when whoever hears of it ends the action and starts it again. */
 	int32 StartCount = 0;
 
-	/** The user has its Tag from it. */
-	bool bGaveTag = false;
+	/** What the user has from it while it runs: its Tag, and those it gave them besides. */
+	FGameplayTagContainer GivenTags;
 
 	/** Its input was let go, or never held. */
 	bool bReleased = false;
@@ -236,7 +251,10 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category = "Attack")
 	TArray<TObjectPtr<UModularWeaponCost>> Costs;
 
-	/** Starts the weapon's Reload when it's pressed without enough rounds, or runs dry while held, if there are any to load. */
+	/**
+	 * Starts the weapon's Reload when it's pressed without enough rounds, or runs dry while held, if there are any to load. The Empty Animation plays
+	 * first.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack")
 	bool bReloadWhenEmpty = false;
 
@@ -262,6 +280,14 @@ public:
 	/** What plays for each attack. With a Weapon Moment notify in the User Montage, the attack goes off there, such as a throw as the hand opens. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack")
 	FModularWeaponAnimation Animation;
+
+	/**
+	 * What plays when it's pressed without enough rounds, such as the trigger, and the gun dipping for a moment. It's once for each press, and nothing
+	 * else goes off before it has ended, so its Time also limits how fast an empty gun clicks. Without a User Montage, it's the Time that says when it
+	 * ends, and not the Motion, so make it as long as that. Leave it empty to play nothing.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack")
+	FModularWeaponAnimation EmptyAnimation;
 
 	/** What it looks and sounds like. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack")
@@ -306,7 +332,10 @@ public:
 	bool AttackOnce(float Strength, double ReadyTime = 0.0);
 	void FinishTrigger();
 
-	/** An attack couldn't be paid, so nothing more goes off: On Empty and the click, once for each press, and the reload if there is one to do. */
+	/**
+	 * An attack couldn't be paid, so nothing more goes off: On Empty, the click and the Empty Animation, once for each press, and then the reload if
+	 * there is one to do.
+	 */
 	void HandleEmpty();
 
 	/** Sets how long after the last attack the next one is due, such as the time between two bursts. */
@@ -324,6 +353,12 @@ public:
 	/** How far its shots stray now, in degrees. */
 	float GetSpread() const;
 
+	/** How steady the aim is now, from 0 to 1: 1 once nothing is left of what was added to the spread. */
+	float GetFocus() const;
+
+	/** Lets what was added to the spread go away, or grow, by the tags the user has now. The Weapon Component calls it each frame. */
+	void TickSpread();
+
 	/** Hits everyone among what an attack met, and plays the Hit cue wherever it met something. */
 	void LandHits(const FModularAttack& Attack, const TArray<FHitResult>& HitResults);
 
@@ -339,6 +374,9 @@ protected:
 
 private:
 	void PressTrigger(bool bIsNewPress);
+
+	/** Whether the trigger can make it go off now, whether it can be paid or not. */
+	bool CanGoOff() const;
 
 	/** Nothing more goes off before the trigger is pressed again. */
 	void StopTrigger();
@@ -363,9 +401,15 @@ private:
 	double GetTime() const;
 	FName GetMuzzleSocket() const;
 
-	/** What the attacks before a time added to the spread, and the whole spread then. */
+	/** The most that can be added to the spread. */
+	float GetMaxAddedSpread() const;
+
+	/** What was added to the spread at a time, and the whole spread then. */
 	float GetAddedSpreadAt(double Time) const;
 	float GetSpreadAt(double Time) const;
+
+	/** Looks from a time on which way what was added goes, and how fast. */
+	void UpdateSpreadChange(double Time);
 
 	/** The strength of the attack that was started and didn't go off yet, such as one that waits for its Weapon Moment. */
 	TOptional<float> PendingAttack;
@@ -384,15 +428,26 @@ private:
 	bool bCharging = false;
 	bool bLoopCuePlays = false;
 
+	/** What plays is the Empty Animation. */
+	bool bEmptyAnimationPlays = false;
+
 	/** On Empty was sent since the last press. */
 	bool bWasEmpty = false;
 
 	/** On Empty is told right now. A press that answers it doesn't click again, or the two would go on without an end. */
 	bool bTellsEmpty = false;
 
-	/** What the attacks added to the spread, as it was after the last one, and when that was. */
+	/**
+	 * What was added to the spread, as it was at a time, and how it changes since then. It's kept like that, and not counted up and down in each frame,
+	 * so the frame rate makes no difference.
+	 */
 	float AddedSpread = 0.0f;
 	double AddedSpreadTime = 0.0;
+	float SpreadChangePerSecond = 0.0f;
+
+	/** It goes away since then, and doesn't grow. It starts to at a time of its own, for the Recovery Delay of the last attack. */
+	bool bSpreadRecovers = false;
+	double SpreadRecoveryTime = 0.0;
 };
 
 
@@ -470,7 +525,8 @@ private:
 
 /**
  * Aims for as long as its input is held, or until the next press with the Weapon Component's Toggle Aim. All it does is give the user its Tag,
- * for everything that goes by it: the spread's Multipliers, the crosshair, the camera's zoom, the anim layer.
+ * for everything that goes by it: the spread's Multipliers, the crosshair, the camera's zoom, the anim layer. Once the weapon is up, they have the
+ * tag Weapon.State.Aimed too.
  * It can run along with an attack and with a reload. Held on through something that stopped it, it starts again after that. Toggled, it stays
  * off then.
  */
@@ -482,16 +538,41 @@ class MODULARWEAPONS_API UModularWeaponAction_Aim : public UModularWeaponAction
 public:
 	UModularWeaponAction_Aim();
 
+	virtual void OnStarted_Implementation() override;
 	virtual void OnPressed_Implementation() override;
 	virtual void OnReleased_Implementation() override;
+	virtual void OnTick_Implementation(float DeltaSeconds) override;
+
+	/**
+	 * Seconds until the weapon is up, such as 0.3 times a stat for an attachment that slows it down. An attack with Weapon.State.Aimed in its User
+	 * Requirements waits for that. 0 is at once.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Aim")
+	FModularNumber RaiseTime;
+
+	/**
+	 * Where the weapon is while it's up, from its own place, such as closer to the eye. It gets there in Raise Time, and back as long after the aim. It's
+	 * for a weapon that no animated arms hold. With arms, leave it as it is: their anim layer raises them, and the weapon along with them.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Aim")
+	FModularWeaponPose RaisedPose;
 
 	// For C++.
+	/** The Raise Time with its stat counted. */
+	float GetRaiseSeconds() const;
+
 	virtual bool StartsWhileHeld() const override { return !IsToggled(); }
 	virtual bool StaysOnWithoutInput() const override { return IsToggled(); }
 
 private:
 	/** Whether one press aims and the next one stops. */
 	bool IsToggled() const;
+
+	/** Tells once the weapon is up. */
+	void UpdateAimed();
+
+	/** When it's up. */
+	double AimedTime = 0.0;
 };
 
 

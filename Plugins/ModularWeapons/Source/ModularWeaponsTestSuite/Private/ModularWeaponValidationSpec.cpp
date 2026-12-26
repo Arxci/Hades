@@ -354,6 +354,7 @@ void FModularWeaponValidationSpec::Define()
 			TestWarning(TEXT("Max Added is 0"), [this]() { Attack->Spread.MaxAdded = 0.0f; });
 			TestWarning(TEXT("Added Per Attack is 0"), [this]() { Attack->Spread.AddedPerAttack = 0.0f; });
 			TestWarning(TEXT("Recovery Per Second is 0"), [this]() { Attack->Spread.RecoveryPerSecond = 0.0f; });
+			TestWarning(TEXT("Growth Per Second does nothing"), [this]() { Attack->Spread.GrowthPerSecond = 2.0f; });
 			TestWarning(TEXT("Loudness is 0"), [this]() { Attack->Noise.Loudness = 0.0f; });
 			TestWarning(TEXT("Look has no Actor"), [this]() { Gun->Look.AttachSocket = TEXT("Hand"); });
 			TestWarning(TEXT("Attack (Weapon.Action.Attack): Spread > Multipliers has a multiplier without a Tag"), [this]() { Attack->Spread.Multipliers.AddDefaulted(); });
@@ -392,6 +393,7 @@ void FModularWeaponValidationSpec::Define()
 			TestWarning(TEXT("Draw plays"), [this, &MakeLoop]() { Gun->Draw.UserMontage = MakeLoop(); });
 			TestWarning(TEXT("Put Away plays"), [this, &MakeLoop]() { Gun->PutAway.UserMontage = MakeLoop(); });
 			TestWarning(TEXT("Attack (Weapon.Action.Attack): Animation plays"), [this, &MakeLoop]() { Attack->Animation.UserMontage = MakeLoop(); });
+			TestWarning(TEXT("Attack (Weapon.Action.Attack): Empty Animation plays"), [this, &MakeLoop]() { Attack->EmptyAnimation.UserMontage = MakeLoop(); });
 			TestWarning(TEXT("Reload (Weapon.Action.Reload): Animation plays"), [this, &MakeLoop]() { Reload->Animation.UserMontage = MakeLoop(); });
 
 			// One round at a time, it's the reload that leaves the loop.
@@ -402,6 +404,17 @@ void FModularWeaponValidationSpec::Define()
 			TestWarning(TEXT("loops forever"), *Gun);
 			Reload->Style = EModularReloadStyle::OneAtATime;
 			TestNoWarning(TEXT("One round at a time"), *Gun);
+		});
+
+		It("gets one for an Empty Animation of an attack that costs nothing", [this]()
+		{
+			TestWarning(TEXT("The Empty Animation only plays when a cost can't be paid"), [this]()
+			{
+				Attack->Costs.Reset();
+				Attack->bReloadWhenEmpty = false;
+				Attack->Cues.Empty = FGameplayTag();
+				Attack->EmptyAnimation.Time = 0.5f;
+			});
 		});
 
 		It("gets one for a hit effect that never meets who it's for", [this]()

@@ -175,6 +175,24 @@ void FModularWeaponRulesSpec::Define()
 			TestEqual(TEXT("Long after"), ModularWeaponRules::GetLeftAfter(4.0f, 60.0, 0.5f, 2.0f), 0.0f);
 			TestEqual(TEXT("With nothing that takes it away"), ModularWeaponRules::GetLeftAfter(4.0f, 60.0, 0.5f, 0.0f), 4.0f);
 		});
+
+		It("can go up by itself instead, and stops at its most", [this]()
+		{
+			TestEqual(TEXT("After half a second"), ModularWeaponRules::GetGrownAfter(1.0f, 0.5, 2.0f, 4.0f), 2.0f);
+			TestEqual(TEXT("Long after"), ModularWeaponRules::GetGrownAfter(1.0f, 60.0, 2.0f, 4.0f), 4.0f);
+			TestEqual(TEXT("Past its most already"), ModularWeaponRules::GetGrownAfter(5.0f, 60.0, 2.0f, 4.0f), 5.0f);
+			TestEqual(TEXT("With nothing that adds to it"), ModularWeaponRules::GetGrownAfter(1.0f, 60.0, 0.0f, 4.0f), 1.0f);
+			TestEqual(TEXT("A moment before it begins"), ModularWeaponRules::GetGrownAfter(1.0f, -0.5, 2.0f, 4.0f), 1.0f);
+		});
+
+		It("leaves an aim steady once nothing is left of it", [this]()
+		{
+			TestEqual(TEXT("With all that can be added"), ModularWeaponRules::GetFocus(2.0f, 2.0f), 0.0f);
+			TestEqual(TEXT("With a quarter of it"), ModularWeaponRules::GetFocus(0.5f, 2.0f), 0.75f);
+			TestEqual(TEXT("With nothing left"), ModularWeaponRules::GetFocus(0.0f, 2.0f), 1.0f, 0.0f);
+			TestEqual(TEXT("With more than can be added now, such as after an attachment lowered it"), ModularWeaponRules::GetFocus(3.0f, 2.0f), 0.0f);
+			TestEqual(TEXT("Where nothing can be added"), ModularWeaponRules::GetFocus(0.0f, 0.0f), 1.0f, 0.0f);
+		});
 	});
 
 	Describe("Heat", [this]()
@@ -284,6 +302,107 @@ void FModularWeaponRulesSpec::Define()
 			TestEqual(TEXT("Corrected by more than it"), ModularWeaponRules::GetRecoveryLeft(-1.0, -3.0), 0.0);
 			TestEqual(TEXT("Turned the other way"), ModularWeaponRules::GetRecoveryLeft(-1.0, 0.4), -1.0);
 			TestEqual(TEXT("To a side"), ModularWeaponRules::GetRecoveryLeft(0.5, 0.2), 0.3, 0.0001);
+		});
+	});
+
+	Describe("A way through places", [this]()
+	{
+		It("is at each of them at its time, and rests before the first one and after the last one", [this]()
+		{
+			ModularWeaponRules::FPlaceWay Way(1.0, FVector(5.0, 0.0, 0.0));
+			Way.Add(1.2, FVector(10.0, -4.0, 0.0));
+			Way.Add(1.6, FVector(20.0, 4.0, 1.0));
+			TestEqual(TEXT("Before it starts"), Way.GetPlace(0.5), FVector(5.0, 0.0, 0.0));
+			TestEqual(TEXT("At its start"), Way.GetPlace(1.0), FVector(5.0, 0.0, 0.0));
+			TestEqual(TEXT("At the second place"), Way.GetPlace(1.2), FVector(10.0, -4.0, 0.0));
+			TestEqual(TEXT("At the last one"), Way.GetPlace(1.6), FVector(20.0, 4.0, 1.0));
+			TestEqual(TEXT("Long after it"), Way.GetPlace(9.0), FVector(20.0, 4.0, 1.0));
+			TestEqual(TEXT("How fast it gets there"), Way.GetSpeed(1.6 - UE_DOUBLE_SMALL_NUMBER), FVector::ZeroVector, 0.001f);
+			TestEqual(TEXT("When that is"), Way.GetEndTime(), 1.6);
+		});
+
+		It("never goes further than they do, however uneven they are", [this]()
+		{
+			ModularWeaponRules::FPlaceWay Way;
+			Way.Add(0.05, FVector(-10.0, 0.0, 0.0));
+			Way.Add(0.5, FVector(-11.0, 0.0, 0.0));
+			Way.Add(0.55, FVector(0.0, 0.0, 0.0));
+			Way.Add(2.0, FVector(1.0, 0.0, 0.0));
+			double Last = 0.0;
+			int32 NumWrongWay = 0;
+			for (int32 Step = 1; Step <= 2000; ++Step)
+			{
+				const double Time = Step * 0.001;
+				const double Place = Way.GetPlace(Time).X;
+				const bool bGoesDown = Time < 0.5005;
+				NumWrongWay += (bGoesDown ? Place > Last + UE_DOUBLE_SMALL_NUMBER : Place < Last - UE_DOUBLE_SMALL_NUMBER) ? 1 : 0;
+				Last = Place;
+			}
+			TestEqual(TEXT("Steps the wrong way"), NumWrongWay, 0);
+			TestEqual(TEXT("Where it ends"), Last, 1.0, 0.0001);
+		});
+
+		It("passes a place on its way without a stop, and turns back at one without a jerk", [this]()
+		{
+			ModularWeaponRules::FPlaceWay Through;
+			Through.Add(1.0, FVector(10.0, 0.0, 0.0));
+			Through.Add(2.0, FVector(20.0, 0.0, 0.0));
+			TestEqual(TEXT("Its speed a moment before the place"), Through.GetSpeed(0.999).X, 10.0, 0.1);
+			TestEqual(TEXT("Its speed a moment after it"), Through.GetSpeed(1.001).X, 10.0, 0.1);
+
+			ModularWeaponRules::FPlaceWay Back;
+			Back.Add(1.0, FVector(10.0, 0.0, 0.0));
+			Back.Add(2.0, FVector(0.0, 0.0, 0.0));
+			TestEqual(TEXT("Its speed a moment before it turns back"), Back.GetSpeed(0.999).X, 0.0, 0.1);
+			TestEqual(TEXT("Its speed a moment after that"), Back.GetSpeed(1.001).X, 0.0, 0.1);
+		});
+
+		It("stands still between two that are the same", [this]()
+		{
+			ModularWeaponRules::FPlaceWay Way;
+			Way.Add(1.0, FVector(10.0, 0.0, 0.0));
+			Way.Add(2.0, FVector(10.0, 0.0, 0.0));
+			Way.Add(3.0, FVector(20.0, 0.0, 0.0));
+			TestEqual(TEXT("Shortly after the first one"), Way.GetPlace(1.1).X, 10.0);
+			TestEqual(TEXT("Shortly before the second one"), Way.GetPlace(1.9).X, 10.0);
+		});
+
+		It("is there at once at a time that isn't later than the last one", [this]()
+		{
+			ModularWeaponRules::FPlaceWay Way(1.0);
+			Way.Add(1.0, FVector(10.0, 0.0, 0.0));
+			TestEqual(TEXT("At the same time"), Way.GetPlace(1.0).X, 10.0);
+			Way.Add(0.5, FVector(20.0, 0.0, 0.0));
+			TestEqual(TEXT("At an earlier one"), Way.GetPlace(1.0).X, 20.0);
+			Way.Add(2.0, FVector(30.0, 0.0, 0.0));
+			TestEqual(TEXT("Halfway to the next one"), Way.GetPlace(1.5).X, 25.0, 0.0001);
+		});
+
+		It("goes on as fast as it came, as long as that doesn't lead past the next place", [this]()
+		{
+			const auto GetFirstSpeed = [](double Speed)
+			{
+				ModularWeaponRules::FPlaceWay Way(0.0, FVector::ZeroVector, FVector(Speed, 0.0, 0.0));
+				Way.Add(1.0, FVector(5.0, 0.0, 0.0));
+				return Way.GetSpeed(0.0).X;
+			};
+			TestEqual(TEXT("Faster than it needs"), GetFirstSpeed(10.0), 10.0);
+			TestEqual(TEXT("Too fast"), GetFirstSpeed(100.0), 15.0);
+			TestEqual(TEXT("The other way"), GetFirstSpeed(-10.0), 0.0);
+		});
+
+		It("can be sent on without a jump, also from the middle of its last bit", [this]()
+		{
+			ModularWeaponRules::FPlaceWay Way;
+			Way.Add(1.0, FVector(10.0, 0.0, 0.0));
+			TestFalse(TEXT("It's on that bit before it starts"), Way.IsOnLastBit(0.0));
+			TestTrue(TEXT("It's on it halfway"), Way.IsOnLastBit(0.5));
+
+			const double Speed = Way.GetSpeed(0.5).X;
+			Way.Add(2.0, FVector(20.0, 0.0, 0.0), Way.IsOnLastBit(0.5));
+			TestEqual(TEXT("Where it is halfway"), Way.GetPlace(0.5).X, 5.0, 0.0001);
+			TestEqual(TEXT("Its speed there"), Way.GetSpeed(0.5).X, Speed, 0.0001);
+			TestEqual(TEXT("Where it is halfway to the new one"), Way.GetPlace(1.5).X, 15.0, 0.0001);
 		});
 	});
 }

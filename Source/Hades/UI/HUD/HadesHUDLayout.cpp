@@ -1,7 +1,7 @@
 ﻿#include "HadesHUDLayout.h"
 
 #include "Blueprint/WidgetTree.h"
-#include "Engine/World.h"
+#include "Components/Image.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
@@ -12,29 +12,14 @@
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Inventory/HadesQuickSlotComponent.h"
 #include "Hades/Player/HadesPlayerSettings.h"
+#include "Hades/UI/HUD/HadesAmmoCounterWidget.h"
 
 #include "InputAction.h"
 #include "Layers/ModularUISubsystem.h"
-#include "ModularUIPauseSubsystem.h"
 #include "Widgets/InventoryScreenWidget.h"
+#include "Widgets/ModularAutoHideBox.h"
 
 #define LOCTEXT_NAMESPACE "HadesHUDLayout"
-
-namespace
-{
-	/** A fade alone, at one pace: coming in, from From of the widget's full opacity, and going out, to nothing. */
-	FModularUITransition MakeQuickSlotFade(float From, float Seconds)
-	{
-		FModularUITransition Fade;
-		Fade.Duration = Seconds;
-		Fade.Easing = EEasingFunc::Linear;
-		Fade.bFade = true;
-		Fade.FadeFrom = From;
-		Fade.bSlide = false;
-		Fade.bScale = false;
-		return Fade;
-	}
-}
 
 UHadesHUDLayout::UHadesHUDLayout(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -52,14 +37,21 @@ void UHadesHUDLayout::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWid
 		return;
 	}
 
-	UWidget* Group = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UHadesHUDLayout, QuickSlotGroup));
-	if (!Group)
+	if (!BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UHadesHUDLayout, QuickSlotBox)))
 	{
-		CompileLog.Warning(LOCTEXT("NoQuickSlotGroup", "The designer has no widget named QuickSlotGroup, so the HUD can't hide the quick slots during play, or show them when a quick slot's key is pressed: they stay as they're laid out. Name the panel that holds the quick slots QuickSlotGroup."));
+		CompileLog.Warning(LOCTEXT("NoQuickSlotBox", "The designer has no Modular Auto Hide Box named QuickSlotBox, so the quick slots never hide, whatever the player's Quick Slots setting says. Put the quick slots into one."));
 	}
-	else if (Group->GetRenderOpacity() <= 0.0f)
+	if (!BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UHadesHUDLayout, AmmoCounterBox)))
 	{
-		CompileLog.Warning(LOCTEXT("QuickSlotGroupUnseen", "QuickSlotGroup's Render Opacity is 0, so the quick slots never show: the HUD fades them up to the Render Opacity they have in the designer. Set it to 1, and leave hiding them to the HUD."));
+		CompileLog.Warning(LOCTEXT("NoAmmoCounterBox", "The designer has no Modular Auto Hide Box named AmmoCounterBox, so the ammo counter never hides, whatever the player's Ammo Counter setting says. Put the ammo counter into one."));
+	}
+	if (!BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UHadesHUDLayout, AmmoCounter)))
+	{
+		CompileLog.Warning(LOCTEXT("NoAmmoCounter", "The designer has no Hades Ammo Counter Widget named AmmoCounter, so AmmoCounterBox never shows what's inside it. Put one into it, and name it AmmoCounter."));
+	}
+	if (!BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UHadesHUDLayout, CenterDot)))
+	{
+		CompileLog.Warning(LOCTEXT("NoCenterDot", "The designer has no Image named CenterDot, so a player whose Center Dot setting is Always has no dot at all. Put one into the middle of the screen."));
 	}
 }
 #endif
@@ -72,13 +64,18 @@ void UHadesHUDLayout::NativeOnInitialized()
 	RegisterInputAction(InventoryInputAction, /*bDisplayInActionBar*/ false, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleInventoryAction));
 	RegisterInputAction(CraftingInputAction, /*bDisplayInActionBar*/ false, FSimpleDelegate::CreateUObject(this, &ThisClass::HandleCraftingAction));
 
-	// As they're laid out in the designer is how the quick slots look shown. They start hidden, and never take the pointer.
-	if (QuickSlotGroup)
+	// The quick slots never take the pointer.
+	if (QuickSlotBox)
 	{
-		QuickSlotGroup->SetVisibility(ESlateVisibility::HitTestInvisible);
-		QuickSlotOpacity = QuickSlotGroup->GetRenderOpacity();
-		QuickSlotPlayer.Init(QuickSlotGroup, nullptr);
-		QuickSlotPlayer.PlayOut(MakeQuickSlotFade(0.0f, 0.0f));
+		QuickSlotBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	if (AmmoCounter)
+	{
+		AmmoCounter->SetBox(AmmoCounterBox);
+	}
+	if (CenterDot)
+	{
+		CenterDotColor = CenterDot->GetColorAndOpacity();
 	}
 }
 
@@ -94,31 +91,17 @@ void UHadesHUDLayout::NativeConstruct()
 
 	if (UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer()))
 	{
-		Settings->OnAlwaysShowQuickSlotsChanged.RemoveAll(this);
-		Settings->OnAlwaysShowQuickSlotsChanged.AddUObject(this, &ThisClass::HandleAlwaysShowQuickSlotsChanged);
-		bAlwaysShowQuickSlots = Settings->GetAlwaysShowQuickSlots();
+		Settings->OnChanged.RemoveAll(this);
+		Settings->OnChanged.AddUObject(this, &ThisClass::FollowSettings);
 	}
-
-	// From the core ticker, which runs whether or not the HUD is drawn, and while the game is paused.
-	FTSTicker::GetCoreTicker().RemoveTicker(QuickSlotTickHandle);
-	QuickSlotTickHandle = FTSTicker::FDelegateHandle();
-	if (QuickSlotGroup)
-	{
-		QuickSlotTickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
-		{
-			return TickQuickSlots(DeltaTime);
-		}));
-	}
+	FollowSettings();
 }
 
 void UHadesHUDLayout::NativeDestruct()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(QuickSlotTickHandle);
-	QuickSlotTickHandle = FTSTicker::FDelegateHandle();
-
 	if (UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer()))
 	{
-		Settings->OnAlwaysShowQuickSlotsChanged.RemoveAll(this);
+		Settings->OnChanged.RemoveAll(this);
 	}
 
 	if (APlayerController* Player = GetOwningPlayer())
@@ -128,6 +111,23 @@ void UHadesHUDLayout::NativeDestruct()
 	HandlePawnChanged(nullptr, nullptr);
 
 	Super::NativeDestruct();
+}
+
+void UHadesHUDLayout::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// First noted once the pawn has begun play: by the next frame its weapons have taken their slots, so they don't count as a change.
+	if (!bQuickSlotsNoted)
+	{
+		const UHadesQuickSlotComponent* Current = QuickSlots.Get();
+		const AActor* SlotOwner = Current ? Current->GetOwner() : nullptr;
+		if (SlotOwner && SlotOwner->HasActorBegunPlay())
+		{
+			NoteQuickSlots();
+			bQuickSlotsNoted = true;
+		}
+	}
 }
 
 void UHadesHUDLayout::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
@@ -145,15 +145,43 @@ void UHadesHUDLayout::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
 		Current->OnShortcutsChanged.AddUniqueDynamic(this, &ThisClass::HandleQuickSlotsChanged);
 	}
 
-	// What these slots show is noted afresh, from the ticker, once the pawn has begun play.
+	// What these slots show is noted afresh, as the HUD ticks, once the pawn has begun play.
 	bQuickSlotsNoted = false;
 }
 
 void UHadesHUDLayout::ShowQuickSlots()
 {
-	// Only asked for here. The ticker fades them in, and waits while the game is paused.
-	bQuickSlotsWanted = true;
-	QuickSlotStayLeft = QuickSlotStayTime;
+	const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer());
+	const bool bOff = Settings && Settings->GetQuickSlots() == EHadesHUDVisibility::Off;
+	if (QuickSlotBox && !bOff)
+	{
+		QuickSlotBox->Show();
+	}
+}
+
+void UHadesHUDLayout::FollowSettings()
+{
+	const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer());
+	if (!Settings)
+	{
+		return;
+	}
+
+	if (QuickSlotBox && Settings->GetQuickSlots() == EHadesHUDVisibility::Off)
+	{
+		QuickSlotBox->Hide(/*bAtOnce*/ true);
+	}
+	else if (QuickSlotBox)
+	{
+		QuickSlotBox->SetKeepShown(Settings->GetQuickSlots() == EHadesHUDVisibility::Always);
+	}
+
+	if (CenterDot)
+	{
+		CenterDot->SetVisibility(Settings->GetCenterDot() == EHadesCenterDot::Always ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		CenterDot->SetColorAndOpacity(UHadesPlayerSettings::FindCrosshairColor(Settings->GetCrosshairColor()) * CenterDotColor);
+		CenterDot->SetRenderScale(FVector2D(Settings->GetCrosshairSize()));
+	}
 }
 
 void UHadesHUDLayout::HandleQuickSlotActivated(int32 SlotIndex, FInventoryItemHandle Item)
@@ -172,17 +200,6 @@ void UHadesHUDLayout::HandleQuickSlotsChanged()
 	}
 }
 
-void UHadesHUDLayout::HandleAlwaysShowQuickSlotsChanged(bool bAlwaysShow)
-{
-	bAlwaysShowQuickSlots = bAlwaysShow;
-
-	// Turned off, they stay for the stay time once more and then go, rather than vanishing at once.
-	if (!bAlwaysShow)
-	{
-		ShowQuickSlots();
-	}
-}
-
 bool UHadesHUDLayout::NoteQuickSlots()
 {
 	const UHadesQuickSlotComponent* Current = QuickSlots.Get();
@@ -193,61 +210,6 @@ bool UHadesHUDLayout::NoteQuickSlots()
 	NotedSlotItems = MoveTemp(SlotItems);
 	NotedSlotInHand = SlotInHand;
 	return bChanged;
-}
-
-bool UHadesHUDLayout::TickQuickSlots(float DeltaTime)
-{
-	// First noted once the pawn has begun play: by the next frame its weapons have taken their slots, so they don't count as a change.
-	if (!bQuickSlotsNoted)
-	{
-		const UHadesQuickSlotComponent* Current = QuickSlots.Get();
-		const AActor* SlotOwner = Current ? Current->GetOwner() : nullptr;
-		if (SlotOwner && SlotOwner->HasActorBegunPlay())
-		{
-			NoteQuickSlots();
-			bQuickSlotsNoted = true;
-		}
-	}
-
-	// Paused, the HUD is hidden, so the fade and the stay time wait until play carries on.
-	const UModularUIPauseSubsystem* Pause = UModularUIPauseSubsystem::Get(this);
-	const UWorld* World = GetWorld();
-	if ((Pause && Pause->IsPauseRequested()) || (World && World->IsPaused()))
-	{
-		return true;
-	}
-
-	const bool bWantIn = bAlwaysShowQuickSlots || bQuickSlotsWanted;
-	if (bWantIn != bQuickSlotsIn)
-	{
-		bQuickSlotsIn = bWantIn;
-		FadeQuickSlots(bWantIn);
-	}
-
-	// The stay time counts down once they have faded in, and they go when it runs out.
-	const bool bFading = QuickSlotPlayer.Advance(DeltaTime);
-	if (bQuickSlotsWanted && !bFading && !bAlwaysShowQuickSlots)
-	{
-		QuickSlotStayLeft -= DeltaTime;
-		bQuickSlotsWanted = QuickSlotStayLeft > 0.0f;
-	}
-	return true;
-}
-
-void UHadesHUDLayout::FadeQuickSlots(bool bIn)
-{
-	if (!bIn)
-	{
-		// From however they look now, to nothing.
-		QuickSlotPlayer.PlayOut(MakeQuickSlotFade(0.0f, QuickSlotFadeTime));
-		return;
-	}
-
-	// The transition player always comes in from hidden. So it's told to come in from however shown they still are, in what's left of the
-	// fade time: asked for while they fade out, they turn round where they are, and never blink.
-	const float Opacity = QuickSlotGroup ? QuickSlotGroup->GetRenderOpacity() : 0.0f;
-	const float Shown = QuickSlotOpacity > 0.0f ? FMath::Clamp(Opacity / QuickSlotOpacity, 0.0f, 1.0f) : 0.0f;
-	QuickSlotPlayer.PlayIn(MakeQuickSlotFade(Shown, QuickSlotFadeTime * (1.0f - Shown)));
 }
 
 void UHadesHUDLayout::HandlePauseAction()

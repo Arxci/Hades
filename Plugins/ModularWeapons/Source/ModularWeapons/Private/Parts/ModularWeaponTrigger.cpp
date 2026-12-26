@@ -63,7 +63,7 @@ void UModularWeaponTrigger_Press::TryAttack()
 		return;
 	}
 
-	if (Attack->IsDue())
+	if (Attack->IsDue() && Attack->IsAllowed())
 	{
 		// Whoever hears of the attack can press it again, and that press waits for the next one.
 		PressedAt.Reset();
@@ -132,8 +132,9 @@ void UModularWeaponTrigger_Burst::Reset()
 
 void UModularWeaponTrigger_Burst::AttackWhileDue()
 {
+	// Only a burst that began goes on when the user doesn't meet the attack's User Requirements anymore.
 	UModularWeaponAction_Attack* Attack = GetAttack();
-	while (Attack && !Attack->IsOver() && Attack->IsDue())
+	while (Attack && !Attack->IsOver() && Attack->IsDue() && (IsInBurst() || Attack->MeetsUserRequirements()))
 	{
 		// The press counts for this burst. Held on, it also counts for the next one, with Repeat While Held.
 		if (!IsInBurst())

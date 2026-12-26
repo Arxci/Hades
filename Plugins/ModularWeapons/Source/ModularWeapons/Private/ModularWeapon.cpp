@@ -144,6 +144,13 @@ USkeletalMeshComponent* UModularWeapon::FindSkeletalMesh() const
 	return Found ? CastChecked<USkeletalMeshComponent>(*Found) : nullptr;
 }
 
+bool UModularWeapon::HasMesh(const UMeshComponent* Mesh) const
+{
+	TArray<UMeshComponent*> Meshes;
+	GatherMeshes(Meshes);
+	return Meshes.Contains(Mesh);
+}
+
 FTransform UModularWeapon::GetWeaponSocketTransform(FName Socket, bool bAsSeen) const
 {
 	const UMeshComponent* Mesh = FindMeshWithSocket(Socket);

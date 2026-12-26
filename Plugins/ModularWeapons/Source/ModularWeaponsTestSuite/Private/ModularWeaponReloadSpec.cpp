@@ -52,6 +52,12 @@ BEGIN_DEFINE_SPEC(FModularWeaponReloadSpec, "ModularWeapons.Reload", EAutomation
 	/** Makes a montage to load round by round, with Weapon Moments at these times. Its Loop goes from 0.2 to 0.5 seconds, and its End to 0.7. */
 	UAnimMontage& MakeRoundsMontage(const TArray<float>& Moments = {});
 
+	/** A Motion that takes a weapon down by 10 centimeters in a tenth of a second, and maybe back up in the next one. */
+	static FModularWeaponMotion MakeDip(bool bComesBack);
+
+	/** Tests how far someone's weapon is above them. */
+	void TestHeight(const TCHAR* When, const UModularWeaponComponent& User, double Expected);
+
 	static void Tap(const UModularWeaponComponent& User);
 END_DEFINE_SPEC(FModularWeaponReloadSpec)
 
@@ -94,6 +100,26 @@ UAnimMontage& FModularWeaponReloadSpec::MakeRoundsMontage(const TArray<float>& M
 	Montage.AddAnimCompositeSection(TEXT("Loop"), 0.2f);
 	Montage.AddAnimCompositeSection(TEXT("End"), 0.5f);
 	return Montage;
+}
+
+FModularWeaponMotion FModularWeaponReloadSpec::MakeDip(bool bComesBack)
+{
+	FModularWeaponMotion Dip;
+	Dip.ReturnTime = 0.1f;
+	FModularWeaponTimedPose& Down = Dip.Poses.AddDefaulted_GetRef();
+	Down.Time = 0.1f;
+	Down.Move.Z = -10.0;
+	if (bComesBack)
+	{
+		Dip.Poses.AddDefaulted_GetRef().Time = 0.2f;
+	}
+	return Dip;
+}
+
+void FModularWeaponReloadSpec::TestHeight(const TCHAR* When, const UModularWeaponComponent& User, double Expected)
+{
+	const TArray<AActor*> Looks = World->GetLooks(User);
+	TestEqual(When, Looks.Num() == 1 ? Looks[0]->GetActorLocation().Z : UE_BIG_NUMBER, Expected, 0.01);
 }
 
 void FModularWeaponReloadSpec::Tap(const UModularWeaponComponent& User)
@@ -941,6 +967,160 @@ void FModularWeaponReloadSpec::Define()
 			World->TickFor(0.5);
 			TestEqual(TEXT("Shells"), World->GetWeapon(Hero).GetWeaponValue(Rounds_Shells), 4.0f);
 			TestEqual(TEXT("Rounds of the other magazine"), CountRounds(Hero), 0.0f);
+		});
+	});
+
+	Describe("An Empty Animation", [this]()
+	{
+		It("limits how fast an empty gun clicks, however fast it's pressed", [this]()
+		{
+			for (const bool bWithMontage : { true, false })
+			{
+				UModularWeaponDefinition& Rifle = MakeGun(2.0f);
+				AttackOf(Rifle).EmptyAnimation.Time = bWithMontage ? 0.0f : 0.4f;
+				AttackOf(Rifle).EmptyAnimation.UserMontage = bWithMontage ? &World->MakeMontage(0.4f) : nullptr;
+				UModularTestWeaponComponent& Hero = World->AddAnimatedUser({ World->MakeStart(Rifle) });
+				SetRounds(Hero, 0.0f);
+				Hero.TakeEvents();
+
+				for (int32 Press = 0; Press < 19; ++Press)
+				{
+					Tap(Hero);
+					World->TickFor(0.1);
+				}
+				TArray<FString> Events;
+				Hero.TakeEvents().ParseIntoArray(Events, TEXT(", "));
+				const int32 NumClicks = Events.FilterByPredicate([](const FString& Event) { return Event == TEXT("Rifle empty"); }).Num();
+				TestEqual(bWithMontage ? TEXT("Clicks in 1.9 seconds, with a montage of 0.4") : TEXT("Clicks in 1.9 seconds, with a Time of 0.4"), NumClicks, 5);
+			}
+		});
+
+		It("lets a press shortly before its end count, and none that comes earlier", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeGun(2.0f);
+			AttackOf(Rifle).EmptyAnimation.Time = 0.4f;
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			SetRounds(Hero, 0.0f);
+			Hero.TakeEvents();
+
+			Tap(Hero);
+			World->TickFor(0.1);
+			TestEqual(TEXT("After the first press"), Hero.TakeEvents(), TEXT("Rifle Attack started, Rifle empty"));
+			Tap(Hero);
+			World->TickFor(0.4);
+			TestEqual(TEXT("After one in the middle"), Hero.TakeEvents(), TEXT("Rifle Attack ended"));
+
+			Tap(Hero);
+			World->TickFor(0.3);
+			Tap(Hero);
+			World->TickFor(0.05);
+			TestEqual(TEXT("Shortly before the end"), Hero.TakeEvents(), TEXT("Rifle Attack started, Rifle empty"));
+			World->TickFor(0.1);
+			TestEqual(TEXT("Shortly after it"), Hero.TakeEvents(), TEXT("Rifle empty"));
+		});
+
+		It("comes before the reload of Reload When Empty", [this]()
+		{
+			for (const bool bHolds : { false, true })
+			{
+				UModularWeaponDefinition& Rifle = bHolds ? MakeGun<UModularWeaponTrigger_Hold>(1.0f) : MakeGun(1.0f);
+				AttackOf(Rifle).bReloadWhenEmpty = true;
+				AttackOf(Rifle).EmptyAnimation.Time = 0.4f;
+				ReloadOf(Rifle).Animation.Time = 0.3f;
+				UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+				SetRounds(Hero, bHolds ? 1.0f : 0.0f);
+				Hero.TakeEvents();
+				const FString Who = bHolds ? TEXT("Held until it runs dry") : TEXT("Pressed without a round");
+
+				Press(Hero, Input_Fire);
+				World->TickFor(bHolds ? 0.45 : 0.35);
+				TestEqual(Who + TEXT(", before its end"), Hero.TakeEvents(), bHolds ? TEXT("Rifle Attack started, Rifle attacks, Rifle empty") : TEXT("Rifle Attack started, Rifle empty"));
+				Release(Hero, Input_Fire);
+				World->TickFor(0.1);
+				TestEqual(Who + TEXT(", at its end"), Hero.TakeEvents(), TEXT("Rifle Attack ended, Rifle Reload started"));
+				World->TickFor(0.3);
+				TestEqual(Who + TEXT(", rounds after the reload"), CountRounds(Hero), 1.0f);
+			}
+		});
+
+		It("gives way to a reload by hand", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeGun(2.0f);
+			AttackOf(Rifle).bReloadWhenEmpty = true;
+			AttackOf(Rifle).EmptyAnimation.Time = 0.4f;
+			ReloadOf(Rifle).Animation.Time = 0.2f;
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			SetRounds(Hero, 0.0f);
+			Hero.TakeEvents();
+
+			Tap(Hero);
+			World->TickFor(0.1);
+			Press(Hero, Input_Reload);
+			World->TickFor(0.6);
+			TestEqual(TEXT("What happened"), Hero.TakeEvents(), TEXT("Rifle Attack started, Rifle empty, Rifle Attack ended, Rifle Reload started, Rifle Reload ended"));
+		});
+
+		It("moves the weapon with its Motion", [this]()
+		{
+			UModularWeaponDefinition& Rifle = MakeGun(2.0f);
+			Rifle.Look.Actor = AModularTestLook::StaticClass();
+			AttackOf(Rifle).EmptyAnimation.Time = 0.4f;
+			AttackOf(Rifle).EmptyAnimation.Motion = MakeDip(true);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Rifle) });
+			SetRounds(Hero, 0.0f);
+
+			Tap(Hero);
+			World->TickFor(0.1);
+			TestHeight(TEXT("At its pose"), Hero, -10.0);
+			World->TickFor(0.1);
+			TestHeight(TEXT("After it"), Hero, 0.0);
+		});
+	});
+
+	Describe("The Motion of a reload round by round", [this]()
+	{
+		It("goes through its poses with each round", [this]()
+		{
+			UModularWeaponDefinition& Shotgun = MakeGun(8.0f, TEXT("Shotgun"));
+			Shotgun.Look.Actor = AModularTestLook::StaticClass();
+			ReloadOf(Shotgun).Style = EModularReloadStyle::OneAtATime;
+			ReloadOf(Shotgun).Animation.Time = 0.2f;
+			ReloadOf(Shotgun).Animation.Motion = MakeDip(true);
+			UModularTestWeaponComponent& Hero = World->AddUser({ World->MakeStart(Shotgun) });
+			SetRounds(Hero, 6.0f);
+
+			Hero.StartAction(Weapon_Action_Reload);
+			for (const TCHAR* Round : { TEXT("first"), TEXT("second") })
+			{
+				World->TickFor(0.1);
+				TestHeight(*FString::Printf(TEXT("In the middle of the %s round"), Round), Hero, -10.0);
+				World->TickFor(0.1);
+				TestHeight(*FString::Printf(TEXT("At the end of the %s round"), Round), Hero, 0.0);
+			}
+			World->TickFor(0.1);
+			TestHeight(TEXT("After the last one"), Hero, 0.0);
+		});
+
+		It("waits for the Loop of a montage, and goes back with its End", [this]()
+		{
+			UModularWeaponDefinition& Shotgun = MakeGun(8.0f, TEXT("Shotgun"));
+			Shotgun.Look.Actor = AModularTestLook::StaticClass();
+			ReloadOf(Shotgun).Style = EModularReloadStyle::OneAtATime;
+			ReloadOf(Shotgun).Animation.UserMontage = &MakeRoundsMontage();
+			ReloadOf(Shotgun).Animation.Motion = MakeDip(false);
+			UModularTestWeaponComponent& Hero = World->AddAnimatedUser({ World->MakeStart(Shotgun) });
+			SetRounds(Hero, 6.0f);
+
+			Hero.StartAction(Weapon_Action_Reload);
+			World->TickFor(0.15);
+			TestHeight(TEXT("In its Start"), Hero, 0.0);
+			World->TickFor(0.25);
+			TestHeight(TEXT("In its first Loop"), Hero, -10.0);
+			World->TickFor(0.3);
+			TestHeight(TEXT("In its second one"), Hero, -10.0);
+			World->TickFor(0.25);
+			TestHeight(TEXT("In its End"), Hero, 0.0);
+			TestTrue(TEXT("It still reloads then"), GetReload(Hero).IsRunning());
 		});
 	});
 

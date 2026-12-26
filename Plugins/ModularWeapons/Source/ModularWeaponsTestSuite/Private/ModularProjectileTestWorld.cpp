@@ -145,12 +145,10 @@ UModularTestHitReceiver& FModularProjectileTestWorld::AddPerson(FName Name, cons
 
 FString FModularProjectileTestWorld::TakeReceived(UModularTestHitReceiver& Receiver)
 {
-	const TArray<FModularHit> Hits = MoveTemp(Receiver.Received);
+	const FString Words = FString::Join(Receiver.ReceivedInWords, TEXT(", "));
 	Receiver.Received.Reset();
-	return FString::JoinBy(Hits, TEXT(", "), [](const FModularHit& Hit)
-	{
-		return FString::Printf(TEXT("%s %g by %s"), *GetNameSafe(Hit.Target), Hit.GetTotal(EModularHitType::Damage), *GetNameSafe(Hit.Source.User));
-	});
+	Receiver.ReceivedInWords.Reset();
+	return Words;
 }
 
 FString FModularProjectileTestWorld::Walk(AActor& Actor, const FVector& Place)

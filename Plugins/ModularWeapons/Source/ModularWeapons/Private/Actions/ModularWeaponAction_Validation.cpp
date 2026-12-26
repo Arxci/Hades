@@ -105,7 +105,12 @@ namespace
 		const FModularWeaponSpread& Spread = Attack.Spread;
 		const bool bHasMaxAdded = !ModularWeaponValidation::IsZero(Spread.MaxAdded);
 		const bool bRecovers = !ModularWeaponValidation::IsZero(Spread.RecoveryPerSecond);
-		if (ModularWeaponValidation::IsZero(Spread.AddedPerAttack))
+		const bool bGrows = !ModularWeaponValidation::IsZero(Spread.GrowthPerSecond);
+		if (bGrows && Spread.RecoversWhile.IsEmpty())
+		{
+			Attack.AddWarning(Context, LOCTEXT("SpreadNeverGrows", "Spread > Growth Per Second does nothing, because Recovers While is empty, so what was added always goes away. Set the tags the user needs for that, such as Weapon.Action.Aim, or set Growth Per Second back to 0."));
+		}
+		else if (ModularWeaponValidation::IsZero(Spread.AddedPerAttack) && !bGrows)
 		{
 			if (bHasMaxAdded || bRecovers)
 			{
@@ -114,11 +119,11 @@ namespace
 		}
 		else if (!bHasMaxAdded)
 		{
-			Attack.AddWarning(Context, LOCTEXT("SpreadWithoutMost", "Spread > Max Added is 0, so Added Per Attack does nothing. Set the most that the attacks can add, or set that back to 0."));
+			Attack.AddWarning(Context, LOCTEXT("SpreadWithoutMost", "Spread > Max Added is 0, so Added Per Attack and Growth Per Second do nothing. Set the most that they can add, or set them back to 0."));
 		}
 		else if (!bRecovers)
 		{
-			Attack.AddWarning(Context, LOCTEXT("SpreadStays", "Spread > Recovery Per Second is 0, so what the attacks add never goes away. Set how much of it goes away each second."));
+			Attack.AddWarning(Context, LOCTEXT("SpreadStays", "Spread > Recovery Per Second is 0, so what was added never goes away. Set how much of it goes away each second."));
 		}
 	}
 
@@ -205,6 +210,11 @@ void UModularWeaponAction_Attack::Validate(FDataValidationContext& Context) cons
 		CheckSpread(*this, Context);
 	}
 	ModularWeaponValidation::CheckEnds(Animation, LOCTEXT("Animation", "Animation"), [this, &Context](const FText& Warning) { AddWarning(Context, Warning); });
+	ModularWeaponValidation::CheckEnds(EmptyAnimation, LOCTEXT("EmptyAnimation", "Empty Animation"), [this, &Context](const FText& Warning) { AddWarning(Context, Warning); });
+	if (EmptyAnimation.IsSet() && Costs.IsEmpty())
+	{
+		AddWarning(Context, LOCTEXT("EmptyAnimationWithoutCosts", "The Empty Animation only plays when a cost can't be paid, and there are no Costs. Add one, such as Ammo, or clear the animation."));
+	}
 	CheckCues(*this, Context);
 	if (ModularWeaponValidation::IsZero(Noise.Loudness) && !ModularWeaponValidation::IsZero(Noise.Range))
 	{

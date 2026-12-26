@@ -150,12 +150,17 @@ struct MODULARUI_API FModularUITransitionPlayer
 	 */
 	void SetOrigin(const FVector2D& InAway, const FVector2D& InCorner);
 
-	/** Comes in with Transition, from hidden as it says to shown, once its Delay has passed. Shown at once when it has no effect. */
-	void PlayIn(const FModularUITransition& InTransition);
+	/**
+	 * Comes in with Transition, from hidden as it says to shown, once its Delay has passed. Shown at once when it has no effect.
+	 * With From Here, one that still shows in part, such as on its way out, turns round: it comes in from however it looks now, without the
+	 * Delay, and quicker the more of it shows.
+	 */
+	void PlayIn(const FModularUITransition& InTransition, bool bFromHere = false);
 
 	/**
 	 * Goes back the way the last Play In came, from wherever it is now, until hidden as it started: the opening played backwards. Plays
 	 * nothing when the last Play In had no effect, nor while going out. One still waiting out its Delay is hidden already, and stops.
+	 * One that turned round as it came in goes out with the same transition instead.
 	 */
 	void ReverseIn();
 
@@ -193,6 +198,9 @@ private:
 
 	/** How far Transition slides along Direction, a unit offset: its Slide Distance in pixels, or times Move Target's size along Direction. */
 	double GetSlideLength(const FModularUITransition& InTransition, const FVector2D& Direction) const;
+
+	/** How much of it shows now, from 0 to 1, by the time that its transitions have run. */
+	float GetShownPart() const;
 	FLook GetLook() const;
 	void Apply(const FLook& Look) const;
 
@@ -210,9 +218,12 @@ private:
 	/** The transition playing, or played last. Whoever passed it in keeps its Curve. */
 	FModularUITransition Transition;
 
-	/** Transition goes out, from Out From to hidden, rather than in, from hidden to shown. */
+	/** Transition goes out, from however it looked to hidden, rather than in, to shown. */
 	bool bOut = false;
-	FLook OutFrom;
+
+	/** How much of it showed as Transition began, from 0 to 1, and how it looked. Coming in from hidden, that's 0, and the look isn't used. */
+	float StartPart = 0.0f;
+	FLook StartLook;
 
 	/** Grows from Corner rather than the middle, as the transition that grew it says. */
 	bool bGrowFromCorner = false;

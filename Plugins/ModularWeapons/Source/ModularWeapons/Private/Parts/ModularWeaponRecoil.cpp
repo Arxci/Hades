@@ -29,6 +29,14 @@ namespace
 		}
 		return GetTurn(OldView, View);
 	}
+
+	/** Lets time pass for something that takes so many more seconds. Returns what's left of that time once it's over. */
+	float PassTime(float& SecondsLeft, float Seconds)
+	{
+		const float Passed = FMath::Min(SecondsLeft, Seconds);
+		SecondsLeft -= Passed;
+		return Seconds - Passed;
+	}
 }
 
 
@@ -55,6 +63,7 @@ void UModularWeaponRecoil_ViewKick::Kick_Implementation(const FModularAttack& At
 	KickSecondsLeft = FMath::Max(KickTime, 0.0f);
 
 	// What comes back waits until the kick is over, and then has its whole time again.
+	DelaySecondsLeft = FMath::Max(RecoveryDelay, 0.0f);
 	RecoverySecondsLeft = RecoveryTime;
 }
 
@@ -78,9 +87,8 @@ void UModularWeaponRecoil_ViewKick::OnTick_Implementation(float DeltaSeconds)
 	KickLeft -= Kicked;
 	RecoveryLeft -= TurnView(View, Kicked, *Player) * Recovery;
 
-	// The part of the frame after the kick is over already belongs to the way back.
-	const float SecondsAfter = DeltaSeconds - KickSecondsLeft;
-	KickSecondsLeft = FMath::Max(-SecondsAfter, 0.0f);
+	// The part of the frame after the kick and the delay are over already belongs to the way back.
+	const float SecondsAfter = PassTime(DelaySecondsLeft, PassTime(KickSecondsLeft, DeltaSeconds));
 	if (SecondsAfter > 0.0f)
 	{
 		const FVector2D Recovered = RecoveryLeft * ModularWeaponRules::GetShareOfRest(SecondsAfter, RecoverySecondsLeft);

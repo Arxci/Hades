@@ -4,12 +4,14 @@
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/SphereComponent.h"
 #include "Components/TextBlock.h"
 #include "GameplayTagsManager.h"
 #include "Layout/Geometry.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "MovieScene.h"
 #include "Rendering/DrawElements.h"
 #include "Sections/MovieSceneFloatSection.h"
@@ -61,13 +63,10 @@ namespace
 		return *Property->ContainerPtrToValuePtr<T>(Parameters);
 	}
 
-	/** Puts a part in the middle of a panel, as large as it is. */
-	UHudTestPart* MakeCenteredPart(UWidgetTree& Tree, UPanelWidget& Panel, const TCHAR* PartName, const FVector2D& PartSize)
+	/** Puts a widget in the middle of a panel, as large as it is. */
+	void AddToMiddle(UPanelWidget& Panel, UWidget& Widget)
 	{
-		UHudTestPart* Part = Tree.ConstructWidget<UHudTestPart>(UHudTestPart::StaticClass(), FName(PartName));
-		Part->Size = PartSize;
-
-		UPanelSlot* PanelSlot = Panel.AddChild(Part);
+		UPanelSlot* PanelSlot = Panel.AddChild(&Widget);
 		if (UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(PanelSlot))
 		{
 			OverlaySlot->SetHorizontalAlignment(HAlign_Center);
@@ -80,6 +79,13 @@ namespace
 			CanvasSlot->SetPosition(FVector2D::ZeroVector);
 			CanvasSlot->SetAutoSize(true);
 		}
+	}
+
+	UHudTestPart* MakeCenteredPart(UWidgetTree& Tree, UPanelWidget& Panel, const TCHAR* PartName, const FVector2D& PartSize)
+	{
+		UHudTestPart* Part = Tree.ConstructWidget<UHudTestPart>(UHudTestPart::StaticClass(), FName(PartName));
+		Part->Size = PartSize;
+		AddToMiddle(Panel, *Part);
 		return Part;
 	}
 }
@@ -275,6 +281,24 @@ void UHudTestCrosshair::MakeParts(TSubclassOf<UPanelWidget> PanelClass)
 	BottomLine = MakeCenteredPart(*WidgetTree, *Panel, TEXT("BottomLine"), FVector2D(4.0, 12.0));
 	LeftLine = MakeCenteredPart(*WidgetTree, *Panel, TEXT("LeftLine"), FVector2D(12.0, 4.0));
 	RightLine = MakeCenteredPart(*WidgetTree, *Panel, TEXT("RightLine"), FVector2D(12.0, 4.0));
+}
+
+void UHudTestCrosshair::MakeReticle(UMaterialInterface& Material)
+{
+	UOverlay* Panel = WidgetTree->ConstructWidget<UOverlay>();
+	WidgetTree->RootWidget = Panel;
+
+	FSlateBrush Brush;
+	Brush.SetResourceObject(&Material);
+	Brush.SetImageSize(FVector2D(512.0, 512.0));
+	Reticle = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Reticle"));
+	Reticle->SetBrush(Brush);
+	AddToMiddle(*Panel, *Reticle);
+}
+
+double UHudTestCrosshair::GetReticleNumber(const TCHAR* ParameterName) const
+{
+	return CastChecked<UMaterialInstanceDynamic>(Reticle->GetBrush().GetResourceObject())->K2_GetScalarParameterValue(ParameterName);
 }
 
 void UHudTestCrosshair::ProcessEvent(UFunction* Function, void* Parameters)
