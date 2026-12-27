@@ -60,14 +60,14 @@ public:
 
 	// Prompt
 	/** Shown in place of the Prompt Title while interaction is off, such as why it is. */
-	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	UFUNCTION(BlueprintCallable, Category = "Interaction", meta = (AutoCreateRefTerm = "NewText"))
 	void SetDisabledText(const FText& NewText);
 
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	FText GetDisabledText() const { return DisabledText; }
 
 	/** What the prompt names, such as the item a pickup holds. It names the thing, not what interacting does. */
-	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	UFUNCTION(BlueprintCallable, Category = "Interaction", meta = (AutoCreateRefTerm = "NewTitle"))
 	void SetPromptTitle(const FText& NewTitle);
 
 	UFUNCTION(BlueprintPure, Category = "Interaction")

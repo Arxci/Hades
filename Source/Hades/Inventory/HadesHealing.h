@@ -8,8 +8,8 @@ class AActor;
 
 
 /**
- * The healing items a hero carries, and the one quick heal would use now. The quick heal ability and the heal prompt both ask this, so the
- * prompt never names an item the key wouldn't use.
+ * The healing items a hero carries, and the one quick heal would use now. The quick heal ability and the heal hint both ask this, so the
+ * hint never names an item the key wouldn't use.
  */
 struct HADES_API FHadesHealingItems
 {

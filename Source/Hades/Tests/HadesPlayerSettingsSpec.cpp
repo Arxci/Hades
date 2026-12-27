@@ -75,6 +75,7 @@ void FHadesPlayerSettingsSpec::Define()
 		{ TEXT("Ammo Counter"), [](UHadesPlayerSettings& Changed) { Changed.SetAmmoCounter(EHadesHUDVisibility::Always); } },
 		{ TEXT("Quick Slots"), [](UHadesPlayerSettings& Changed) { Changed.SetQuickSlots(EHadesHUDVisibility::Off); } },
 		{ TEXT("Hints"), [](UHadesPlayerSettings& Changed) { Changed.SetShowHints(false); } },
+		{ TEXT("Message Time"), [](UHadesPlayerSettings& Changed) { Changed.SetMessageTime(3.0f); } },
 		{ TEXT("Screen Effects"), [](UHadesPlayerSettings& Changed) { Changed.SetScreenEffects(0.25f); } },
 		{ TEXT("Camera Shake"), [](UHadesPlayerSettings& Changed) { Changed.SetCameraShake(0.5f); } },
 		{ TEXT("Crosshair"), [](UHadesPlayerSettings& Changed) { Changed.SetCrosshair(EHadesCrosshair::Off); } },
@@ -104,6 +105,7 @@ void FHadesPlayerSettingsSpec::Define()
 		TestTrue(TEXT("Ammo Counter"), Settings->GetAmmoCounter() == EHadesHUDVisibility::WhenUsed);
 		TestTrue(TEXT("Quick Slots"), Settings->GetQuickSlots() == EHadesHUDVisibility::WhenUsed);
 		TestTrue(TEXT("Hints"), Settings->GetShowHints());
+		TestEqual(TEXT("Message Time"), Settings->GetMessageTime(), 1.0f);
 		TestEqual(TEXT("Screen Effects"), Settings->GetScreenEffects(), 1.0f);
 		TestEqual(TEXT("Camera Shake"), Settings->GetCameraShake(), 1.0f);
 		TestTrue(TEXT("Crouch toggles"), Settings->IsInputToggleEnabled(HadesGameplayTags::Input_Crouch));
@@ -138,6 +140,10 @@ void FHadesPlayerSettingsSpec::Define()
 		TestEqual(TEXT("The smallest crosshair"), Settings->GetCrosshairSize(), 1.0f);
 		Settings->SetCrosshairSize(3.0f);
 		TestEqual(TEXT("The largest crosshair"), Settings->GetCrosshairSize(), 2.0f);
+		Settings->SetMessageTime(0.5f);
+		TestEqual(TEXT("The shortest message time"), Settings->GetMessageTime(), 1.0f);
+		Settings->SetMessageTime(20.0f);
+		TestEqual(TEXT("The longest message time"), Settings->GetMessageTime(), 10.0f);
 		Settings->SetScreenEffects(-1.0f);
 		TestEqual(TEXT("The weakest effects"), Settings->GetScreenEffects(), 0.0f);
 		Settings->SetCameraShake(2.0f);

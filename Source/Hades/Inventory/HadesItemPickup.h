@@ -23,7 +23,7 @@ class UStaticMeshComponent;
  * Its marker names the item interacting takes and shows its icon. While the player looks at it without room for any of it, the marker says so
  * and it can't be taken. An item that only fits an equipment slot the player has filled already, of a container that takes new items, such as
  * a second light source, is swapped instead: the marker names it as Swap Format says, and the item the player had is left here in its place.
- * Each item taken shows a toast on the UI.Message.Toast channel, with its icon, its name and how many went in.
+ * Each item taken is a message on UI.Message.Pickup, with its icon, its name and how many went in.
  */
 UCLASS(Blueprintable)
 class HADES_API AHadesItemPickup : public AActor
@@ -65,7 +65,7 @@ private:
 	UFUNCTION()
 	void HandleInteractionCompleted(AActor* Interactor);
 
-	/** A toast naming the item taken and how many went in, such as "Handgun Ammo x10", for the player who took it. */
+	/** Tells the player who took it which item they got, and how many went in, such as "Handgun Ammo x10". */
 	void ShowTaken(const AActor* Taker, const UInventoryItemDefinition& Definition, int32 Count) const;
 
 	UFUNCTION()

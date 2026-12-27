@@ -7,7 +7,6 @@
 #include "Components/Image.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
-#include "ICommonInputModule.h"
 #include "InputAction.h"
 
 #include "ModularUIInput.h"
@@ -15,6 +14,12 @@
 void UModularInputKeyWidget::SetInputAction(const UInputAction* InInputAction)
 {
 	InputAction = InInputAction;
+	Refresh();
+}
+
+void UModularInputKeyWidget::ShowKey(FKey Key)
+{
+	GivenKey = Key;
 	Refresh();
 }
 
@@ -82,12 +87,6 @@ UEnhancedInputLocalPlayerSubsystem* UModularInputKeyWidget::GetEnhancedInput() c
 	return LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
 }
 
-bool UModularInputKeyWidget::IsBackAction() const
-{
-	const UInputAction* BackAction = ModularUI::IsEnhancedInputSupportEnabled() ? ICommonInputModule::GetSettings().GetEnhancedInputBackAction() : nullptr;
-	return BackAction && InputAction.Get() == BackAction;
-}
-
 void UModularInputKeyWidget::Refresh()
 {
 	// In the designer there's no player to ask, so it stays as laid out, to be seen and placed.
@@ -96,8 +95,7 @@ void UModularInputKeyWidget::Refresh()
 		return;
 	}
 
-	UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
-	UEnhancedInputLocalPlayerSubsystem* EnhancedInput = GetEnhancedInput();
+	const UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
 	const ECommonInputType InputType = CommonInput ? CommonInput->GetCurrentInputType() : ECommonInputType::MouseAndKeyboard;
 	const bool bDeviceShown = ShowOn == EModularInputKeyShowOn::AnyDevice
 		|| (ShowOn == EModularInputKeyShowOn::Gamepad && InputType == ECommonInputType::Gamepad)
@@ -106,25 +104,10 @@ void UModularInputKeyWidget::Refresh()
 	FKey Key;
 	FSlateBrush Brush;
 	bool bHasIcon = false;
-	if (InputAction && CommonInput && bDeviceShown)
+	if (CommonInput && bDeviceShown)
 	{
-		const FName GamepadName = CommonInput->GetCurrentGamepadName();
-
-		// Common UI's Back shows the key Back Icon Keys has for the device in use, such as the right mouse button, where the controller data
-		// has an icon for it.
-		const FKey BackIconKey = IsBackAction() ? ModularUI::GetBackIconKey(InputType) : FKey();
-		if (BackIconKey.IsValid() && UCommonInputPlatformSettings::Get()->TryGetInputBrush(Brush, BackIconKey, InputType, GamepadName))
-		{
-			Key = BackIconKey;
-			bHasIcon = true;
-		}
-		// Otherwise the first key bound for the device in use: a gamepad's own keys, or else the keyboard's and the mouse's. A touch screen
-		// has none.
-		else if (EnhancedInput)
-		{
-			Key = ModularUI::FindKeyForInputType(EnhancedInput->QueryKeysMappedToAction(InputAction), InputType);
-			bHasIcon = Key.IsValid() && UCommonInputPlatformSettings::Get()->TryGetInputBrush(Brush, Key, InputType, GamepadName);
-		}
+		Key = GivenKey.IsValid() ? GivenKey : ModularUI::FindKeyToShow(GetOwningLocalPlayer(), InputAction);
+		bHasIcon = ModularUI::GetKeyIcon(*CommonInput, Key, Brush);
 	}
 	if (bHasIcon && KeyIcon)
 	{

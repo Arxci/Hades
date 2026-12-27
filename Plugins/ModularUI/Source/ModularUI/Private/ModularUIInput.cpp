@@ -1,20 +1,27 @@
 ﻿#include "ModularUIInput.h"
 
+#include "CommonInputBaseTypes.h"
 #include "CommonInputSettings.h"
+#include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
 #include "Components/Widget.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EnhancedActionKeyMapping.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "HAL/IConsoleManager.h"
 #include "ICommonInputModule.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/UIActionBinding.h"
 #include "InputAction.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
 #include "InputTriggers.h"
 #include "PlayerMappableKeySettings.h"
+#include "Styling/SlateBrush.h"
 #include "UObject/ObjectKey.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 
@@ -150,6 +157,96 @@ namespace ModularUI
 			}
 		}
 
+		UEnhancedInputLocalPlayerSubsystem* GetEnhancedInput(const ULocalPlayer* LocalPlayer)
+		{
+			return LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+		}
+
+		/** What the action gets from a mapping's key while it's fully pressed, as far as which way it goes: (1, 0, 0), turned and flipped as its modifiers say. */
+		FVector GetPressedValue(const FEnhancedActionKeyMapping& Mapping, const UInputAction& InputAction)
+		{
+			// Only the modifiers that turn or flip a value. The rest don't change which way a key goes, and some keep what they were last given.
+			FInputActionValue Value(FVector::ForwardVector);
+			const auto Apply = [&Value](const TArray<TObjectPtr<UInputModifier>>& Modifiers)
+			{
+				for (const UInputModifier* Modifier : Modifiers)
+				{
+					if (Modifier && (Modifier->IsA<UInputModifierSwizzleAxis>() || Modifier->IsA<UInputModifierNegate>() || Modifier->IsA<UInputModifierScalar>()))
+					{
+						Value = Modifier->ModifyRaw(nullptr, Value, 0.0f);
+					}
+				}
+			};
+			Apply(Mapping.Modifiers);
+			Apply(InputAction.Modifiers);
+			return Value.Get<FVector>();
+		}
+
+		/** Get Pressed Value for each key mapped to the action, as far as Enhanced Input tells: it keeps the mappings in use to itself. */
+		TMap<FKey, FVector> GetPressedValues(const UEnhancedInputLocalPlayerSubsystem& EnhancedInput, const UInputAction& InputAction)
+		{
+			TMap<FKey, FVector> Values;
+			const auto Add = [&Values, &InputAction](const FEnhancedActionKeyMapping& Mapping)
+			{
+				if (Mapping.Action == &InputAction && !Values.Contains(Mapping.Key))
+				{
+					Values.Add(Mapping.Key, GetPressedValue(Mapping, InputAction));
+				}
+			};
+
+			// Those players can rebind, with the keys they have now.
+			for (const FEnhancedActionKeyMapping& Mapping : EnhancedInput.GetAllPlayerMappableActionKeyMappings())
+			{
+				Add(Mapping);
+			}
+
+			// The rest from the contexts in use, whose keys nothing changes.
+			if (const UEnhancedInputUserSettings* UserSettings = EnhancedInput.GetUserSettings())
+			{
+				const UEnhancedPlayerMappableKeyProfile* Profile = UserSettings->GetActiveKeyProfile();
+				const FString ProfileId = Profile ? Profile->GetProfileIdString() : FString();
+				for (const UInputMappingContext* Context : UserSettings->GetRegisteredInputMappingContexts())
+				{
+					if (Context && EnhancedInput.HasMappingContext(Context))
+					{
+						for (const FEnhancedActionKeyMapping& Mapping : Context->GetMappingsForProfile(ProfileId))
+						{
+							Add(Mapping);
+						}
+					}
+				}
+			}
+			return Values;
+		}
+
+		/** The ways a value goes, in the order their keys show: up, left, down, right, forward along Z, and back. */
+		constexpr int32 NumWays = 6;
+
+		int32 GetWay(const FVector& Value)
+		{
+			const FVector Size = Value.GetAbs();
+			if (Size.Z > Size.X && Size.Z > Size.Y)
+			{
+				return Value.Z > 0.0 ? 4 : 5;
+			}
+			if (Size.Y > Size.X)
+			{
+				return Value.Y > 0.0 ? 0 : 2;
+			}
+			return Value.X < 0.0 ? 1 : 3;
+		}
+
+		int32 GetOppositeWay(int32 Way)
+		{
+			return Way >= 4 ? 9 - Way : (Way + 2) % 4;
+		}
+
+		/** Whether one key goes both ways along its axis, such as the mouse wheel. A trigger is an axis too, and only goes one way. */
+		bool GoesBothWays(const FKey& Key)
+		{
+			return Key.IsAxis1D() && Key != EKeys::Gamepad_LeftTriggerAxis && Key != EKeys::Gamepad_RightTriggerAxis;
+		}
+
 		FAutoConsoleCommandWithWorld InputStatusCommand(
 			TEXT("ModularUI.Input.Status"),
 			TEXT("Logs each local player's UI actions that take input now: the widget that bound each, its keys on keyboard and mouse and on gamepad, its name in action bars, whether it's a hold, and whether players can rebind it."),
@@ -200,6 +297,157 @@ namespace ModularUI
 	FKey GetBackIconKey(ECommonInputType InputType)
 	{
 		return FindKeyForInputType(GetDefault<UModularUISettings>()->BackIconKeys, InputType);
+	}
+
+	bool IsBackAction(const UInputAction* InputAction)
+	{
+		return InputAction && IsEnhancedInputSupportEnabled() && InputAction == ICommonInputModule::GetSettings().GetEnhancedInputBackAction();
+	}
+
+	bool GetKeyIcon(const UCommonInputSubsystem& CommonInput, const FKey& Key, FSlateBrush& OutIcon)
+	{
+		return Key.IsValid() && UCommonInputPlatformSettings::Get()->TryGetInputBrush(OutIcon, Key, CommonInput.GetCurrentInputType(), CommonInput.GetCurrentGamepadName());
+	}
+
+	FKey FindKeyToShow(const ULocalPlayer* LocalPlayer, const UInputAction* InputAction)
+	{
+		const UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer);
+		if (!InputAction || !CommonInput)
+		{
+			return FKey();
+		}
+		const ECommonInputType InputType = CommonInput->GetCurrentInputType();
+		FSlateBrush Icon;
+
+		// Common UI's Back shows the key Back Icon Keys has for the device in use, such as the right mouse button, where the controller data
+		// has an icon for it.
+		const FKey BackIconKey = IsBackAction(InputAction) ? GetBackIconKey(InputType) : FKey();
+		if (GetKeyIcon(*CommonInput, BackIconKey, Icon))
+		{
+			return BackIconKey;
+		}
+
+		// Otherwise the first key bound for the device in use: a gamepad's own keys, or else the keyboard's and the mouse's. A touch screen
+		// has none.
+		const UEnhancedInputLocalPlayerSubsystem* EnhancedInput = GetEnhancedInput(LocalPlayer);
+		const FKey Key = EnhancedInput ? FindKeyForInputType(EnhancedInput->QueryKeysMappedToAction(InputAction), InputType) : FKey();
+		return GetKeyIcon(*CommonInput, Key, Icon) ? Key : FKey();
+	}
+
+	TArray<FKey> PickKeysToShow(TConstArrayView<FMappedKey> Keys, EInputActionValueType ValueType)
+	{
+		TArray<FKey> Picked;
+		if (Keys.IsEmpty())
+		{
+			return Picked;
+		}
+		if (ValueType == EInputActionValueType::Boolean || Keys[0].Key.IsAxis2D())
+		{
+			Picked.Add(Keys[0].Key);
+			return Picked;
+		}
+
+		// Up, left, down and right are only an order for a value with more than one axis: a single axis goes left and right.
+		const int32 NumAxes = static_cast<int32>(ValueType);
+		const bool bKnown = !Keys.ContainsByPredicate([](const FMappedKey& Mapped) { return !Mapped.Value.IsSet(); });
+		FKey ByWay[NumWays];
+		uint32 Taken = 0;
+		for (const FMappedKey& Mapped : Keys)
+		{
+			if (Mapped.Key.IsAxis2D())
+			{
+				continue;
+			}
+			if (!bKnown)
+			{
+				if (Picked.Num() < NumAxes * 2)
+				{
+					Picked.Add(Mapped.Key);
+				}
+				continue;
+			}
+
+			const int32 Way = GetWay(Mapped.Value.GetValue());
+			if (Taken & (1u << Way))
+			{
+				continue;
+			}
+			Taken |= 1u << Way;
+			if (GoesBothWays(Mapped.Key))
+			{
+				Taken |= 1u << GetOppositeWay(Way);
+			}
+			ByWay[Way] = Mapped.Key;
+			if (NumAxes == 1)
+			{
+				Picked.Add(Mapped.Key);
+			}
+		}
+		if (bKnown && NumAxes > 1)
+		{
+			for (const FKey& Key : ByWay)
+			{
+				if (Key.IsValid())
+				{
+					Picked.Add(Key);
+				}
+			}
+		}
+		return Picked;
+	}
+
+	TArray<FKey> FindKeysToShow(const ULocalPlayer* LocalPlayer, const UInputAction* InputAction)
+	{
+		TArray<FKey> Keys;
+		if (!InputAction)
+		{
+			return Keys;
+		}
+
+		// One key for an action that's only pressed or not, and for Back.
+		if (InputAction->ValueType == EInputActionValueType::Boolean || IsBackAction(InputAction))
+		{
+			const FKey Key = FindKeyToShow(LocalPlayer, InputAction);
+			if (Key.IsValid())
+			{
+				Keys.Add(Key);
+			}
+			return Keys;
+		}
+
+		const UCommonInputSubsystem* CommonInput = UCommonInputSubsystem::Get(LocalPlayer);
+		const UEnhancedInputLocalPlayerSubsystem* EnhancedInput = GetEnhancedInput(LocalPlayer);
+		if (!CommonInput || !EnhancedInput)
+		{
+			return Keys;
+		}
+		const TMap<FKey, FVector> Values = GetPressedValues(*EnhancedInput, *InputAction);
+		TArray<FMappedKey> Mapped;
+		for (const FKey& Key : EnhancedInput->QueryKeysMappedToAction(InputAction))
+		{
+			if (IsKeyForInputType(Key, CommonInput->GetCurrentInputType()))
+			{
+				const FVector* Value = Values.Find(Key);
+				Mapped.Add({ Key, Value ? TOptional<FVector>(*Value) : TOptional<FVector>() });
+			}
+		}
+		Keys = PickKeysToShow(Mapped, InputAction->ValueType);
+		Keys.RemoveAll([CommonInput](const FKey& Key)
+		{
+			FSlateBrush Icon;
+			return !GetKeyIcon(*CommonInput, Key, Icon);
+		});
+		return Keys;
+	}
+
+	float GetLastUsedTime(const ULocalPlayer* LocalPlayer, const UInputAction* InputAction)
+	{
+		const UEnhancedInputLocalPlayerSubsystem* EnhancedInput = GetEnhancedInput(LocalPlayer);
+		const UEnhancedPlayerInput* PlayerInput = EnhancedInput ? EnhancedInput->GetPlayerInput() : nullptr;
+		const FInputActionInstance* Instance = PlayerInput && InputAction ? PlayerInput->FindActionInstanceData(InputAction) : nullptr;
+
+		// Enhanced Input starts it at 0.
+		return Instance && Instance->GetLastTriggeredWorldTime() > 0.0f ? Instance->GetLastTriggeredWorldTime() : -1.0f;
 	}
 
 	FBindUIActionArgs MakeBindArgs(const UInputAction* InputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate& OnExecuteAction)

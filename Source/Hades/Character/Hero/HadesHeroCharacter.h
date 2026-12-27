@@ -95,7 +95,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Inventory")
 	TObjectPtr<UHadesQuickSlotComponent> QuickSlotComponent;
 
-	/** The heart the condition panel and the low-health look share, the low-health look's post-processing, and the heal prompt. */
+	/** The heart the condition panel and the low-health look share, and the low-health look's post-processing. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Character|Condition")
 	TObjectPtr<UHadesConditionComponent> ConditionComponent;
 

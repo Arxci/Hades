@@ -10,14 +10,14 @@
 #include "ModularMessageEntryWidget.generated.h"
 
 class UImage;
-class UModularInputKeyWidget;
+class UModularMessageKeyBar;
 class UModularWipeBox;
 class UTextBlock;
 class UWidgetAnimation;
 
 
 /**
- * One message in a Modular Message Feed, such as a toast or a banner: its title, text, icon, count and key, each in a named widget, each
+ * One message in a Modular Message Feed, such as an item picked up: its title, text, icon, count and keys, each in a named widget, each
  * collapsed while the message has nothing for it. It comes in with Show Transition, Show Animation and a wipe of Title Wipe, and goes with
  * Hide Transition, or the show reversed, and Hide Animation.
  */
@@ -35,7 +35,8 @@ public:
 
 	const FModularMessage& GetShownMessage() const { return Message; }
 
-	void PlayShow();
+	/** Comes in, moved on by Ticker. */
+	void PlayShow(FTSTicker& Ticker);
 	void PlayHide(TFunction<void()>&& OnHidden);
 	bool IsHiding() const { return Motion.IsHiding(); }
 
@@ -74,9 +75,9 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Message", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CountText;
 
-	/** The key of the message's Input Action, such as the key that picks an item up. */
+	/** The message's Input Keys, each with what it does, such as the key that picks an item up. Collapsed while there's none to show. */
 	UPROPERTY(BlueprintReadOnly, Category = "Message", meta = (BindWidgetOptional))
-	TObjectPtr<UModularInputKeyWidget> KeyWidget;
+	TObjectPtr<UModularMessageKeyBar> KeyBar;
 
 	/** What Count Text says. {Count} is the message's count, such as x{Count}. */
 	UPROPERTY(EditAnywhere, Category = "Message")
@@ -104,12 +105,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Transition", meta = (EditCondition = "!bHideReversesShow", EditConditionHides))
 	FModularUITransition HideTransition;
 
-	/** Played as the entry shows. Name an animation ShowAnimation to use one. */
-	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	/**
+	 * Played from the start as the entry shows, whatever the message's Duration: one that ends with the entry faded out takes it off the
+	 * screen then, even one that stays until it's hidden. Name an animation ShowAnimation to use one.
+	 */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Message Entry", meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> ShowAnimation;
 
 	/** Played as the entry goes, which waits for it. Without one, Show Animation plays backwards when Hide Reverses Show is on. */
-	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Message Entry", meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> HideAnimation;
 
 public:

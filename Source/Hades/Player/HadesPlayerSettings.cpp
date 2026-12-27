@@ -143,9 +143,13 @@ namespace
 		TEXT("The player's Quick Slots setting: Off, WhenUsed or Always. Nothing logs it."), &UHadesPlayerSettings::GetQuickSlots, &UHadesPlayerSettings::SetQuickSlots);
 
 	FAutoConsoleCommandWithWorldAndArgs HintsCommand = MakeSwitchCommand(TEXT("Hades.Hints"), TEXT("Hints"),
-		TEXT("The player's Hints setting, for teaching prompts such as the heal prompt: On or Off. Nothing logs it."), TEXT("On"), TEXT("Off"),
+		TEXT("The player's Hints setting, for hints such as the key that heals: On or Off. Nothing logs it."), TEXT("On"), TEXT("Off"),
 		[](const UHadesPlayerSettings& Settings) { return Settings.GetShowHints(); },
 		[](UHadesPlayerSettings& Settings, bool bShow) { Settings.SetShowHints(bShow); });
+
+	FAutoConsoleCommandWithWorldAndArgs MessageTimeCommand = MakeNumberCommand(TEXT("Hades.MessageTime"), TEXT("Message Time"),
+		TEXT("The player's Message Time setting, how many times as long as usual messages stay: a number from 1 to 10. Nothing logs it."),
+		&UHadesPlayerSettings::GetMessageTime, &UHadesPlayerSettings::SetMessageTime);
 
 	FAutoConsoleCommandWithWorldAndArgs ScreenEffectsCommand = MakeNumberCommand(TEXT("Hades.ScreenEffects"), TEXT("Screen Effects"),
 		TEXT("The player's Screen Effects setting, for effects such as the low-health look: a number from 0 to 1. Nothing logs it."),
@@ -217,6 +221,7 @@ void UHadesPlayerSettings::HandlePostLoad()
 	Super::HandlePostLoad();
 
 	// A save of an earlier version can have a number that this one doesn't allow anymore.
+	SetMessageTime(MessageTime);
 	SetScreenEffects(ScreenEffects);
 	SetCameraShake(CameraShake);
 	SetCrosshairSize(CrosshairSize);
@@ -295,6 +300,11 @@ void UHadesPlayerSettings::SetQuickSlots(EHadesHUDVisibility NewQuickSlots)
 void UHadesPlayerSettings::SetShowHints(bool bShow)
 {
 	Change(bShowHints, bShow);
+}
+
+void UHadesPlayerSettings::SetMessageTime(float NewMessageTime)
+{
+	Change(MessageTime, FMath::Clamp(NewMessageTime, 1.0f, 10.0f));
 }
 
 void UHadesPlayerSettings::SetScreenEffects(float NewScreenEffects)

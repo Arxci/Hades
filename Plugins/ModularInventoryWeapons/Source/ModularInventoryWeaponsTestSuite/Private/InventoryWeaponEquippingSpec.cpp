@@ -132,6 +132,60 @@ void FInventoryWeaponEquippingSpec::Define()
 			World->ExpectOut(TEXT("Once the pieces are there"), TEXT("Pistol Drawing"));
 		});
 
+		It("tells when its pieces are there: as it's equipped, or once they have loaded", [this]()
+		{
+			TArray<FString> Heard;
+			const auto Hear = [this, &Heard](const TCHAR* Event) { World->Component->ReactOnce(Event, [&Heard, Event]() { Heard.Add(Event); }); };
+			World->AddPiece(*World->Knife);
+			Hear(TEXT("Knife item shown"));
+			Hear(TEXT("Knife item equipped"));
+			World->Equip(World->Give(World->Knife));
+			World->RunFrame();
+			TestEqual(TEXT("One that doesn't have to load"), FString::Join(Heard, TEXT(", ")), TEXT("Knife item equipped, Knife item shown"));
+
+			Heard.Reset();
+			World->AddPiece(*World->Rifle).Asset = World->FindUnloadedAsset();
+			Hear(TEXT("Rifle item shown"));
+			Hear(TEXT("Rifle item equipped"));
+			World->Equip(World->Give(World->Rifle));
+			World->Run(0.2f);
+			TestEqual(TEXT("One that still loads"), FString::Join(Heard, TEXT(", ")), TEXT("Rifle item equipped"));
+			World->FinishLoading();
+			TestEqual(TEXT("Once it has loaded"), FString::Join(Heard, TEXT(", ")), TEXT("Rifle item equipped, Rifle item shown"));
+		});
+
+		It("is where its Draw begins as soon as its pieces are there, and never in its own place first", [this]()
+		{
+			FModularWeaponTimedPose Below;
+			Below.Move.Z = -50.0;
+			World->GetAsset(World->Pistol).Draw.Motion.Poses = { Below };
+			World->AddPiece(*World->Pistol).Asset = World->FindUnloadedAsset();
+			const FInventoryItemHandle Pistol = World->Give(World->Pistol);
+			World->Equip(Pistol);
+			World->Run(0.2f);
+
+			World->FinishLoading();
+			World->ExpectOut(TEXT("Before the next frame"), TEXT("Pistol Drawing"));
+			TestEqual(TEXT("Where its muzzle is then"), World->GetWeapon(Pistol).GetWeaponSocketTransform(TEXT("Muzzle")).GetLocation(), FVector(60.0, 0.0, -50.0), 0.01f);
+		});
+
+		It("waits where its Draw begins when its pieces are there before the rest of it has loaded", [this]()
+		{
+			FModularWeaponTimedPose Below;
+			Below.Move.Z = -50.0;
+			UModularWeaponDefinition& Asset = World->GetAsset(World->Pistol);
+			Asset.Draw.Motion.Poses = { Below };
+			World->GetAttack(Asset).Animation.WeaponAnimation = World->FindUnloadedAsset().ToSoftObjectPath();
+			World->AddPiece(*World->Pistol);
+			const FInventoryItemHandle Pistol = World->Give(World->Pistol);
+			World->Equip(Pistol);
+			World->RunFrame();
+
+			TestEqual(TEXT("Pieces while the rest loads"), World->Equipment->GetSpawnedPieces(Pistol).Num(), 1);
+			TestFalse(TEXT("The Draw starts while the rest loads"), World->Component->TakeEvents().Contains(TEXT("Pistol drawn")));
+			TestEqual(TEXT("Where its muzzle is then"), World->GetWeapon(Pistol).GetWeaponSocketTransform(TEXT("Muzzle")).GetLocation(), FVector(60.0, 0.0, -50.0), 0.01f);
+		});
+
 		It("is out when it's equipped, unequipped and equipped again in one frame", [this]()
 		{
 			const FInventoryItemHandle Pistol = World->Give(World->Pistol);
@@ -310,7 +364,7 @@ void FInventoryWeaponEquippingSpec::Define()
 	Describe("A player who is destroyed by someone who hears of a switch", [this]()
 	{
 		// What comes after an event has to find that the components are gone.
-		for (const TCHAR* Event : { TEXT("switches to Knife"), TEXT("Pistol put away"), TEXT("Pistol item unequipped"), TEXT("Knife item equipped"), TEXT("Knife equipped"), TEXT("Knife drawn") })
+		for (const TCHAR* Event : { TEXT("switches to Knife"), TEXT("Pistol put away"), TEXT("Pistol item unequipped"), TEXT("Knife item equipped"), TEXT("Knife equipped"), TEXT("Knife drawn"), TEXT("Knife item shown") })
 		{
 			It(FString::Printf(TEXT("is gone after \"%s\", and nothing goes on"), Event), [this, Event]()
 			{

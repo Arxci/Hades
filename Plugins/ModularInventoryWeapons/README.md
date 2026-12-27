@@ -131,7 +131,8 @@ Put a number in one place, not in both. The item is the better place for what di
 | Rounds, durability, fuel | The item's own tag values, so they stay with it when it's dropped, and a save that keeps the item keeps them |
 | Level | The item's `Inventory.Item.Level` |
 | Tags | The weapon asset's, and the item's with those of its attachments, such as a suppressor's |
-| Meshes and anim layers | The item's cosmetics. Leave the weapon asset's Look empty |
+| Meshes and anim layers | The item's cosmetics. Leave the weapon asset's Look empty. A **Motion** in the weapon asset moves those meshes |
+| The Animation Blueprint of its mesh, such as for a slide that stays back | The item's cosmetics: **Anim Class** of the Skeletal Mesh piece |
 | Heat | The weapon. It isn't saved |
 
 A new gun is found with the `Item.Stat.Rounds` of its definition, or else the one in the weapon asset's Stats, or else full.

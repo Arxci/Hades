@@ -21,8 +21,9 @@ class UModularAutoHideBox;
  * They only work while the HUD is the top of what's open, as in gameplay: each screen they open binds its own keys to close it, in its
  * Close Input Actions, and the Crafting tab's in its Shortcut Input Action.
  * Its input config defaults to Game and Menu: with Game alone, Common UI ignores those actions.
- * Lay a Modular Message Feed for UI.Message.Toast in it to name each item the player takes from a pickup. The HUD hides while menus pause the
- * game, and the toasts with it, while their time runs on.
+ * Lay a Modular Message Feed in it for each kind of message that belongs to play: hints on UI.Message.Hint, items taken on UI.Message.Pickup
+ * and objectives on UI.Message.Objective. The HUD hides while menus pause the game, and those with it. Notices on UI.Message.Notice go in the
+ * root layout instead, over the menus, as the inventory sends some too.
  * The quick slots and the ammo counter come and go, each in a Modular Auto Hide Box: Quick Slot Box and Ammo Counter Box. How they come, how
  * long they stay and how they go is set on the boxes. The player's Quick Slots and Ammo Counter settings can keep either on screen, or off it.
  * Center Dot is the dot of a player who wants one all the time.

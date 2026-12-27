@@ -5,27 +5,20 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
-#include "Engine/Engine.h"
-#include "Engine/LocalPlayer.h"
-#include "GameFramework/PlayerController.h"
 #include "Misc/AutomationTest.h"
-#include "Tests/AutomationCommon.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
-#include "Hades/Player/HadesPlayerSettings.h"
-#include "Hades/Player/HadesPlayerSettingsSubsystem.h"
+#include "Hades/Tests/HadesTestPlayer.h"
 #include "Hades/UI/HUD/HadesAmmoCounterWidget.h"
 #include "Hades/UI/HUD/HadesCrosshairWidget.h"
 
 #include "Widgets/ModularAutoHideBox.h"
 
 BEGIN_DEFINE_SPEC(FHadesHUDSpec, "Hades.HUD", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
-	TUniquePtr<FTestWorldWrapper> World;
-	TStrongObjectPtr<ULocalPlayer> LocalPlayer;
-	APlayerController* Player = nullptr;
+	TUniquePtr<THadesTestPlayer<APlayerController>> Player;
 
-	/** What the HUD goes by. They have nowhere to save to, so these tests never touch the settings of whoever runs them. */
+	/** What the HUD goes by. */
 	UHadesPlayerSettings* Settings = nullptr;
 
 	TStrongObjectPtr<UHadesHUDLayout> HUD;
@@ -74,29 +67,14 @@ void FHadesHUDSpec::Define()
 {
 	BeforeEach([this]()
 	{
-		World = MakeUnique<FTestWorldWrapper>();
-		if (!TestTrue(TEXT("The test has a world"), World->CreateTestWorld(EWorldType::Game) && World->BeginPlayInTestWorld()))
-		{
-			return;
-		}
-
-		LocalPlayer.Reset(NewObject<ULocalPlayer>(GEngine));
-		LocalPlayer->PlayerAdded(nullptr, PLATFORMUSERID_NONE);
-		Settings = NewObject<UHadesPlayerSettings>(LocalPlayer.Get());
-		FindFProperty<FObjectProperty>(UHadesPlayerSettingsSubsystem::StaticClass(), TEXT("Settings"))
-			->SetObjectPropertyValue_InContainer(LocalPlayer->GetSubsystem<UHadesPlayerSettingsSubsystem>(), Settings);
-
-		// It has no viewport, so the controller's tick, which reads input from there, stays off.
-		Player = World->GetTestWorld()->SpawnActor<APlayerController>();
-		Player->SetActorTickEnabled(false);
-		Player->Player = LocalPlayer.Get();
-		LocalPlayer->PlayerController = Player;
+		Player = MakeUnique<THadesTestPlayer<APlayerController>>(*this);
+		Settings = Player->Settings;
 
 		{
 			FScopedAllowAbstractClassAllocation AllowAbstract;
-			HUD.Reset(NewObject<UHadesHUDLayout>(World->GetTestWorld()));
+			HUD.Reset(NewObject<UHadesHUDLayout>(&Player->GetWorld()));
 		}
-		HUD->SetPlayerContext(FLocalPlayerContext(Player));
+		HUD->SetPlayerContext(FLocalPlayerContext(Player->Controller));
 		HUD->WidgetTree = NewObject<UWidgetTree>(HUD.Get());
 		UOverlay* Root = NewObject<UOverlay>(HUD->WidgetTree);
 		HUD->WidgetTree->RootWidget = Root;
@@ -112,13 +90,7 @@ void FHadesHUDSpec::Define()
 		// The widgets hold on to the world, so they go first.
 		Screen.Reset();
 		HUD.Reset();
-		Player->Player = nullptr;
-		LocalPlayer->PlayerController = nullptr;
-		LocalPlayer->PlayerRemoved();
-		LocalPlayer.Reset();
-		World->DestroyTestWorld(true);
-		World->ForwardErrorMessages(this);
-		World.Reset();
+		Player.Reset();
 	});
 
 	It("tints the crosshair and the center dot with the player's color", [this]()

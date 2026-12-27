@@ -12,11 +12,12 @@
 class APlayerController;
 class UCommonActivatableWidget;
 class UImage;
+class UModularHint;
 class USizeBox;
 class UWidget;
 
 
-/** Modular UI's helpers for Blueprint: layers and messages from a player controller, and small widget utilities. */
+/** Modular UI's helpers for Blueprint: layers, messages and hints from a player controller, and small widget utilities. */
 UCLASS()
 class MODULARUI_API UModularUIFunctionLibrary : public UBlueprintFunctionLibrary
 {
@@ -39,13 +40,30 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Messages")
 	static void ShowMessage(APlayerController* PlayerController, const FModularMessage& Message);
 
-	/** Shows a line of text to the player on a channel, such as UI.Message.Hint. Duration below 0 uses each feed's. */
-	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Messages")
+	/** Shows a line of text to the player on a channel, such as UI.Message.Notice. Duration below 0 uses each feed's. */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Messages", meta = (AutoCreateRefTerm = "Text"))
 	static void ShowMessageText(APlayerController* PlayerController, UPARAM(meta = (Categories = "UI.Message")) FGameplayTag Channel, const FText& Text, float Duration = -1.0f);
 
 	/** Hides the player's message with the key on the channel. */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Messages")
 	static void HideMessage(APlayerController* PlayerController, UPARAM(meta = (Categories = "UI.Message")) FGameplayTag Channel, FName Key);
+
+	// Hints
+	/**
+	 * Shows the hint now, such as from a trigger the player walks into. A more urgent hint still goes first, the player still needs its Show
+	 * While, and one with Once stays away after the player has used its keys. One that can't show now isn't kept for later, such as while
+	 * hints are off. Needs a Modular Hint Component on the player controller.
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Hints")
+	static void ShowHint(APlayerController* PlayerController, const UModularHint* Hint);
+
+	/** Takes the hint off, such as once the player has left the trigger that showed it. */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Hints")
+	static void HideHint(APlayerController* PlayerController, const UModularHint* Hint);
+
+	/** Fills a gap in the hint's words from now on, such as Item for "Use {Item}". */
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Modular UI|Hints", meta = (AutoCreateRefTerm = "Text"))
+	static void SetHintText(APlayerController* PlayerController, const UModularHint* Hint, FName Gap, const FText& Text);
 
 	// Highlight
 	/**

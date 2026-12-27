@@ -43,7 +43,7 @@ void UHadesInventoryComponent::BeginPlay()
 
 void UHadesInventoryComponent::HandleCapacityUpgraded(UInventoryComponent* Inventory, FGameplayTag ContainerTag, const UInventoryItemDefinition* Upgrade)
 {
-	AHadesPlayerController::ShowMessageTo(GetOwner(), FText::Format(LOCTEXT("InventoryGrew", "{0}: you can carry more."), Upgrade ? Upgrade->DisplayName : FText::GetEmpty()));
+	AHadesPlayerController::ShowNoticeTo(GetOwner(), FText::Format(LOCTEXT("InventoryGrew", "{0}: you can carry more."), Upgrade ? Upgrade->DisplayName : FText::GetEmpty()));
 }
 
 // Hands
@@ -182,7 +182,7 @@ bool UHadesInventoryComponent::CombineItems(FInventoryItemHandle Item, FInventor
 			return true;
 		}
 		const bool bFull = GetLoadedRounds(Gun) >= GetCapacity(Gun);
-		AHadesPlayerController::ShowMessageTo(GetOwner(), bFull ? LOCTEXT("GunFull", "It's already fully loaded.") : LOCTEXT("CantLoad", "You can't load that right now."));
+		AHadesPlayerController::ShowNoticeTo(GetOwner(), bFull ? LOCTEXT("GunFull", "It's already fully loaded.") : LOCTEXT("CantLoad", "You can't load that right now."));
 		return false;
 	}
 
@@ -191,7 +191,7 @@ bool UHadesInventoryComponent::CombineItems(FInventoryItemHandle Item, FInventor
 	UInventoryRecipe* Recipe = Item != Other ? FindRecipeMadeFrom(CombineRecipes, Ingredients, FGameplayTagContainer()) : nullptr;
 	if (!Recipe)
 	{
-		AHadesPlayerController::ShowMessageTo(GetOwner(), LOCTEXT("CantCombine", "Those can't be combined."));
+		AHadesPlayerController::ShowNoticeTo(GetOwner(), LOCTEXT("CantCombine", "Those can't be combined."));
 		return false;
 	}
 
@@ -201,7 +201,7 @@ bool UHadesInventoryComponent::CombineItems(FInventoryItemHandle Item, FInventor
 	{
 		return true;
 	}
-	AHadesPlayerController::ShowMessageTo(GetOwner(), Error == EInventoryError::NoSpace
+	AHadesPlayerController::ShowNoticeTo(GetOwner(), Error == EInventoryError::NoSpace
 		? LOCTEXT("NoRoomToCombine", "Not enough space.")
 		: LOCTEXT("CantCombineNow", "You can't combine those right now."));
 	return false;

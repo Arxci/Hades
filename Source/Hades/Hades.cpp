@@ -38,13 +38,12 @@ public:
 	{
 		TArray<FCoreRedirect> Redirects;
 
-		// Foundation widgets, messages and world markers, now Modular UI's.
+		// Foundation widgets and world markers, now Modular UI's.
 		AddMovedClass(Redirects, TEXT("HadesActivatableWidget"), TEXT("ModularUI"), TEXT("ModularActivatableWidget"));
 		AddMovedClass(Redirects, TEXT("HadesInputKeyWidget"), TEXT("ModularUI"), TEXT("ModularInputKeyWidget"));
 		AddMovedClass(Redirects, TEXT("HadesMenuButton"), TEXT("ModularUI"), TEXT("ModularButton"));
 		AddMovedClass(Redirects, TEXT("HadesTabButton"), TEXT("ModularUI"), TEXT("ModularTabButton"));
 		AddMovedClass(Redirects, TEXT("HadesTabListWidget"), TEXT("ModularUI"), TEXT("ModularTabListWidget"));
-		AddMovedClass(Redirects, TEXT("HadesMessageWidget"), TEXT("ModularUI"), TEXT("ModularMessageFeed"));
 		AddMovedClass(Redirects, TEXT("HadesUIUtility"), TEXT("ModularUI"), TEXT("ModularUIFunctionLibrary"));
 		AddMovedClass(Redirects, TEXT("HadesWorldMarker"), TEXT("ModularUI"), TEXT("ModularWorldMarker"));
 		AddMovedClass(Redirects, TEXT("HadesWorldMarkerLayer"), TEXT("ModularUI"), TEXT("ModularWorldMarkerLayer"));

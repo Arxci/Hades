@@ -54,7 +54,7 @@ class MODULARUI_API UModularButton : public UCommonButtonBase
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category = "Modular Button")
+	UFUNCTION(BlueprintCallable, Category = "Modular Button", meta = (AutoCreateRefTerm = "InText"))
 	void SetLabelText(const FText& InText);
 
 	UFUNCTION(BlueprintPure, Category = "Modular Button")
@@ -65,7 +65,7 @@ public:
 	void SetIconTexture(UTexture2D* InTexture);
 
 	/** What the button does, for the Description Text of the screen it's on. Updates it at once while the button is highlighted. */
-	UFUNCTION(BlueprintCallable, Category = "Modular Button")
+	UFUNCTION(BlueprintCallable, Category = "Modular Button", meta = (AutoCreateRefTerm = "InDescription"))
 	void SetDescription(const FText& InDescription);
 
 	UFUNCTION(BlueprintPure, Category = "Modular Button")

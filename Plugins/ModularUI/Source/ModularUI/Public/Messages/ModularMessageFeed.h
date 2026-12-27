@@ -14,7 +14,7 @@
 #include "ModularMessageFeed.generated.h"
 
 class UImage;
-class UModularInputKeyWidget;
+class UModularMessageKeyBar;
 class UModularWipeBox;
 class UPanelWidget;
 class USizeBox;
@@ -26,9 +26,9 @@ class UWidgetAnimation;
 UENUM(BlueprintType)
 enum class EModularMessageFeedMode : uint8
 {
-	/** Several at once, each going by itself, such as toasts for items picked up. Past Max Shown, the oldest goes early. */
+	/** Several at once, each going by itself, such as items picked up. Past Max Shown, the oldest goes early. */
 	Stack,
-	/** One at a time, each once the last one has gone, so none is missed, such as new objectives. */
+	/** One at a time, each once the last one has gone, so none is missed, such as areas the player enters. */
 	Queue,
 	/** One at a time, a new one taking the place of the one shown at once, such as hints, or what the player is looking at. */
 	Replace
@@ -51,6 +51,13 @@ struct FModularShownMessage
 
 	TWeakObjectPtr<UModularMessageEntryWidget> Entry;
 	FTSTicker::FDelegateHandle Expiry;
+
+	/** On Message Shown is to be called for it, once the feed is on the screen. */
+	FTSTicker::FDelegateHandle Telling;
+
+	/** On Message Shown has been called for it. */
+	bool bTold = false;
+
 	bool bHiding = false;
 };
 
@@ -83,14 +90,15 @@ struct FModularMessagePlace
 
 
 /**
- * Shows the messages sent to its channels, such as toasts stacking up in a corner, a hint banner across the top of the screen, a large
- * heading for a new objective, or what the player is looking at near the bottom. Place one for each way your game shows messages, in the
- * HUD, or in the root layout to show over menus too, and give each its Channels.
+ * Shows the messages sent to its channels, such as items picked up stacking up at the side, which key reloads, a new objective across the
+ * top of the screen, or what the player is looking at near the bottom. Place one for each way your game shows messages, in the HUD, or in
+ * the root layout to show over menus too, and give each its Channels.
  * With an Entry Class, each message is an entry made in Entry Panel. Without one, the feed shows one message at a time in its own named
- * widgets, Title Text, Title Wipe, Message Text, Icon Image, Count Text and Key Widget, inside Message Panel.
- * Messages time out in real time, so they go while the game is paused too. One that stays until it's hidden, with a key and no time, such as
- * what the player is looking at, comes back after a newer message took its place and has gone, unless it was hidden meanwhile. With the log
- * category LogModularUI at Verbose, the log says as each message shows and goes, and why it goes.
+ * widgets, Title Text, Title Wipe, Message Text, Icon Image, Count Text and Key Bar, inside Message Panel.
+ * Messages time out in real time, so they go while the game is paused too, and behind a menu that hides the feed, unless Wait While Hidden
+ * is on. One that stays until it's hidden, with a key and no time, such as what the player is looking at, comes back after a newer message
+ * took its place and has gone, unless it was hidden meanwhile. With the log category LogModularUI at Verbose, the log says as each message
+ * shows and goes, and why it goes.
  */
 UCLASS(Abstract)
 class MODULARUI_API UModularMessageFeed : public UUserWidget
@@ -107,6 +115,12 @@ public:
 	void ReceiveMessage(const FModularMessage& Message);
 	void ReceiveHide(const FGameplayTag& Channel, FName Key);
 	void ReceiveClear(const FGameplayTag& Channel);
+
+	/** Whether the message stays here until it's hidden by its key: it has a key, and shows here with no time. */
+	bool IsLasting(const FModularMessage& Message) const;
+
+	/** Whether the message with the key is here: showing, going, waiting for its turn, or to come back once a newer one has gone. */
+	bool HasMessage(const FGameplayTag& Channel, FName Key) const;
 
 	/** Hides every message shown, and forgets those waiting. */
 	UFUNCTION(BlueprintCallable, Category = "Message Feed")
@@ -125,20 +139,24 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 #endif
 	//~ End UUserWidget Interface
 
-	/** A message started showing, or with Merged, a repeat merged into one showing, such as to play a sound. */
+	/**
+	 * A message started showing, or with Merged, a repeat merged into one showing, such as to play a sound. With Wait While Hidden, it's
+	 * called once the feed is on the screen, and not at all for a message that goes before that.
+	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Message Feed")
 	void OnMessageShown(const FModularMessage& Message, bool bMerged);
 
-	/** A message started to go. */
+	/** A message started to go, one that On Message Shown was called for. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Message Feed")
 	void OnMessageHidden(const FModularMessage& Message);
 
-	/** The channels it shows, and their children, such as UI.Message.Toast. Empty shows every channel. */
+	/** The channels it shows, and their children, such as UI.Message.Pickup. Empty shows every channel. */
 	UPROPERTY(EditAnywhere, Category = "Message Feed", meta = (Categories = "UI.Message"))
 	FGameplayTagContainer Channels;
 
@@ -152,6 +170,13 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Message Feed", meta = (ClampMin = "0", Units = "s"))
 	float DefaultDuration = 3.0f;
+
+	/**
+	 * While the feed is off the screen, such as behind a menu that hides the HUD, time stands still for its messages, and a new one comes in
+	 * once the feed is back. Off, their time runs on, so one can go without having been seen. One hidden meanwhile is gone either way.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Message Feed")
+	bool bWaitWhileHidden = false;
 
 	/**
 	 * A message the same as one showing joins it instead of showing again, such as a second herb picked up: its count adds up, and it shows
@@ -215,9 +240,9 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CountText;
 
-	/** The key of the message's Input Action. */
+	/** The message's Input Keys, each with what it does. Collapsed while there's none to show. */
 	UPROPERTY(BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetOptional))
-	TObjectPtr<UModularInputKeyWidget> KeyWidget;
+	TObjectPtr<UModularMessageKeyBar> KeyBar;
 
 	/** What Count Text says. {Count} is the message's count. */
 	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
@@ -242,12 +267,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "!bHideReversesShow", EditConditionHides))
 	FModularUITransition HideTransition;
 
-	/** Played from the start as each message shows. Name an animation ShowAnimation to use one. */
-	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	/**
+	 * Played from the start as each message shows, whatever its Duration: one that ends with the message faded out takes it off the screen
+	 * then, even one that stays until it's hidden. Name an animation ShowAnimation to use one.
+	 */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> ShowAnimation;
 
 	/** Played as a message goes, which waits for it. Name an animation HideAnimation to use one. */
-	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Message Feed|Single Message", meta = (BindWidgetAnimOptional))
 	TObjectPtr<UWidgetAnimation> HideAnimation;
 
 private:
@@ -260,11 +288,11 @@ private:
 	FShownMessage* FindRepeat(const FModularMessage& Message);
 	int32 CountShowing() const;
 
-	/** How long the message shows here: its own Duration, or Default Duration. 0 until it's hidden. */
+	/** How long the message shows here: its own Duration, or Default Duration, times the player's Message Time. 0 until it's hidden. */
 	float GetDuration(const FModularMessage& Message) const;
 
-	/** Whether it stays until it's hidden by its key: it has a key, and shows here with no time. */
-	bool IsLasting(const FModularMessage& Message) const;
+	/** What moves its messages on: with Wait While Hidden, its own ticker, which only runs while the feed is drawn, or else the core one. */
+	FTSTicker& GetTicker();
 
 	void Show(const FModularMessage& Message);
 	void Merge(FShownMessage& Into, const FModularMessage& Repeat);
@@ -277,6 +305,10 @@ private:
 	/** Once one has gone: the next waiting in a queue, or else one a newer message took the place of, as there's room. */
 	void ShowNextWaiting();
 	void StartExpiry(FShownMessage& Message);
+
+	/** Has On Message Shown called: at once, or with Wait While Hidden, as the feed is next drawn. */
+	void TellShown(FShownMessage& Message);
+	void CallOnMessageShown(int32 Id);
 
 	/** A newer message is taking the place of one showing: one that stays until hidden comes back once there's room again. */
 	void Displace(const FShownMessage& Message);
@@ -316,6 +348,9 @@ private:
 	TArray<FModularMessage> Waiting;
 
 	int32 NextId = 0;
+
+	/** With Wait While Hidden: runs in frames that draw the feed. */
+	FTSTicker DrawnTicker;
 
 	/** Messages that stay until hidden, which newer ones took the place of, the newest last, to come back once there's room. */
 	UPROPERTY(Transient)

@@ -3,17 +3,15 @@
 #include "CoreMinimal.h"
 
 #include "CommonPlayerController.h"
-#include "GameplayTagContainer.h"
 
 #include "HadesPlayerController.generated.h"
 
 class UCommonActivatableWidget;
+class UHadesHintComponent;
+class UHadesObjectiveComponent;
 class UInputMappingContext;
 class UInventoryComponent;
 class UModularWorldMarkerManagerComponent;
-
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHadesMessageSignature, const FText&, Message);
 
 
 UCLASS()
@@ -27,20 +25,16 @@ public:
 	virtual void ReceivedPlayer() override;
 
 	/**
-	 * Tells the player something, such as "It's locked.": a message on Message Channel, which the message feeds showing that channel show,
-	 * such as a banner across the screen. On Message fires too.
+	 * Tells the player what came of something they did, in a sentence, such as "It's locked.": a message on UI.Message.Notice, for the message
+	 * feeds showing that channel. The same one again while it shows only keeps it there for longer.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "UI")
-	void ShowMessage(const FText& Message);
+	UFUNCTION(BlueprintCallable, Category = "UI", meta = (AutoCreateRefTerm = "Notice"))
+	void ShowNotice(const FText& Notice);
 
-	/** Show Message on the controller of a player's pawn. Does nothing for other actors. */
-	static void ShowMessageTo(const AActor* PlayerPawn, const FText& Message);
+	/** Show Notice on the controller of a player's pawn. Does nothing for other actors. */
+	static void ShowNoticeTo(const AActor* PlayerPawn, const FText& Notice);
 
 	UInventoryComponent* GetItemBoxInventory() const { return ItemBoxInventory; }
-
-	/** Show Message was called, for anything else that shows messages its own way. */
-	UPROPERTY(BlueprintAssignable, Category = "UI")
-	FHadesMessageSignature OnMessage;
 
 protected:
 	virtual void BeginPlay() override;
@@ -75,9 +69,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "UI")
 	TObjectPtr<UModularWorldMarkerManagerComponent> WorldMarkerManager;
 
-	/** The Modular UI message channel Show Message sends to, such as UI.Message.Hint. */
-	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (Categories = "UI.Message"))
-	FGameplayTag MessageChannel;
+	/** Shows the hints, such as which key reloads: those in its Hints, each when its moment comes. */
+	UPROPERTY(VisibleAnywhere, Category = "UI")
+	TObjectPtr<UHadesHintComponent> HintComponent;
+
+	/** Knows what the player has to do now, and shows it as it changes. */
+	UPROPERTY(VisibleAnywhere, Category = "UI")
+	TObjectPtr<UHadesObjectiveComponent> ObjectiveComponent;
 
 	/** Pushed onto the Game layer for the local player. Place a World Marker Layer in it to draw world markers. */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
@@ -91,6 +89,9 @@ private:
 	/** Menus that pause the world cover the screen, so the HUD would only show through them. */
 	UFUNCTION()
 	void HandlePauseChanged(bool bPaused);
+
+	/** Goes by the player's Hints and Message Time settings. */
+	void FollowSettings();
 
 	/**
 	 * Registers Default Mapping Contexts and Menu Mapping Contexts with Enhanced Input's user settings, once each. False while there are no

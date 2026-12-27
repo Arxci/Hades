@@ -10,26 +10,15 @@
 #include "UObject/PropertyPortFlags.h"
 
 #include "Hades/Hades.h"
-#include "Hades/HadesGameplayTags.h"
 #include "Hades/Camera/HadesCameraLibrary.h"
-#include "Hades/Character/Hero/HadesHeroCharacter.h"
-#include "Hades/Input/HadesInputConfig.h"
-#include "Hades/Inventory/HadesHealing.h"
+#include "Hades/Player/HadesHintComponent.h"
 #include "Hades/Player/HadesPlayerSettings.h"
 #include "Hades/UI/HUD/HadesConditionOverlayWidget.h"
 
-#include "Data/InventoryItemDefinition.h"
-#include "InputAction.h"
-#include "InventorySubsystem.h"
-#include "Messages/ModularMessageSubsystem.h"
-#include "Messages/ModularMessageTypes.h"
-#include "ModularUIGameplayTags.h"
 #include "ModularUIPauseSubsystem.h"
 #include "ModularVitalsComponent.h"
 #include "ModularVitalsTags.h"
 #include "Widgets/ModularDrivenImage.h"
-
-#define LOCTEXT_NAMESPACE "HadesCondition"
 
 namespace
 {
@@ -58,9 +47,6 @@ namespace
 	const FName BlurPulseParameter(TEXT("Pulse"));
 	const FName BlurAmountsParameter(TEXT("Blur"));
 
-	/** The heal prompt's message key, so a repeat replaces the one showing. */
-	const FName HealPromptKey(TEXT("HealPrompt"));
-
 	/** Fills a curve with straight lines between points, each health from 0 to 1 and its value. */
 	void SetLinearKeys(FRuntimeFloatCurve& Curve, const TArray<FVector2f>& Points)
 	{
@@ -88,10 +74,6 @@ UHadesConditionComponent::UHadesConditionComponent()
 	LowHealthLook.SceneFringeIntensity = 1.5f;
 	LowHealthLook.bOverride_FilmGrainIntensity = true;
 	LowHealthLook.FilmGrainIntensity = 0.25f;
-
-	HealPromptStatus = HadesGameplayTags::Status_Health_Critical;
-	HealPromptFormat = LOCTEXT("HealPromptFormat", "Use {Item}");
-	HealPromptChannel = ModularUIGameplayTags::UI_Message_Banner;
 }
 
 UHadesConditionComponent* UHadesConditionComponent::FindConditionComponent(const AActor* Actor)
@@ -117,7 +99,6 @@ void UHadesConditionComponent::BeginPlay()
 	if (UModularVitalsComponent* Vitals = UModularVitalsComponent::FindVitalsComponent(GetOwner()))
 	{
 		Vitals->OnVitalLost.AddUniqueDynamic(this, &ThisClass::HandleVitalLost);
-		Vitals->OnVitalStatusChanged.AddUniqueDynamic(this, &ThisClass::HandleVitalStatusChanged);
 		VitalsComponent = Vitals;
 	}
 	else
@@ -155,11 +136,8 @@ void UHadesConditionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UModularVitalsComponent* Vitals = VitalsComponent.Get())
 	{
 		Vitals->OnVitalLost.RemoveDynamic(this, &ThisClass::HandleVitalLost);
-		Vitals->OnVitalStatusChanged.RemoveDynamic(this, &ThisClass::HandleVitalStatusChanged);
 	}
 	VitalsComponent.Reset();
-
-	HideHealPrompt();
 
 	if (APostProcessVolume* Look = LookVolume.Get())
 	{
@@ -213,7 +191,6 @@ bool UHadesConditionComponent::TickCondition(float DeltaTime)
 
 	UpdateOverlayWidget();
 	UpdateLook(DeltaTime);
-	UpdateHealPrompt();
 	return true;
 }
 
@@ -247,18 +224,9 @@ void UHadesConditionComponent::HandleVitalLost(UModularVitalsComponent* Componen
 
 	OnHit.Broadcast(Side, Change.OldValue - Change.NewValue);
 
-	// Every hit while in Heal Prompt Status shows the prompt again.
-	if (IsInHealPromptStatus())
+	if (UHadesHintComponent* Hints = UHadesHintComponent::FindHintComponent(Pawn))
 	{
-		bHealPromptWanted = true;
-	}
-}
-
-void UHadesConditionComponent::HandleVitalStatusChanged(UModularVitalsComponent* Component, FGameplayTag Vital, FGameplayTag OldStatus, FGameplayTag NewStatus)
-{
-	if (Vital == ModularVitalsTags::Vital_Health && HealPromptStatus.IsValid() && NewStatus == HealPromptStatus)
-	{
-		bHealPromptWanted = true;
+		Hints->ShowHealHint();
 	}
 }
 
@@ -429,85 +397,3 @@ const UHadesPlayerSettings* UHadesConditionComponent::FindPlayerSettings() const
 	const APlayerController* Player = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
 	return Player ? UHadesPlayerSettings::Get(Player->GetLocalPlayer()) : nullptr;
 }
-
-bool UHadesConditionComponent::IsInHealPromptStatus() const
-{
-	const UModularVitalsComponent* Vitals = VitalsComponent.Get();
-	return Vitals && HealPromptStatus.IsValid() && Vitals->GetStatus(ModularVitalsTags::Vital_Health) == HealPromptStatus
-		&& !Vitals->IsEmpty(ModularVitalsTags::Vital_Health);
-}
-
-void UHadesConditionComponent::UpdateHealPrompt()
-{
-	// Hints are a teaching aid the player can turn off; without a local player there's no one to teach.
-	const UHadesPlayerSettings* Settings = FindPlayerSettings();
-	const bool bMayShow = Settings && Settings->GetShowHints() && IsInHealPromptStatus();
-
-	if (HealPromptMessages.IsValid() && !bMayShow)
-	{
-		HideHealPrompt();
-	}
-	if (bHealPromptWanted)
-	{
-		bHealPromptWanted = false;
-		if (bMayShow)
-		{
-			ShowHealPrompt();
-		}
-	}
-}
-
-void UHadesConditionComponent::ShowHealPrompt()
-{
-	const APawn* Pawn = Cast<APawn>(GetOwner());
-	const APlayerController* Player = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
-	UModularMessageSubsystem* Messages = UModularMessageSubsystem::GetForPlayer(Player);
-	if (!Messages)
-	{
-		return;
-	}
-
-	// Only when quick heal would use something now, so the prompt never offers what the key can't do.
-	const FHadesHealingItems Healing = FHadesHealingItems::Find(Pawn);
-	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
-	const UInventoryItemDefinition* Definition = InventorySubsystem && Healing.Choice.IsSet() ? InventorySubsystem->GetItemDefinition(Healing.Choice) : nullptr;
-	if (!Definition)
-	{
-		return;
-	}
-
-	// The key the player has bound to quick heal, as the hero's Input Config maps it.
-	const AHadesHeroCharacter* Hero = Cast<AHadesHeroCharacter>(Pawn);
-	const UHadesInputConfig* InputConfig = Hero ? Hero->GetInputConfig() : nullptr;
-	const UInputAction* QuickHealAction = InputConfig ? InputConfig->FindInputActionForTag(HadesGameplayTags::Input_QuickHeal, false) : nullptr;
-	if (!QuickHealAction)
-	{
-		if (!bWarnedNoQuickHealAction)
-		{
-			bWarnedNoQuickHealAction = true;
-			UE_LOG(LogHadesUI, Warning, TEXT("[Condition] The heal prompt can't show: the Input Config of %s has no input action for Input.QuickHeal. Add a row with Input.QuickHeal and IA_QuickHeal to it."), *GetNameSafe(GetOwner()));
-		}
-		return;
-	}
-
-	FModularMessage Prompt;
-	Prompt.Channel = HealPromptChannel;
-	Prompt.Key = HealPromptKey;
-	Prompt.InputAction = QuickHealAction;
-	Prompt.Body = FText::FormatNamed(HealPromptFormat, TEXT("Item"), Definition->DisplayName);
-	Prompt.Duration = HealPromptDuration;
-	Messages->ShowMessage(Prompt);
-	HealPromptMessages = Messages;
-}
-
-void UHadesConditionComponent::HideHealPrompt()
-{
-	UModularMessageSubsystem* Messages = HealPromptMessages.Get();
-	HealPromptMessages.Reset();
-	if (Messages)
-	{
-		Messages->HideMessage(HealPromptChannel, HealPromptKey);
-	}
-}
-
-#undef LOCTEXT_NAMESPACE

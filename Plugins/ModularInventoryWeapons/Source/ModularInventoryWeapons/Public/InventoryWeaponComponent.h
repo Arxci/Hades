@@ -179,6 +179,9 @@ private:
 	void HandleItemUnequipped(FInventoryItemHandle Item, FGameplayTag Slot);
 
 	UFUNCTION()
+	void HandleItemCosmeticsApplied(FInventoryItemHandle Item, FGameplayTag Slot);
+
+	UFUNCTION()
 	void HandleInventoryChanged(UInventoryComponent* ChangedInventory);
 
 	// Items, and the weapons they are.

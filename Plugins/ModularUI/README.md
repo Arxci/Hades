@@ -1,6 +1,6 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿# Modular UI
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿# Modular UI
 
-Common UI building blocks for any Unreal Engine 5.7 project: a layered root layout and the subsystem that pushes widgets onto its layers, screens that set the input mode and come in and go with transitions, one highlight in every menu that the mouse, the keys and a gamepad move alike, context menus with prompts, prompt dialogs, buttons, tabs and key glyphs, a message system for toasts, banners, headings and prompts, world markers, and pause requests that fade a look over the world while a menu is open. It doesn't depend on any game, and other plugins, such as Modular Inventory, build on it.
+Common UI building blocks for any Unreal Engine 5.7 project: a layered root layout and the subsystem that pushes widgets onto its layers, screens that set the input mode and come in and go with transitions, one highlight in every menu that the mouse, the keys and a gamepad move alike, context menus with prompts, prompt dialogs, buttons, tabs and key glyphs, a message system for hints, notices, pickups and objectives, world markers, and pause requests that fade a look over the world while a menu is open. It doesn't depend on any game, and other plugins, such as Modular Inventory, build on it.
 
 ## Contents
 
@@ -38,7 +38,8 @@ Common UI building blocks for any Unreal Engine 5.7 project: a layered root layo
 | **Modular Auto Hide Box** | Keeps a part of the HUD off the screen until something asks for it, shows it for a while, and hides it again, such as a health bar that only shows as the player gets hurt. |
 | **Input actions** | Every key a Modular UI widget binds is an Enhanced Input action players can rebind, with its keys set in one place: an Input Mapping Context. A Hold trigger makes one a hold, its progress shown on its action bar button. `ModularUI.Input.Status` lists what takes input now, with its keys. |
 | **Modular Key Binding List** | A keybinding menu: the actions players can rebind, under their categories, for keyboard and mouse or for gamepad, each key changed by pressing it and then the new one. |
-| **Modular Message Subsystem** and **Message Feeds** | Messages sent to channels, shown by whichever feeds show those channels: toasts, banners, headings, hints, prompts. |
+| **Modular Message Subsystem** and **Message Feeds** | Messages sent to channels, shown by whichever feeds show those channels: hints, notices, pickups, objectives. |
+| **Modular Hint** and **Modular Hint Component** | Which key does what, said as its moment comes, such as R and "Reload" once few rounds are left. A new hint is a Data Asset, without code or a new widget, and it goes once the player has used its keys. |
 | **World markers** | Widgets that follow things in the world, such as interaction prompts and objective markers, kept on screen or faded at the edge. |
 | **Modular UI Cursor Subsystem** and **highlight settings** | One highlight in every menu, the one thing lit, that the mouse moves by pointing and the keys and a gamepad step, with the cursor hidden on it while they do; whether it stays while the pointer is over nothing; whether Tab, the arrow keys and Space move it and press buttons; and extra keys that go Back, such as the right mouse button, which Back can show as its key. |
 | **Pause subsystem** | Pauses the world while anything asks, and fades a look in over it, such as greying it out. |
@@ -58,7 +59,7 @@ Its gameplay tags are declared in C++, so they're there without any setup:
 | Tag | Use |
 | --- | --- |
 | `UI.Layer.Game`, `UI.Layer.GameMenu`, `UI.Layer.Menu`, `UI.Layer.Modal` | Layers, bottom to top: the HUD, screens over the game such as an inventory, menus such as pause, and dialogs. |
-| `UI.Message.Toast`, `UI.Message.Banner`, `UI.Message.Heading`, `UI.Message.Hint`, `UI.Message.Prompt` | Message channels ([9](#9-messages)). Add your own under `UI.Message`. |
+| `UI.Message.Hint`, `UI.Message.Notice`, `UI.Message.Pickup`, `UI.Message.Objective` | Message channels, one for each usual kind of message ([9](#9-messages)). Add your own under `UI.Message`. |
 
 ## 3. Layers and the root layout
 
@@ -182,7 +183,8 @@ Which word for which line:
 | Term | What it is | In Modular UI |
 | --- | --- | --- |
 | Description | What the highlighted option does, along the bottom of a menu | Description Text |
-| Hint | What to do now, such as "Select an area to place this item." | Description Text too, ahead of what's highlighted |
+| Hint, on a menu | What to do now, such as "Select an area to place this item." | Description Text too, ahead of what's highlighted |
+| Hint, while playing | Which key does what, as its moment comes, such as R and "Reload" | [Hints](#92-hints) |
 | Details | What a thing is: an item's name, picture and description | A details panel of your own, such as Modular Inventory's item details widgets |
 | Tooltip | A small box beside the cursor, while the mouse rests on something | Unreal's tooltips, such as an item widget's Mouse Tooltip Class in Modular Inventory |
 | Message | Something gameplay tells the player, that comes and goes, such as "It's locked." | [Messages](#9-messages) |
@@ -223,7 +225,7 @@ A name that matches no widget is skipped, with a warning in the log. A widget na
 
 A transition always starts and ends exactly where it should, whatever the curve does on the way.
 
-**Fades and stacked layers.** A fade sets a widget's Render Opacity, and the engine applies that to each thing drawn inside the widget by itself, not to the widget as one picture. So where one opaque layer is drawn on another, such as a lit background over an unlit one, or an empty slot's outline over the slot's background, the lower one shows through the upper one for as long as the fade lasts, and the upper look seems to go out before the rest does. For a look that fades cleanly, draw only one opaque layer in any one place: show one background or the other, never both, such as by hiding the unlit background from **On Highlight Changed** while a Modular Button's `Highlight` widget shows ([8](#8-buttons-tabs-keys-and-meters)). A layer that only adds to what's under it, such as a frame or a glow, fades cleanly as it is. A widget animation that sets Render Opacity fades the same way.
+**Fades and stacked layers.** A fade sets a widget's Render Opacity, and the engine applies that to each thing drawn inside the widget by itself, not to the widget as one picture. So where one opaque layer is drawn on another, such as a lit background over an unlit one, or an empty slot's outline over the slot's background, the lower one shows through the upper one for as long as the fade lasts, and the upper look seems to go out before the rest does. For a look that fades cleanly, draw only one opaque layer in any one place: show one background or the other, never both, such as by hiding the unlit background from **On Highlight Changed** while a Modular Button's `Highlight` widget shows ([8](#8-buttons-tabs-keys-and-meters)). A layer that only adds to what's under it, such as a frame or a glow, fades cleanly as it is. A widget animation that sets Render Opacity fades the same way. A **Rounded Box** brush's outline keeps its full strength through a fade, unless **Use Brush Transparency** is ticked in its Outline Settings.
 
 ## 6. Context menus
 
@@ -375,7 +377,7 @@ With **Focus Pages**, as a page shows again focus goes back to where it was when
 
 Why not the Common Animated Switcher's transition? It plays the old page out before the new one comes in, both within its Transition Duration, so the player waits on the old page leaving, nothing on the new page can take focus until it's switched to partway through, and a short duration squeezes both halves into a jolt. Its pages are the real widgets, moving under the cursor and lighting up as they pass. A tab change that feels instant shows the new page at once and lets it settle in for a tenth to a fifth of a second, with Ease Out, which is what Page Transition does.
 
-**Modular Input Key Widget** shows the key the player has mapped to an Enhanced Input action in `KeyIcon`, using Common Input's controller data for the icon, and follows rebinding and the input method. For Common UI's Back, its **Enhanced Input Back Action** while Enhanced Input support is on, it shows the key **Back Icon Keys** has for the device in use instead, where the controller data has an icon for that key ([11](#11-the-highlight)). Set **Input Action**, or call Set Input Action. **Show On** limits it to **Gamepad** or **Keyboard And Mouse**; on any other device it's collapsed, as it is without a key to show. In the designer it stays as laid out, so it can be seen and placed, and draws the icon of its **Design Time Key**, under **Input Key**, when that's set: the key's icon from the platform's Common Input controller data, as in the game, so it's laid out at its real size. A gamepad key's icon is the one for the platform's default gamepad, and any other key's the one for the mouse and keyboard. With None, the default, or a key the controller data has no icon for, Key Icon stays as laid out. Set it in the class defaults of your key widget's own Blueprint for every one placed, or on one placed in another widget's designer for that one alone. The game never uses it, and in the designer nothing else decides what it draws: Input Action and Show On only matter in the game. Use it for any key that isn't a button's own, such as a tab list's Next Tab and Previous Tab beside it, a quick slot's key or a message's.
+**Modular Input Key Widget** shows the key the player has mapped to an Enhanced Input action in `KeyIcon`, using Common Input's controller data for the icon, and follows rebinding and the input method. For Common UI's Back, its **Enhanced Input Back Action** while Enhanced Input support is on, it shows the key **Back Icon Keys** has for the device in use instead, where the controller data has an icon for that key ([11](#11-the-highlight)). Set **Input Action**, or call Set Input Action. **Show On** limits it to **Gamepad** or **Keyboard And Mouse**; on any other device it's collapsed, as it is without a key to show. In the designer it stays as laid out, so it can be seen and placed, and draws the icon of its **Design Time Key**, under **Input Key**, when that's set: the key's icon from the platform's Common Input controller data, as in the game, so it's laid out at its real size. A gamepad key's icon is the one for the platform's default gamepad, and any other key's the one for the mouse and keyboard. With None, the default, or a key the controller data has no icon for, Key Icon stays as laid out. Set it in the class defaults of your key widget's own Blueprint for every one placed, or on one placed in another widget's designer for that one alone. The game never uses it, and in the designer nothing else decides what it draws: Input Action and Show On only matter in the game. **Show Key** shows one key you give it in place of the action's, such as one of several an action has. Use it for any key that isn't a button's own, such as a tab list's Next Tab and Previous Tab beside it or a quick slot's key. A message shows its keys in a Modular Message Key Bar ([9.1](#91-keys-in-a-message)).
 
 ### 8.2 Action bars
 
@@ -549,7 +551,20 @@ Why drive time on the CPU: a material's own Time node can't change speed without
 
 ## 9. Messages
 
-Anything can tell the player something without knowing what shows it: send a **message** to a **channel**, and every **message feed** that shows that channel shows it, each in its own way. One feed stacks toasts in a corner, another shows a banner across the screen, another a large heading.
+Anything can tell the player something without knowing what shows it: send a **message** to a **channel**, and every **message feed** that shows that channel shows it, each in its own way. One feed stacks what was picked up in a corner, another shows a short line near the bottom of the screen, another a large title across the top.
+
+**What belongs in a message.** Something that just happened, or that the player can do now: it comes, says one thing and goes. What's on the screen for as long as it's true belongs elsewhere: health and ammo in the HUD, what's highlighted on a menu in its [description line](#41-the-description-line), where a thing is on a [world marker](#10-world-markers), and a question in a [prompt](#7-prompts).
+
+There's a channel for each usual kind:
+
+| Channel | What it says | Such as |
+| --- | --- | --- |
+| `UI.Message.Hint` | Which key does what, as its moment comes ([9.2](#92-hints)) | R and "Reload" |
+| `UI.Message.Notice` | What just happened, or why it didn't | "It's locked." |
+| `UI.Message.Pickup` | What the player picked up | "Green Herb x2" |
+| `UI.Message.Objective` | What the player has to do next | "Find a way out" |
+
+A channel is only a tag, so add your own under `UI.Message` for any other kind, such as `UI.Message.LookAt` for what the player is looking at.
 
 **Sending.** The **Modular Message Subsystem**, one per local player: **Show Message** with a message, **Show Text** with a channel and text, **Hide Message** by channel and key, and **Clear Channel**. The function library has the same by player controller.
 
@@ -560,7 +575,7 @@ Anything can tell the player something without knowing what shows it: send a **m
 | Title, Body | Such as an item's name, and what it says. Their widgets collapse while empty. |
 | Icon | Loaded as it shows. |
 | Count | Such as how many were picked up. Repeats a feed merges add theirs up. |
-| Input Action | An Enhanced Input action whose key it shows, such as the key that picks an item up. |
+| Input Keys | The keys it shows, in order, each with what it does, such as the key that picks an item up, and "Take" ([9.1](#91-keys-in-a-message)). |
 | Duration | Seconds, in real time. Below 0 uses the feed's; 0 shows it until hidden or replaced. |
 | Priority | Higher comes first in a queue, and stays longest in a full stack. |
 | Style | A tag for entries to look different, such as a warning. |
@@ -573,14 +588,17 @@ Anything can tell the player something without knowing what shows it: send a **m
 | Channels | The channels it shows, and their children. Empty shows every channel. |
 | Mode | **Stack** shows several at once, each going by itself; **Queue** one at a time, each after the last, so none is missed; **Replace** one at a time, the newest at once. |
 | Default Duration | For messages that don't say. 0 shows them until hidden. |
+| Wait While Hidden | While the feed is off the screen, such as behind a menu that hides the HUD, time stands still for its messages, and a new one comes in once the feed is back. Off, the default, their time runs on, so one can go without having been seen. |
 | Merge Repeats | A message the same as one showing joins it: its count adds up and it shows for its full time again. |
 | Max Shown, Max Waiting | For stacks and queues. |
-| Entry Class, `EntryPanel` | Each message is a **Modular Message Entry Widget** made in Entry Panel, such as a Vertical Box, with `TitleText`, `TitleWipe`, `MessageText`, `IconImage`, `CountText` and `KeyWidget`, its own Show and Hide transitions and animations, Count Format, Hide Count Of One and Keep Icon Shape, and On Message Changed. |
+| Entry Class, `EntryPanel` | Each message is a **Modular Message Entry Widget** made in Entry Panel, such as a Vertical Box, with `TitleText`, `TitleWipe`, `MessageText`, `IconImage`, `CountText` and `KeyBar`, its own Show and Hide transitions and animations, Count Format, Hide Count Of One and Keep Icon Shape, and On Message Changed. |
 | Newest First | The newest entry first in Entry Panel, at its top or left, the others moving along to make room for it. Off, the newest is last. |
 | Entry Move Time | How long entries take to move, easing out, as one goes and the others close up the gap it leaves, or one comes in and pushes them along. 0 moves them at once. |
-| Without an Entry Class | The feed shows one message at a time in its own `TitleText`, `TitleWipe`, `MessageText`, `IconImage`, `CountText` and `KeyWidget`, inside `MessagePanel`, with **Show Transition**, **Hide Transition** or **Hide Reverses Show**, animations named `ShowAnimation` and `HideAnimation`, and the same Count Format, Hide Count Of One and Keep Icon Shape. |
+| Without an Entry Class | The feed shows one message at a time in its own `TitleText`, `TitleWipe`, `MessageText`, `IconImage`, `CountText` and `KeyBar`, inside `MessagePanel`, with **Show Transition**, **Hide Transition** or **Hide Reverses Show**, animations named `ShowAnimation` and `HideAnimation`, and the same Count Format, Hide Count Of One and Keep Icon Shape. |
 
-On Message Shown and On Message Hidden fire for sounds and the like. Messages time out in real time, so they go while the game is paused too, and while the feed is hidden.
+A new feed comes in with a 0.15 second fade that slides up 12 pixels. For a fade alone, untick **Slide** in Show Transition.
+
+**On Message Shown** and **On Message Hidden** fire for sounds and the like. On Message Shown comes once the message is in its widgets and Show Transition and `ShowAnimation` have started. With **Wait While Hidden**, it comes once the feed is on the screen, and neither comes for a message that goes before that. Its **Merged** says that a repeat joined the message showing, for which neither plays again, such as to light its text up once more.
 
 **Counts and icons.** **Count Format** says how a count reads, such as `x{Count}`. **Hide Count Of One** leaves Count Text out for a count of 1, so one herb reads as its name alone and two as "Herb x2"; off, every count shows, 1 included. A count of 0 never shows. **Keep Icon Shape** draws each icon as large as fits inside Icon Image's **Image Size**, in its own shape: in a 60 by 30 box, an icon twice as wide as it's tall fills it, a square one is 30 by 30 and a tall one 15 by 30. Center `IconImage` in an Overlay inside a Size Box of that size, so the row keeps its shape whatever the icon, and without one: a Size Box takes no room around a collapsed child, but an Overlay never collapses. Off, every icon is drawn at Image Size, stretched to it. An icon that isn't loaded yet leaves its place empty while it loads, and the rest of the message shows at once.
 
@@ -590,54 +608,125 @@ On Message Shown and On Message Hidden fire for sounds and the like. Messages ti
 
 | The list | Place the panel at | Newest First |
 | --- | --- | --- |
-| Grows down, the newest at the bottom, such as toasts in a top corner | The top | Off |
+| Grows down, the newest at the bottom, such as pickups in a top corner | The top | Off |
 | The newest on top, pushing the others down | The top | On |
-| Grows up, the newest at the bottom, pushing the others up, such as toasts in a bottom corner | The bottom | Off |
+| Grows up, the newest at the bottom, pushing the others up, such as pickups in a bottom corner | The bottom | Off |
 
 As the panel grows, it can move, such as one placed at the bottom of the screen, which moves up: the feed learns how from the way it's drawn as it first changes size, and from then on keeps the entries already shown where they were, moving them to their new places from there. Without either setting, entries go straight into Entry Panel as they always have, and a gap closes at once.
 
-**A toast, step by step.** Items taken, each with its icon and name, stacking in a corner and closing up as each goes:
+**A pickup list, step by step.** Items taken, each with its icon and name, stacking in a corner and closing up as each goes:
 
 1. Make the row: a Widget Blueprint with parent **Modular Message Entry Widget**. Lay it out as a Size Box with a **Height Override**, such as 40, holding an Overlay, which holds a band Image behind the row and a Horizontal Box in front of it. In the Horizontal Box: a Modular Wipe Box **`TitleWipe`** holding a Horizontal Box with Text Blocks **`TitleText`** and **`CountText`**, then a Size Box the size of the icon box, such as 60 by 30, holding an Overlay with an Image **`IconImage`** centered in it, its Image Size the same. The Overlay keeps the icon box's room for a message without an icon, whose Icon Image collapses, so its name stays in line with the others: a Size Box takes no room around a child that's collapsed.
 2. Set **Count Format**, such as ` x{Count}`, and tick **Hide Count Of One** and **Keep Icon Shape**. Set **Show Transition** to a fade, such as 0.25 seconds with Linear easing and no slide, and **Hide Transition** to a fade, such as 0.3 seconds. Set the Wipe Box's **Wipe Speed**, such as 570.
-3. Make the feed: a Widget Blueprint with parent **Modular Message Feed**, its root a Vertical Box named **`EntryPanel`**. Set **Channels** to `UI.Message.Toast`, **Mode** to Stack, **Max Shown** to 4, **Merge Repeats** on, **Default Duration** to how long each shows from when it starts to fade in, such as 3.25, **Entry Class** to the row, and **Entry Move Time** to 0.2. Tick **Newest First** for the newest on top.
+3. Make the feed: a Widget Blueprint with parent **Modular Message Feed**, its root a Vertical Box named **`EntryPanel`**. Set **Channels** to `UI.Message.Pickup`, **Mode** to Stack, **Max Shown** to 4, **Merge Repeats** on, **Default Duration** to how long each shows from when it starts to fade in, such as 3.25, **Entry Class** to the row, and **Entry Move Time** to 0.2. Tick **Newest First** for the newest on top.
 4. Place the feed in the HUD, in a corner, such as at the top right with padding in from the edges.
-5. From gameplay, as the player takes something, send a message with Channel `UI.Message.Toast`, **Title**, **Icon** and **Count**, and no Key: a repeat while one shows merges into it, its count adding up, and it shows for its full time again. A fifth while four show sends the oldest away early.
+5. From gameplay, as the player takes something, send a message with Channel `UI.Message.Pickup`, **Title**, **Icon** and **Count**, and no Key: a repeat while one shows merges into it, its count adding up, and it shows for its full time again. A fifth while four show sends the oldest away early.
 
-**Compile warnings.** A feed or an entry warns as its Blueprint compiles when a setting can't work as it's laid out: an Entry Class without `EntryPanel`; Newest First or an Entry Move Time without an Entry Class, or with an `EntryPanel` that isn't a Vertical Box or Horizontal Box; Keep Icon Shape without `IconImage`, or with its Image Size 0; Hide Count Of One without `CountText`; and Hide Count Of One or Keep Icon Shape under a feed's Single Message while it has an Entry Class, which shows its messages in entries, each with its own.
+**Compile warnings.** A feed or an entry warns as its Blueprint compiles when a setting can't work as it's laid out: an Entry Class without `EntryPanel`; Newest First or an Entry Move Time without an Entry Class, or with an `EntryPanel` that isn't a Vertical Box or Horizontal Box; Keep Icon Shape without `IconImage`, or with its Image Size 0; Hide Count Of One without `CountText`; and Hide Count Of One or Keep Icon Shape under a feed's Single Message while it has an Entry Class, which shows its messages in entries, each with its own. A Modular Message Key Bar warns without a Key Class.
+
+**How long a message shows.** Its own **Duration**, or for one below 0, the feed's **Default Duration**, times the player's Message Time. It counts from when the message starts to come in, and in real time: messages go while the game is paused too, and behind a menu that hides their feed, unless it has **Wait While Hidden**. A repeat that joins a message starts its time again.
+
+**Message Time.** For a player who wants more time to read, **Set Message Time**, on the Modular Message Subsystem, keeps every message on the screen that many times as long, such as 2 for twice as long. One that stays until it's hidden still does. It counts from the next message on, until the game closes, so set it as your settings load too. [Xbox Accessibility Guideline 116](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/116) asks for a setting that goes up to at least ten times the normal time.
 
 **Messages that stay.** A message with a **Key** and a **Duration** of 0, or below 0 in a feed whose Default Duration is 0, stays until **Hide Message** with its key, such as what the player is looking at. A newer message can still take its place in a Replace feed, such as a hint, or push it out of a full Stack; it comes back once there's room again, unless it was hidden meanwhile. A message without a key can't be hidden, so it stays only until another replaces it.
 
-**When a message goes too soon.** Run `log LogModularUI Verbose` in the console. The log then says as each message shows, for how long, and why each goes: its time was up, Hide Message was called for its key, a newer message took its place, more than Max Shown were showing, or it was cleared. Its time being up means the message had a Duration above 0, or below 0 in a feed with a Default Duration above 0. Hide Message means whatever sent it hid it, such as an interaction prompt as the player looked away.
+**Feeds made later.** A message that stays also shows in a feed made after it was sent, such as a HUD that's built again. One with a time is only for the feeds there are as it's sent. When there's none for its channel, it's lost, and the log warns, once for each channel.
+
+**When a message goes too soon.** Run `log LogModularUI Verbose` in the console. The log then says as each message shows, for how long, and why each goes: its time was up, Hide Message was called for its key, a newer message took its place, more than Max Shown were showing, or it was cleared. Its time being up means the message had a Duration above 0, or below 0 in a feed with a Default Duration above 0. Hide Message means whatever sent it hid it, such as an interaction prompt as the player looked away. The log doesn't see animations: a **`ShowAnimation`** that ends with the message faded out takes it off the screen as it ends, whatever its Duration, even one that stays until it's hidden. Leave fading out to Hide Transition or `HideAnimation`.
 
 **Where to place a feed.** A feed shows only while it's on screen, so place each where its messages belong:
 
 | Place | Shows | For |
 | --- | --- | --- |
-| The HUD, such as on the Game layer | During play only: a HUD that hides while menus are open hides its feeds too | What the player looks at, pickups, objectives |
-| The root layout, above every layer | Over everything, menus and the HUD alike | Hints that can come from a menu, such as "Not enough space." while an inventory is open |
+| The HUD, such as on the Game layer | During play only: a HUD that hides while menus are open hides its feeds too | Hints, pickups, objectives, what the player looks at |
+| The root layout, above every layer | Over everything, menus and the HUD alike | Notices, as they can come from a menu, such as "Not enough space." while an inventory is open |
 | A screen | While the screen is open | Anything only that screen says |
 
-**How many feeds.** One for each place on screen and way of showing, not one per kind of message: channels decide which feed shows what. Most games need three to five, such as a look-at prompt and pickup toasts in the HUD, a hint banner and a heading in the root layout, each showing its own channels. A channel two feeds show at once shows twice, so give each channel to one feed on screen at a time: hints in the root layout only, not in the HUD as well.
-
-A message only says something; what's highlighted on a menu belongs in its [description line](#41-the-description-line), which follows the highlight and goes with the menu.
+**How many feeds.** One for each place on screen and way of showing, not one per kind of message: channels decide which feed shows what. Most games need three to five, such as hints, pickups and objectives in the HUD, and notices in the root layout, each showing its own channel. A channel two feeds show at once shows twice, so give each channel to one feed on screen at a time: notices in the root layout only, not in the HUD as well.
 
 **A look-at banner, step by step.** What the player looks at, such as an item's icon and name over the key that takes it, while a world marker shows where it is:
 
-1. Make a Widget Blueprint with parent **Modular Message Feed**. Set **Channels** to `UI.Message.Prompt`, **Mode** to Replace, **Default Duration** to 0, and leave Entry Class empty.
-1. Lay it out: a **`MessagePanel`**, such as a Border with a dark brush, holding an Image **`IconImage`**, a Text Block **`TitleText`** for the name, a Text Block **`MessageText`** for what interacting does, such as Take, and a Modular Input Key Widget **`KeyWidget`**. Each collapses while the message has nothing for it.
+1. Make a Widget Blueprint with parent **Modular Message Feed**. Set **Channels** to a tag of your own, such as `UI.Message.LookAt`, **Mode** to Replace, **Default Duration** to 0, and leave Entry Class empty.
+1. Lay it out: a **`MessagePanel`**, such as a Border with a dark brush, holding an Image **`IconImage`**, a Text Block **`TitleText`** for the name, and a Modular Message Key Bar **`KeyBar`** ([9.1](#91-keys-in-a-message)) for the key and what it does, such as Take. Each collapses while the message has nothing for it.
 2. Set **Show Transition**, such as a 0.15 second fade sliding up 12 pixels, and tick **Hide Reverses Show**.
 3. Place it in the HUD, a quarter of the way up from the bottom, centered.
-4. From the interaction code, as the player starts looking at something that should have a banner, such as an item to pick up, send a message with Channel `UI.Message.Prompt`, a **Key** unique to that thing, **Title**, **Icon**, **Body** and **Input Action**, and **Duration** 0; as they look away, **Hide Message** with the same channel and key. Sending it again with the same key updates it, such as when the thing can't be taken any more. Send nothing for things whose world marker already says enough, such as doors and boxes.
+4. From the interaction code, as the player starts looking at something that should have a banner, such as an item to pick up, send a message with that channel, a **Key** unique to that thing, **Title**, **Icon** and **Input Keys**, and **Duration** 0; as they look away, **Hide Message** with the same channel and key. Sending it again with the same key updates it, such as when the thing can't be taken any more. Send nothing for things whose world marker already says enough, such as doors and boxes.
 
 **Recipes.**
 
 | What | Channel | Feed |
 | --- | --- | --- |
-| Pickup toasts: "Green Herb x2" in a corner | `UI.Message.Toast` | Stack, Max Shown 4, an Entry Class with Icon Image, a Title Wipe, Title Text and Count Text, Hide Count Of One, Keep Icon Shape, Merge Repeats, Entry Move Time 0.2, Default Duration 3.25 s (above) |
-| A new objective as a large heading | `UI.Message.Heading` | Queue, no Entry Class, a big Title Text, a slow fade, 4 s |
-| A short hint banner a quarter of the way down the screen, such as "It's locked." or a key hint | `UI.Message.Hint` | Replace, a strip with Message Text and Key Widget, 3 s |
-| What the player looks at, a quarter of the way up from the bottom: the item's icon and name, and the key to take it | `UI.Message.Prompt` | Replace, Icon Image, Title Text and Key Widget, Default Duration 0. Send it with a Key as the player looks at the thing, and hide it by that key as they look away |
+| Pickups: "Green Herb x2" in a corner | `UI.Message.Pickup` | Stack, Max Shown 4, an Entry Class with Icon Image, a Title Wipe, Title Text and Count Text, Hide Count Of One, Keep Icon Shape, Merge Repeats, Entry Move Time 0.2, Default Duration 3.25 s (above) |
+| A new objective, large across the top | `UI.Message.Objective` | Replace, no Entry Class, a big Title Text, a slow fade, Wait While Hidden, 6 s |
+| A notice near the bottom of the screen, such as "It's locked." | `UI.Message.Notice` | Replace, no Entry Class, a strip with Message Text, Merge Repeats, 4 s |
+| A hint a quarter of the way down the screen, such as R and "Reload" | `UI.Message.Hint` | Replace, no Entry Class, a strip with a Key Bar, Wait While Hidden. Each hint says how long it shows ([9.2](#92-hints)) |
+| What the player looks at, a quarter of the way up from the bottom: the item's icon and name, and the key to take it | One of your own, such as `UI.Message.LookAt` | Replace, no Entry Class, Icon Image, Title Text and Key Bar, Default Duration 0. Send it with a Key as the player looks at the thing, and hide it by that key as they look away |
+
+**From an earlier version.** The channels had other names: Banner is now `UI.Message.Hint`, Hint `UI.Message.Notice`, Toast `UI.Message.Pickup` and Heading `UI.Message.Objective`. Prompt is gone: make a tag of your own for what the player is looking at. Nothing is redirected, so set the Channels of your feeds, and the channel of what you send, again. A message's Input Action is now the first of its **Input Keys**, and a feed's Key Widget is its **Key Bar**.
+
+### 9.1 Keys in a message
+
+A message's **Input Keys** are the keys it shows, in order, each with an **Input Action** and its **Words**, what the key does. The key that shows is the one the player has bound to the action, for the device in use, and it follows as either changes.
+
+| To show | Input Keys |
+| --- | --- |
+| One key, such as R "Reload" | One entry |
+| Two keys that do different things, such as the right mouse button "Aim" and the left one "Fire" | An entry for each, with its Words |
+| An action with a key for each way it goes, such as W, A, S and D "Move" | One entry: all its keys show, with the Words after the last. A stick or the mouse, mapped before any other key of the device, shows alone, as it goes every way |
+| Keys pressed together, such as Left Shift + F "Kick" | An entry for each, the Words empty on all but the last: a plus sign joins them |
+| A key to hold, such as F "Turn Valve (Hold)" | One entry that says so in its Words |
+
+Of several keys that do the same thing, only the first shows. A key without an icon in the platform's Common Input controller data is left out, as is an action without a key for the device in use. Keys pressed together show only when each of them can. They count as used, for Press Animation and for a hint, once the player has used them all within a second of each other. The key bar is collapsed while there's nothing to show.
+
+**Laying a key out.** You lay one out once, and the key bar makes one for each icon:
+
+1. Make a Widget Blueprint with parent **Modular Message Key**. In a Horizontal Box, put a Spacer **`Gap`**, a Size Box the size of an icon holding a Modular Input Key Widget ([8.1](#81-pages)) **`KeyWidget`**, a Text Block **`WordsText`**, and a Text Block **`PlusSign`** saying "+". Only Key Widget is needed.
+2. Put a **Modular Message Key Bar**, under Modular UI in the palette, in the feed, or in its entry. Name it **`KeyBar`**, and set its **Key Class** to that widget.
+
+| Part or setting | What it does |
+| --- | --- |
+| `Gap` | Keeps a key that does something else apart from what's before it. Collapsed for the message's first key. |
+| `WordsText` | What the key does, after the last icon of its action. |
+| `PlusSign` | Shows between two keys pressed together. |
+| `ShowAnimation` | Plays on one key after the other once the message has come in, such as a tap. |
+| `PressAnimation` | Plays as the player uses the key while it shows, and stays as it ends, such as the key lit up. All the icons of an action play it, as Enhanced Input tells which action was used, and not with which key. |
+| Time Between Keys, on the key bar | How long after one key's Show Animation starts the next one's does: 0.3 seconds by default. 0 plays them all at once. |
+
+A hint stays for a moment once its keys were used, so the player sees Press Animation ([9.2](#92-hints)). For any other message that you hide as its key is used, give the feed's Hide Transition a **Delay**, such as 0.3 seconds, for the same.
+
+### 9.2 Hints
+
+A **hint** tells the player which key to use as its moment comes: R and "Reload" once few rounds are left. A player who knows the key never sees it, and one who doesn't use it sees it again later.
+
+1. Add a **Modular Hint Component** to the player controller.
+2. Make a feed with **Channels** `UI.Message.Hint`, **Mode** Replace and a `KeyBar` ([9.1](#91-keys-in-a-message)), and place it in the HUD. Tick **Wait While Hidden**, so a menu that hides the HUD doesn't use up a hint's time.
+3. For each hint, make a Data Asset of the class **Modular Hint**, and add it to the component's **Hints**.
+
+| Hint setting | Description |
+| --- | --- |
+| Keys | The keys it shows, each with what it does. A gap in the Words, such as "Use {Item}", is filled by **Set Hint Text**, such as with the name of what the key uses now. |
+| Show While | Its moment: the gameplay tags the player must have, all of them, and those they mustn't, not one. With both empty, it only shows when Show Hint asks for it. |
+| Show After | How long its moment has to last before it shows, so a player who knows the key never sees it. |
+| Once | It never shows again once the player has used all its keys in its moment. Off, it shows each time its moment comes, such as a hint for low health. |
+| Longest Time | How long it shows at most, times the player's Message Time. 0 shows it until its keys are used or its moment is over. |
+
+| Component setting | Description |
+| --- | --- |
+| Hints | The hints that show by themselves, the most urgent first: while several want to show, the first in the list does. A more urgent one takes the place of the one showing, which comes back after it, and any other waits until that one has gone. |
+| No Hints While | No hint shows while the player has any of these gameplay tags, such as one for being dead or for a cutscene, as if every hint had them in its Must Not Have Tags. |
+| Show Again After | How long a hint stays away after it went without the player using its keys, whatever took it off the screen: 60 seconds by default. |
+| Times Shown Again | How often such a hint comes back at most: 3 times by default. 0 shows each only once. |
+| Stay After Use | How long a hint stays once the player has used its keys, so they see them light up: 0.3 seconds by default. |
+
+**The player's tags.** By default, they're those of the pawn, the player state and the player controller, and of their components, such as an Ability System Component. For a moment none of them tells, such as a light the player has and hasn't turned on, make a subclass of the component, in Blueprint or C++, override **Add Player Tags**, call the parent's, and add a tag of your own. In a Blueprint, the editor adds the call to the parent by itself.
+
+**When the player knows the key.** What counts is using it, not having seen the hint: once the player has used all the hint's keys in its moment, whether it showed or not, it goes, and with Once it's done for good. Which hints are done is a Save Game property of the component, so a save system that saves those brings it back. Without one, every hint starts over with the component, such as in the next level. Show After and Show Again After stand still while the game is paused.
+
+**From a trigger.** **Show Hint** shows one now, such as for a box in the level the player walks into, and **Hide Hint** takes it off as they leave it. The hint doesn't have to be in Hints, and Show After doesn't count. A more urgent one still goes first, and one that isn't in Hints comes after those that are. The player still needs its Show While, and one with Once stays away after they've used its keys. One that can't show now, such as while hints are off, isn't kept for later: only a feed that isn't there yet, such as before the HUD is made, is waited for.
+
+**Off.** **Set Hints Shown** with false takes the hint showing off at once, and shows none until it's called with true, such as for a player setting. Keys the player uses meanwhile still count.
+
+**When a hint stays away.** A hint only shows with a key for each of its Keys on the device in use. The log says when one hasn't, once for each hint and device, and why one that was asked for doesn't show. With `log LogModularUI Verbose` in the console, it also says as the player has used a hint's keys, and as one goes unused.
 
 ## 10. World markers
 
@@ -809,15 +898,18 @@ Then untick **Close Reverses Open**, so everything fades out together over Close
 | `FModularButtonHold` | Hold to confirm for any Common UI button subclass, in this plugin or another, as Modular Button uses it: the fill (`SetFill`, `SetButtonPadding`, `SetRequiresHold`, `ShowProgress`, `ShowReset`, `Clear`) and the button's own key held through the Modular UI Hold Subsystem (`HoldKey`), in `ModularButtonHold.h`. |
 | `UModularDrivenImage`, `FModularDrivenTime`, `ModularUI::EaseToward` | The driven image, the time it drives, and easing toward a value, in `Widgets/ModularDrivenImage.h`. |
 | `UModularPromptWidget`, `UAsyncAction_ShowModularPrompt` | Prompt dialogs. `SetOnAnswered` takes a callback in C++, and `SetRightClickForQuestion` decides a right-click for the question asked now, as a context menu whose Right Click is Back does for its own. |
-| `UModularMessageSubsystem`, `FModularMessage`, `UModularMessageFeed`, `UModularMessageEntryWidget` | Messages. A message's Payload and Input Action are kept alive while it's waiting, showing, or kept to come back, so an object passed only in a message is safe to show. |
-| `FModularMessageDisplay`, `FModularMessageMotion`, `ModularUI::FitInside`, `ModularUI::GetMessageListOffsets` | The named widgets a message shows in, and how it comes and goes, its title wiping in, for a widget of your own that shows messages as entries and feeds do; an icon's size inside its box in its own shape; and where a feed that moves its entries draws each, from their sizes. In `Messages/ModularMessageTypes.h`. |
-| `UModularWipeBox`, `SModularWipeBox` | The wipe box, and its Slate widget for Slate UIs. `WipeIn(Delay)`, `SetShownWidth`, `ShowAll`, `IsWiping`, `SetWipeSpeed`. In `Widgets/ModularWipeBox.h`. |
+| `UModularMessageSubsystem`, `FModularMessage`, `UModularMessageFeed`, `UModularMessageEntryWidget` | Messages. A message's Payload and Input Keys are kept alive while it's waiting, showing, or kept to come back, so an object passed only in a message is safe to show. The subsystem's `HasFeedFor(Channel)` says whether a feed shows a channel, and `HasMessage(Channel, Key)` whether one has the message, one on its way out included. |
+| `UModularMessageKeyBar`, `UModularMessageKeyWidget`, `FModularMessageKey`, `ModularUI::ArrangeMessageKeys` | Keys in a message: the bar, the widget it makes for each icon, a key and what it does, and which icons show for a message's keys, side by side, as plain data. In `Messages/`. |
+| `UModularHint`, `UModularHintComponent`, `FModularHintSchedule` | Hints. `UModularHintComponent::Get(Controller)`, `ShowHint`, `HideHint`, `SetHintText`, `SetHintsShown`, and `AddPlayerTags_Implementation` to override. The schedule decides which hint shows from the player's tags and what they last used, and needs no game running, so it can be tested on its own. In `Hints/`. |
+| `FModularMessageDisplay`, `FModularMessageMotion`, `ModularUI::FitInside`, `ModularUI::GetMessageListOffsets` | The named widgets a message shows in, and how it comes and goes, its title wiping in and its keys playing their Show Animation, for a widget of your own that shows messages as entries and feeds do; an icon's size inside its box in its own shape; and where a feed that moves its entries draws each, from their sizes. In `Messages/ModularMessageTypes.h`. |
+| `UModularWipeBox`, `SModularWipeBox` | The wipe box, and its Slate widget for Slate UIs. `WipeIn(Delay)`, or `WipeIn(Delay, Ticker)` for one moved on by a ticker of yours, `SetShownWidth`, `ShowAll`, `IsWiping`, `SetWipeSpeed`. In `Widgets/ModularWipeBox.h`. |
 | `UModularAutoHideBox`, `SModularAutoHideBox` | The auto hide box, and its Slate widget. `Show`, `SetKeepShown`, `Hide(bAtOnce)`, `IsShown`. In `Widgets/ModularAutoHideBox.h`. |
 | `UModularBoundActionBar`, `FModularBoundActionPreviewEntry` | The action bar that keeps its buttons, and one of its Designer Preview Entries. `RefreshActions`, `GetShownActions`. |
 | `UModularBoundActionButton` | An action bar button that shows holds. `IsHoldAction`, `GetActionHoldTime`, and the event `OnRepresentedActionChanged`. |
 | `UModularActionWidget` | A Common Action Widget whose `GetIcon` returns the icon of the key Back Icon Keys has for the input method in use while it shows Common UI's Back, where the controller data has one, and Common UI's icon otherwise, in `Widgets/ModularActionWidget.h`. |
 | `UModularSegmentedMeter`, `SModularSegmentedMeter` | The segmented meter, and its Slate widget for Slate UIs. |
 | `ModularUI::RegisterInputAction`, `ModularUI::MakeBindArgs`, `ModularUI::GetHoldTime`, `ModularUI::IsKeyForInputType`, `ModularUI::FindKeyForInputType`, `ModularUI::GetBackIconKey`, `ModularUI::GetAcceptInputAction`, `ModularUI::MakeAcceptBindArgs`, `ModularUI::HasAcceptAction`, `ModularUI::IsEnhancedInputSupportEnabled`, `ModularUI::ShouldKeepDoubleClick`, `ModularUI::OpeningDoubleClickTime`, `ModularUI::HasActionBarSettled`, `ModularUI::ShouldActionBarAwaitScreen`, `ModularUI::ActionBarRoutingWaitTime`, `ModularUI::ActionBarActivationWaitTime` | Binding input actions, named by their Description and holding with a Hold trigger, which keys belong to an input method, the key Back shows as its icon from Back Icon Keys, Common UI's Accept, whether a double-click is kept from a widget that just opened or is closing, and when an action bar shows what's bound: once it has settled, as Settle Time says, and whether it still shows its screen's own actions, with the 1 second and the 5 seconds it waits at most, in `ModularUIInput.h`. |
+| `ModularUI::FindKeyToShow`, `ModularUI::FindKeysToShow`, `ModularUI::PickKeysToShow`, `ModularUI::FMappedKey`, `ModularUI::GetKeyIcon`, `ModularUI::IsBackAction`, `ModularUI::GetLastUsedTime` | What shows for an input action on the device in use: its key, or one for each way its value goes, and a key's icon. Whether an action is Common UI's Back, and when the player last used one. In `ModularUIInput.h`. |
 | `UModularUIHoldSubsystem` | One per local player: times holds for input actions with a Hold trigger, from that player's own keys, and sends their progress to the binding's action bar button. `UModularUIHoldSubsystem::Get(Widget)`, `StartHold(InputAction, ActionBinding, HoldSeconds, OnComplete)`. |
 | `UModularKeyBindingList`, `UModularKeyBindingRow`, `UModularKeyBindingHeader`, `UModularKeyBindingSlot` | The keybinding menu. `Refresh`, `ResetAllToDefault`, `SaveKeys`, `StopWaiting`, `IsWaitingForKey`, `GetFirstSlot`, `GetDeviceMappings(MappingName)`, `ResetMapping(MappingName)`. |
 | `UModularWorldMarker`, `UModularWorldMarkerManagerComponent`, `UModularWorldMarkerLayer`, `UModularWorldMarkerWidget` | World markers. `NativeOnShowChanged`, `NativeOnEdgeClampChanged`, `IsTransitionPlaying` and `SetForceClamp` on the widget. |
@@ -830,7 +922,7 @@ Then untick **Close Reverses Open**, so everything fades out together over Close
 | `EModularNavigationInput`, `FModularNavigationState`, `ModularUI::HasMouseMoved`, `ModularUI::MouseTakeOverDistance` | The navigation input, Pointer, Keys or Gamepad, and how input moves it from one to another, as a plain struct with nothing of Slate or Common UI in it, which the cursor subsystem feeds; and the 2 pixels the mouse moves to take over. In `ModularUINavigationState.h`. |
 | `FModularUIDragPresses` | Which mouse presses and releases the Modular UI Cursor Subsystem keeps from Slate during a drag and drop with the mouse, so pressing and letting go of a button other than the drag's own doesn't end the drag as a drop. It has nothing of Slate in it, so it can be tested on its own. In `ModularUIDragPresses.h`. |
 | `EModularNavigationEdge`, `ModularUI::MakeEdgeReply` | What the arrow keys, Tab and a gamepad do at a widget's edges, and the navigation reply that does it, for widgets of your own, in `ModularUIFocus.h`. |
-| `UModularUIFunctionLibrary` | For Blueprints: pushes and messages by player controller, `IsHighlightShown`, and widget helpers such as `SetSizeBoxSize`. |
+| `UModularUIFunctionLibrary` | For Blueprints: pushes, messages and hints by player controller, `IsHighlightShown`, and widget helpers such as `SetSizeBoxSize`. |
 | `UModularUINavigationSubsystem` | One per game: puts the Navigation settings in place over the project's own navigation setup while the game runs, and says in the log, once per run, when Render Focus Rule isn't Never. |
 | `ModularUIGameplayTags` | The layer and message channel tags. |
 | `UModularUIPauseSubsystem` | Pause requests and the paused look. `UModularUIPauseSubsystem::Get(WorldContextObject)`. |
@@ -852,7 +944,8 @@ An action bar's preview also finds a button's text and key widget by the names a
 - **Right-click is a choice.** Console-style games treat the right mouse button as Back; desktop games open menus with it. Context menus and prompts let each game decide, rather than one guessing for all, and their Project Default follows Extra Back Keys, so a game decides once.
 - **Prompts are where the game wants them.** Inline keeps the player's eyes on the menu; an overlay or a dialog stands out for a question that matters. One request shows the same wherever it's asked.
 - **A hold is a confirmation, not a second hold system.** Hold to confirm uses Common UI's own Requires Hold and Hold Data for presses of a button, and the Modular UI Hold Subsystem for its key, so every hold in a game follows the same rules: only holding does it, and letting go early does nothing.
-- **Messages decouple saying from showing.** Gameplay sends to a channel; the HUD decides whether that's a toast, a banner or a heading, and can change its mind without touching gameplay.
+- **Messages decouple saying from showing.** Gameplay sends to a channel; the HUD decides whether that's a line in a corner, a strip across the screen or a large title, and can change its mind without touching gameplay.
+- **A hint's moment is a set of tags.** A designer says when a hint shows with the gameplay tags a game has anyway, so gameplay never has to know that hints exist. And using a key is what teaches it, so a hint counts as learned once its keys are used, not once it was seen.
 - **Descriptions follow what's highlighted; messages come and go.** A menu's description line is state, kept by the menu and following the highlight, so it's right as menus open over one another and close again. A message is an event, with its own time on screen.
 - **The description line says what to do; details say what things are.** The line is about the player's next action: what an option does, or what the game is waiting for. Repeating what a details panel already shows only adds noise, so a screen being browsed says nothing.
 - **Action bars change only what changed.** Common UI's bar rebuilds every button whenever anything is bound or unbound; a bar that keeps the buttons of actions still shown, and waits a moment for bindings to settle, never blinks as menus open over one another. Two changes are the player's own, so they never wait: a screen opening, whose bar is full in its first frame, and the input device changing, where a key icon and its action go together.

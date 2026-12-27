@@ -14,8 +14,8 @@ UHadesAbility_QuickHeal::UHadesAbility_QuickHeal()
 {
 	InputTag = HadesGameplayTags::Input_QuickHeal;
 
-	NoItemsMessage = LOCTEXT("NoItems", "No healing items");
-	BlockedMessage = LOCTEXT("Blocked", "Can't heal right now");
+	NoItemsMessage = LOCTEXT("NoItems", "You have nothing to heal with.");
+	BlockedMessage = LOCTEXT("Blocked", "You can't heal right now.");
 }
 
 void UHadesAbility_QuickHeal::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -56,13 +56,13 @@ void UHadesAbility_QuickHeal::HealHero(AActor* Hero) const
 
 	if (Healing.Candidates.IsEmpty())
 	{
-		AHadesPlayerController::ShowMessageTo(Hero, NoItemsMessage);
+		AHadesPlayerController::ShowNoticeTo(Hero, NoItemsMessage);
 		return;
 	}
 
-	// Why the first one can't be used, from the item's own data, such as "Health is full".
+	// Why the first one can't be used, from the item's own data, such as "Your health is full."
 	const FText Reason = Inventory ? Inventory->GetUseBlockedReason(Healing.Candidates[0]) : FText::GetEmpty();
-	AHadesPlayerController::ShowMessageTo(Hero, Reason.IsEmpty() ? BlockedMessage : Reason);
+	AHadesPlayerController::ShowNoticeTo(Hero, Reason.IsEmpty() ? BlockedMessage : Reason);
 }
 
 #undef LOCTEXT_NAMESPACE

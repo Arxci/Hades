@@ -82,7 +82,7 @@ public:
 
 	/**
 	 * Does something the first time an event comes, as a handler of the game does. Events are named as Take Events names them. The Equipment
-	 * Component's count too, as "Rifle item equipped" and "Rifle item unequipped", though Take Events leaves them out.
+	 * Component's count too, as "Rifle item equipped", "Rifle item shown" and "Rifle item unequipped", though Take Events leaves them out.
 	 */
 	void ReactOnce(const FString& Event, TFunction<void()> Reaction);
 
@@ -148,6 +148,9 @@ private:
 
 	UFUNCTION()
 	void RecordItemUnequipped(FInventoryItemHandle Item, FGameplayTag Slot);
+
+	UFUNCTION()
+	void RecordItemCosmeticsApplied(FInventoryItemHandle Item, FGameplayTag Slot);
 
 	TArray<FString> Events;
 	TArray<FString> AmmoChanges;

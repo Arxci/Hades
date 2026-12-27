@@ -57,6 +57,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Wipe")
 	void WipeIn(float Delay = 0.0f);
 
+	/** The same, moved on by Ticker rather than in real time, such as one that stands still while the wipe's owner is hidden. */
+	void WipeIn(float Delay, FTSTicker& Ticker);
+
 	/** Shows this much of the content, in its own units from its leading edge, and stops a wipe. 0 shows none of it; below 0, all of it. */
 	UFUNCTION(BlueprintCallable, Category = "Wipe")
 	void SetShownWidth(float InShownWidth);

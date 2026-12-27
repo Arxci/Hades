@@ -7,9 +7,13 @@
 #include "Input/UIActionBindingHandle.h"
 #include "InputCoreTypes.h"
 
+class UCommonInputSubsystem;
 class UInputAction;
+class ULocalPlayer;
 class UWidget;
 enum class ECommonInputType : uint8;
+enum class EInputActionValueType : uint8;
+struct FSlateBrush;
 
 
 /**
@@ -54,6 +58,47 @@ namespace ModularUI
 	 * Plugins > Modular UI, that belongs to the input method. An invalid key when none does, so Back's own key shows.
 	 */
 	MODULARUI_API FKey GetBackIconKey(ECommonInputType InputType);
+
+	/** Whether the input action is Common UI's Back: its Enhanced Input Back Action, while Enhanced Input support is on. */
+	MODULARUI_API bool IsBackAction(const UInputAction* InputAction);
+
+	/** The icon the platform's Common Input controller data has for the key, for the device in use. False when it has none for it. */
+	MODULARUI_API bool GetKeyIcon(const UCommonInputSubsystem& CommonInput, const FKey& Key, FSlateBrush& OutIcon);
+
+	/**
+	 * The key that shows for the input action, on the device the player is using: the first one they have for it, or for Common UI's Back,
+	 * the key Get Back Icon Key finds, where the controller data has an icon for it. An invalid key when there's no icon to show: with no key
+	 * for the device, on a touch screen, and for a key the controller data has no icon for.
+	 */
+	MODULARUI_API FKey FindKeyToShow(const ULocalPlayer* LocalPlayer, const UInputAction* InputAction);
+
+	/** A key mapped to an input action, and what the action gets from it while it's fully pressed, such as (0, 1, 0) for forward, where that's known. */
+	struct FMappedKey
+	{
+		FKey Key;
+		TOptional<FVector> Value;
+	};
+
+	/**
+	 * Which of the keys an input action has on one device show, and in what order. An action that's only pressed or not shows its first key.
+	 * One with a value shows a key for each way the value goes, the first mapped for it: up, left, down, right, then forward and back along Z,
+	 * such as W, A, S and D, or for a single axis, both its ways in the order they're mapped. A stick, or the mouse, mapped first shows alone,
+	 * as it goes every way. Without the keys' Values, they show in the order they're mapped, at most two for each axis.
+	 */
+	MODULARUI_API TArray<FKey> PickKeysToShow(TConstArrayView<FMappedKey> Keys, EInputActionValueType ValueType);
+
+	/**
+	 * Every key that shows for the input action, on the device the player is using: those Pick Keys To Show picks which have an icon. Which
+	 * way each goes comes from its mapping's modifiers, known for mappings players can rebind, and for any in a context registered with
+	 * Enhanced Input's user settings.
+	 */
+	MODULARUI_API TArray<FKey> FindKeysToShow(const ULocalPlayer* LocalPlayer, const UInputAction* InputAction);
+
+	/**
+	 * When the player last used the input action, in their world's Real Time Seconds: the last frame its triggers were met, so one with a
+	 * Hold trigger counts once its key has been held. Below 0 when they haven't.
+	 */
+	MODULARUI_API float GetLastUsedTime(const ULocalPlayer* LocalPlayer, const UInputAction* InputAction);
 
 	/**
 	 * Binding arguments for the input action, named in action bars by its Description. They run On Execute Action as soon as the key is

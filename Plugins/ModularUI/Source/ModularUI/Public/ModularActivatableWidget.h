@@ -197,7 +197,7 @@ public:
 	 * to combine with.", until Show Description is called again. Empty goes back to what's highlighted. Show Description From for this
 	 * widget.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Modular UI|Description")
+	UFUNCTION(BlueprintCallable, Category = "Modular UI|Description", meta = (AutoCreateRefTerm = "Description"))
 	void ShowDescription(const FText& Description);
 
 	/**
@@ -206,7 +206,7 @@ public:
 	 * The source that started saying something last comes first, and as it stops, the one before it shows again, so a menu closing never
 	 * clears what a newer one says. Empty is Clear Description From. Context menus do this themselves, with Show Description On Screen.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Modular UI|Description")
+	UFUNCTION(BlueprintCallable, Category = "Modular UI|Description", meta = (AutoCreateRefTerm = "Description"))
 	void ShowDescriptionFrom(const UObject* Source, const FText& Description);
 
 	/** Source stops saying anything in Description Text, such as a menu as it starts to close. */

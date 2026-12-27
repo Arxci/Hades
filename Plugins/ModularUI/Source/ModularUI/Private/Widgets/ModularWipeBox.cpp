@@ -72,6 +72,12 @@ UModularWipeBox::UModularWipeBox(const FObjectInitializer& ObjectInitializer) : 
 
 void UModularWipeBox::WipeIn(float Delay)
 {
+	// In real time, so it runs while the game is paused.
+	WipeIn(Delay, FTSTicker::GetCoreTicker());
+}
+
+void UModularWipeBox::WipeIn(float Delay, FTSTicker& Ticker)
+{
 	if (ShownWidth < 0.0f)
 	{
 		return;
@@ -84,8 +90,7 @@ void UModularWipeBox::WipeIn(float Delay)
 
 	if (!TickerHandle.IsValid())
 	{
-		// In real time, so it runs while the game is paused.
-		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
+		TickerHandle = Ticker.AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
 		{
 			return TickWipe(DeltaTime);
 		}));
@@ -147,7 +152,7 @@ void UModularWipeBox::StopWipe()
 {
 	if (TickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickerHandle);
+		FTSTicker::RemoveTicker(TickerHandle);
 		TickerHandle = FTSTicker::FDelegateHandle();
 	}
 	WaitLeft = 0.0f;

@@ -28,7 +28,7 @@ bool UHadesLockComponent::TryUnlock(AActor* Unlocker)
 	const TArray<FInventoryItemHandle> Keys = Key && Inventory ? Inventory->FindItems(KeyQuery) : TArray<FInventoryItemHandle>();
 	if (Keys.IsEmpty())
 	{
-		AHadesPlayerController::ShowMessageTo(Unlocker, LockedText);
+		AHadesPlayerController::ShowNoticeTo(Unlocker, LockedText);
 		return false;
 	}
 
@@ -51,11 +51,11 @@ void UHadesLockComponent::UseUpKey(AActor* Unlocker, FInventoryItemHandle KeyIte
 	if (bCountsUses && Subsystem->GetTagValue(KeyItem, Uses) <= 0.0f)
 	{
 		Subsystem->RemoveItem(KeyItem);
-		AHadesPlayerController::ShowMessageTo(Unlocker, FText::Format(LOCTEXT("UsedUp", "Used the {0}. It's no longer needed, so you discarded it."), Key->DisplayName));
+		AHadesPlayerController::ShowNoticeTo(Unlocker, FText::Format(LOCTEXT("UsedUp", "Used and discarded the {0}."), Key->DisplayName));
 	}
 	else
 	{
-		AHadesPlayerController::ShowMessageTo(Unlocker, FText::Format(LOCTEXT("Used", "Used the {0}."), Key->DisplayName));
+		AHadesPlayerController::ShowNoticeTo(Unlocker, FText::Format(LOCTEXT("Used", "Used the {0}."), Key->DisplayName));
 	}
 }
 

@@ -23,8 +23,15 @@ namespace HadesGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_Menu,     "UI.Layer.Menu");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_Modal,    "UI.Layer.Modal");
 
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(UI_MessageStyle_Done, "UI.MessageStyle.Done", "Style of a message about something that's done, such as an objective, for its widget to look different.");
+
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(UI_Preview_QuickSlot, "UI.Preview.QuickSlot", "Tag value on a designer preview item: the quick slot it's drawn on, 1 for the first.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(UI_Preview_InHand, "UI.Preview.InHand", "Tag value on a designer preview item: above 0 draws it in hand.");
+
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hint_GunInHand, "Hint.GunInHand", "Only for a hint's Show While: the player has a gun in hand, with at least one round in it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hint_FewRounds, "Hint.FewRounds", "Only for a hint's Show While: the gun in hand has few rounds left, and the player carries more. The hint component's Few Rounds Fraction says how many are few.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hint_LightOff,  "Hint.LightOff",  "Only for a hint's Show While: the player carries a light source, and it's off.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Hint_CanHeal,   "Hint.CanHeal",   "Only for a hint's Show While: the player carries a healing item that quick heal would use now.");
 
 	UE_DEFINE_GAMEPLAY_TAG(Input_Move,   "Input.Move");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Look,   "Input.Look");
@@ -64,7 +71,7 @@ namespace HadesGameplayTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Stable,   "Status.Health.Stable",   "Health status: the healthiest of the three. One of the health definition's Statuses.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Wounded,  "Status.Health.Wounded",  "Health status: hurt, between Stable and Critical. One of the health definition's Statuses.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Critical, "Status.Health.Critical", "Health status: the lowest of the three, where the heal prompt shows. One of the health definition's Statuses.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Critical, "Status.Health.Critical", "Health status: the lowest of the three, where the heal hint shows. One of the health definition's Statuses.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Full,  "Status.Health.Full",  "On the hero while health is full: the health definition's Full Tag. A healing item's User Requirements rule it out.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_Health_Empty, "Status.Health.Empty", "On the hero while health is empty: the health definition's Empty Tag.");
 }

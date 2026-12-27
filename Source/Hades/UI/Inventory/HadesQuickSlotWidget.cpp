@@ -118,7 +118,7 @@ void UHadesQuickSlotWidget::NativeOnAssignRefused(FInventoryItemHandle Item)
 {
 	Super::NativeOnAssignRefused(Item);
 
-	AHadesPlayerController::ShowMessageTo(GetOwningPlayerPawn(), LOCTEXT("CantAssign", "Only weapons go in quick slots."));
+	AHadesPlayerController::ShowNoticeTo(GetOwningPlayerPawn(), LOCTEXT("CantAssign", "Only weapons go in quick slots."));
 }
 
 #undef LOCTEXT_NAMESPACE

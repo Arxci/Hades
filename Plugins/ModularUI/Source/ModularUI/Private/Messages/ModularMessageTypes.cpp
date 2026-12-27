@@ -8,7 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "InputAction.h"
 
-#include "Widgets/ModularInputKeyWidget.h"
+#include "Messages/ModularMessageKeyBar.h"
 #include "Widgets/ModularWipeBox.h"
 
 namespace
@@ -70,14 +70,93 @@ void ModularUI::GetMessageListOffsets(TConstArrayView<FMessageListPlace> Places,
 	}
 }
 
+TConstArrayView<FModularMessageKey> ModularUI::GetKeysPressedTogether(TConstArrayView<FModularMessageKey> Keys, int32 Index)
+{
+	int32 First = Index;
+	while (First > 0 && Keys[First - 1].Words.IsEmpty())
+	{
+		--First;
+	}
+	int32 Last = Index;
+	while (Last + 1 < Keys.Num() && Keys[Last].Words.IsEmpty())
+	{
+		++Last;
+	}
+	return Keys.Slice(First, Last - First + 1);
+}
+
+float ModularUI::GetTimeUsedTogether(TConstArrayView<FModularMessageKey> Keys, TFunctionRef<float(const UInputAction*)> GetLastUsedTime)
+{
+	if (Keys.IsEmpty())
+	{
+		return -1.0f;
+	}
+	float First = GetLastUsedTime(Keys[0].InputAction);
+	float Last = First;
+	for (const FModularMessageKey& Key : Keys.RightChop(1))
+	{
+		const float Time = GetLastUsedTime(Key.InputAction);
+		First = FMath::Min(First, Time);
+		Last = FMath::Max(Last, Time);
+	}
+	return Last - First <= PressedTogetherTime ? First : -1.0f;
+}
+
+TArray<ModularUI::FMessageKeyIcon> ModularUI::ArrangeMessageKeys(TConstArrayView<FModularMessageKey> Keys, TConstArrayView<TArray<FKey>> KeysToShow)
+{
+	check(Keys.Num() == KeysToShow.Num());
+
+	TArray<FMessageKeyIcon> Icons;
+	int32 Num = 0;
+	for (int32 First = 0; First < Keys.Num(); First += Num)
+	{
+		Num = GetKeysPressedTogether(Keys, First).Num();
+		if (KeysToShow.Slice(First, Num).ContainsByPredicate([](const TArray<FKey>& Shown) { return Shown.IsEmpty(); }))
+		{
+			continue;
+		}
+
+		const int32 FirstIcon = Icons.Num();
+		for (int32 Index = First; Index < First + Num; ++Index)
+		{
+			for (const FKey& Key : KeysToShow[Index])
+			{
+				FMessageKeyIcon& Icon = Icons.AddDefaulted_GetRef();
+				Icon.Key = Key;
+				Icon.Index = Index;
+			}
+			Icons.Last().bPlus = Index + 1 < First + Num;
+		}
+		Icons[FirstIcon].bGap = FirstIcon > 0;
+		Icons.Last().Words = Keys[First + Num - 1].Words;
+	}
+	return Icons;
+}
+
 // Message
+bool FModularMessageKey::IsSameAs(const FModularMessageKey& Other) const
+{
+	return InputAction == Other.InputAction && Words.EqualTo(Other.Words);
+}
+
 bool FModularMessage::IsRepeatOf(const FModularMessage& Other) const
 {
 	if (!Key.IsNone() || !Other.Key.IsNone())
 	{
 		return Key == Other.Key && Channel == Other.Channel;
 	}
-	return Channel == Other.Channel && Title.EqualTo(Other.Title) && Body.EqualTo(Other.Body) && Icon == Other.Icon && Style == Other.Style;
+	if (Channel != Other.Channel || !Title.EqualTo(Other.Title) || !Body.EqualTo(Other.Body) || Icon != Other.Icon || Style != Other.Style || InputKeys.Num() != Other.InputKeys.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < InputKeys.Num(); ++Index)
+	{
+		if (!InputKeys[Index].IsSameAs(Other.InputKeys[Index]))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 // Display
@@ -108,9 +187,9 @@ void FModularMessageDisplay::Show(const FModularMessage& Message)
 	const bool bShowsCount = Message.Count > (bHideCountOfOne ? 1 : 0);
 	ShowText(CountText.Get(), bShowsCount ? FText::FormatNamed(CountFormat, TEXT("Count"), FText::AsNumber(Message.Count)) : FText::GetEmpty());
 
-	if (UModularInputKeyWidget* Key = KeyWidget.Get())
+	if (UModularMessageKeyBar* Bar = KeyBar.Get())
 	{
-		Key->SetInputAction(Message.InputAction);
+		Bar->SetKeys(Message.InputKeys);
 	}
 
 	CancelLoad();
@@ -149,29 +228,31 @@ void FModularMessageDisplay::Show(const FModularMessage& Message)
 // Motion
 FModularMessageMotion::~FModularMessageMotion()
 {
-	if (TickHandle.IsValid())
-	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
-	}
+	StopTicker();
 }
 
-void FModularMessageMotion::Init(UUserWidget& InOwner, UWidget& InTarget, UWidgetAnimation* InShowAnimation, UWidgetAnimation* InHideAnimation, UModularWipeBox* InTitleWipe)
+void FModularMessageMotion::Init(UUserWidget& InOwner, UWidget& InTarget, UWidgetAnimation* InShowAnimation, UWidgetAnimation* InHideAnimation, UModularWipeBox* InTitleWipe, UModularMessageKeyBar* InKeyBar)
 {
 	Owner = &InOwner;
 	ShowAnimation = InShowAnimation;
 	HideAnimation = InHideAnimation;
 	TitleWipe = InTitleWipe;
+	KeyBar = InKeyBar;
 	Player.Init(&InTarget, &InTarget);
 }
 
-void FModularMessageMotion::PlayShow(const FModularUITransition& ShowTransition)
+void FModularMessageMotion::PlayShow(const FModularUITransition& ShowTransition, FTSTicker& Ticker)
 {
 	Stop();
 	Player.PlayIn(ShowTransition);
 	if (UModularWipeBox* Wipe = TitleWipe.Get())
 	{
 		Wipe->SetShownWidth(0.0f);
-		Wipe->WipeIn(ShowTransition.Delay);
+		Wipe->WipeIn(ShowTransition.Delay, Ticker);
+	}
+	if (UModularMessageKeyBar* Bar = KeyBar.Get())
+	{
+		Bar->PlayShow(ShowTransition.HasEffect() ? ShowTransition.Delay + ShowTransition.Duration : 0.0f);
 	}
 	UUserWidget* OwnerWidget = Owner.Get();
 	UWidgetAnimation* Show = ShowAnimation.Get();
@@ -183,7 +264,7 @@ void FModularMessageMotion::PlayShow(const FModularUITransition& ShowTransition)
 		}
 		OwnerWidget->PlayAnimation(Show);
 	}
-	StartTicker();
+	StartTicker(Ticker);
 }
 
 void FModularMessageMotion::PlayHide(bool bHideReversesShow, const FModularUITransition& HideTransition, TFunction<void()>&& OnHidden)
@@ -221,40 +302,52 @@ void FModularMessageMotion::PlayHide(bool bHideReversesShow, const FModularUITra
 			OwnerWidget->PlayAnimationReverse(Show);
 		}
 	}
-	StartTicker();
+	const UWidgetAnimation* Awaited = AwaitedAnimation.Get();
+	AwaitedTime = Awaited ? Awaited->GetEndTime() - Awaited->GetStartTime() : 0.0f;
+	StartTicker(FTSTicker::GetCoreTicker());
 }
 
 void FModularMessageMotion::Stop()
 {
-	if (TickHandle.IsValid())
-	{
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
-		TickHandle = FTSTicker::FDelegateHandle();
-	}
+	StopTicker();
 	Player.Stop();
 	bHiding = false;
 	AfterHidden = TFunction<void()>();
 	AwaitedAnimation.Reset();
 }
 
-void FModularMessageMotion::StartTicker()
+void FModularMessageMotion::StopTicker()
 {
+	FTSTicker::RemoveTicker(TickHandle);
+	TickHandle = FTSTicker::FDelegateHandle();
+}
+
+void FModularMessageMotion::StartTicker(FTSTicker& Ticker)
+{
+	// One still coming in as it goes changes over.
+	StopTicker();
 	UUserWidget* OwnerWidget = Owner.Get();
-	if (TickHandle.IsValid() || !OwnerWidget)
+	if (!OwnerWidget)
 	{
 		return;
 	}
 
-	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(OwnerWidget, [this](float DeltaTime)
+	TickHandle = Ticker.AddTicker(FTickerDelegate::CreateWeakLambda(OwnerWidget, [this](float DeltaTime)
 	{
 		const bool bMoving = Player.Advance(DeltaTime);
 		UUserWidget* Animated = Owner.Get();
 		const UWidgetAnimation* Awaited = AwaitedAnimation.Get();
-		if (Awaited && (!Animated || !Animated->IsAnimationPlaying(Awaited)))
+		bool bAwaiting = Animated && Awaited && Animated->IsAnimationPlaying(Awaited);
+		if (bAwaiting)
 		{
-			AwaitedAnimation.Reset();
+			AwaitedTime -= DeltaTime;
+			if (AwaitedTime <= 0.0f)
+			{
+				Animated->StopAnimation(Awaited);
+				bAwaiting = false;
+			}
 		}
-		if (bMoving || AwaitedAnimation.IsValid())
+		if (bMoving || bAwaiting)
 		{
 			return true;
 		}

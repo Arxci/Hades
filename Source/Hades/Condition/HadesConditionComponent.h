@@ -6,7 +6,6 @@
 #include "Containers/Ticker.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Scene.h"
-#include "GameplayTagContainer.h"
 #include "Math/RandomStream.h"
 #include "Templates/SubclassOf.h"
 
@@ -22,7 +21,6 @@ class UHadesConditionOverlayWidget;
 class UHadesPlayerSettings;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
-class UModularMessageSubsystem;
 class UModularVitalsComponent;
 
 
@@ -32,8 +30,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHadesConditionHitSignature, FVecto
 
 /**
  * The hero's condition as the player sees and hears it, read from the health of the owner's Vitals Component: the one heart that the
- * condition panel, the low-health look on the HUD and a heartbeat sound all share, how far the low-health look has come in, the flare of a hit
- * and the side it came from, and the heal prompt that names the quick heal key and the item it would use.
+ * condition panel, the low-health look on the HUD and a heartbeat sound all share, how far the low-health look has come in, and the flare of a
+ * hit and the side it came from. Every hit also shows the player's heal hint again, once their health calls for it.
  * It runs in real time, so the condition panel keeps moving in the paused inventory. For a locally controlled pawn it also blends in the
  * low-health look's post-processing, Low Health Look and with a Blur Material the edge blur and double vision, and puts the look's HUD part,
  * Overlay Widget Class, on the player's whole screen.
@@ -205,28 +203,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Overlay")
 	TSubclassOf<UHadesConditionOverlayWidget> OverlayWidgetClass;
 
-	/** The health status in which the heal prompt shows, such as Critical. Empty turns the prompt off. */
-	UPROPERTY(EditAnywhere, Category = "Heal Prompt")
-	FGameplayTag HealPromptStatus;
-
-	/** What the heal prompt says, beside the quick heal key. {Item} is the name of the item quick heal would use. */
-	UPROPERTY(EditAnywhere, Category = "Heal Prompt")
-	FText HealPromptFormat;
-
-	/** How long the heal prompt stays each time it shows. 0 keeps it until health leaves Heal Prompt Status. */
-	UPROPERTY(EditAnywhere, Category = "Heal Prompt", meta = (ClampMin = "0", Units = "s"))
-	float HealPromptDuration = 6.0f;
-
-	/** The message channel the heal prompt is sent on. A Modular Message Feed showing that channel shows it. */
-	UPROPERTY(EditAnywhere, Category = "Heal Prompt", meta = (Categories = "UI.Message"))
-	FGameplayTag HealPromptChannel;
-
 private:
 	UFUNCTION()
 	void HandleVitalLost(UModularVitalsComponent* Component, const FModularVitalChange& Change);
-
-	UFUNCTION()
-	void HandleVitalStatusChanged(UModularVitalsComponent* Component, FGameplayTag Vital, FGameplayTag OldStatus, FGameplayTag NewStatus);
 
 	/** Moves the heart, the flares and the look on, in real time. */
 	bool TickCondition(float DeltaTime);
@@ -237,17 +216,8 @@ private:
 	/** Blends in the low-health look's post-processing for a locally controlled pawn, and turns it off for any other. */
 	void UpdateLook(float DeltaTime);
 
-	/** Shows the heal prompt when it was asked for, and hides it once it no longer applies. */
-	void UpdateHealPrompt();
-
-	void ShowHealPrompt();
-	void HideHealPrompt();
-
 	/** Whether Low Health Look changes anything: at least one of its settings is ticked, or it has a blendable. */
 	bool HasLowHealthLook() const;
-
-	/** Whether health's status is Heal Prompt Status and health isn't empty. */
-	bool IsInHealPromptStatus() const;
 
 	/** The settings of the local player controlling the owner. Null for any other owner. */
 	const UHadesPlayerSettings* FindPlayerSettings() const;
@@ -287,12 +257,6 @@ private:
 	/** The HUD part of the look, while it's on a player's screen. */
 	UPROPERTY(Transient)
 	TObjectPtr<UHadesConditionOverlayWidget> OverlayWidget;
-
-	bool bHealPromptWanted = false;
-	bool bWarnedNoQuickHealAction = false;
-
-	/** Where the heal prompt that shows was sent, so it's hidden there even once the pawn has lost its controller. Unset while none shows. */
-	TWeakObjectPtr<UModularMessageSubsystem> HealPromptMessages;
 
 	FTSTicker::FDelegateHandle TickHandle;
 };

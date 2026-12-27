@@ -119,6 +119,8 @@ void UInventoryTestWeaponComponent::ListenTo(UInventoryEquipmentComponent& Equip
 	EquipmentComponent.OnItemEquipped.AddDynamic(this, &ThisClass::RecordItemEquipped);
 	EquipmentComponent.OnItemUnequipped.RemoveDynamic(this, &ThisClass::RecordItemUnequipped);
 	EquipmentComponent.OnItemUnequipped.AddDynamic(this, &ThisClass::RecordItemUnequipped);
+	EquipmentComponent.OnItemCosmeticsApplied.RemoveDynamic(this, &ThisClass::RecordItemCosmeticsApplied);
+	EquipmentComponent.OnItemCosmeticsApplied.AddDynamic(this, &ThisClass::RecordItemCosmeticsApplied);
 }
 
 FString UInventoryTestWeaponComponent::GetName(const UModularWeapon& Weapon)
@@ -219,6 +221,11 @@ void UInventoryTestWeaponComponent::RecordItemEquipped(FInventoryItemHandle Item
 void UInventoryTestWeaponComponent::RecordItemUnequipped(FInventoryItemHandle Item, FGameplayTag Slot)
 {
 	React(GetItemName(Item) + TEXT(" item unequipped"));
+}
+
+void UInventoryTestWeaponComponent::RecordItemCosmeticsApplied(FInventoryItemHandle Item, FGameplayTag Slot)
+{
+	React(GetItemName(Item) + TEXT(" item shown"));
 }
 
 int32 UInventoryTestInventory::TakeChanges()

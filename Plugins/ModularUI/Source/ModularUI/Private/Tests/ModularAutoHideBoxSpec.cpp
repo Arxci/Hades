@@ -3,25 +3,20 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Components/NativeWidgetHost.h"
-#include "Input/HittestGrid.h"
 #include "Misc/AutomationTest.h"
-#include "Rendering/DrawElements.h"
-#include "Styling/WidgetStyle.h"
-#include "Types/PaintArgs.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SLeafWidget.h"
-#include "Widgets/SNullWidget.h"
-#include "Widgets/SVirtualWindow.h"
 
 #if WITH_EDITOR
 #include "Blueprint/UserWidget.h"
 #include "Editor/WidgetCompilerLog.h"
 #endif
 
+#include "Tests/ModularUITestScreen.h"
+
 namespace
 {
-	const FVector2D AutoHideScreenSize(400.0, 300.0);
 	const FVector2D AutoHideContentSize(100.0, 50.0);
 
 	/** What's inside the box. It tells whether it was drawn, and how opaque. */
@@ -68,7 +63,7 @@ namespace
 BEGIN_DEFINE_SPEC(FModularAutoHideBoxSpec, "ModularUI.AutoHideBox", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	TStrongObjectPtr<UModularAutoHideBox> Box;
 	TSharedPtr<SAutoHideTestContent> Content;
-	TSharedPtr<SVirtualWindow> Window;
+	TUniquePtr<FModularUITestScreen> Screen;
 
 	void AddToScreen();
 	void RemoveFromScreen();
@@ -85,27 +80,19 @@ END_DEFINE_SPEC(FModularAutoHideBoxSpec)
 
 void FModularAutoHideBoxSpec::AddToScreen()
 {
-	Window = SNew(SVirtualWindow).Size(AutoHideScreenSize);
-	Window->SetContent(Box->TakeWidget());
+	Screen = MakeUnique<FModularUITestScreen>(Box->TakeWidget());
 }
 
 void FModularAutoHideBoxSpec::RemoveFromScreen()
 {
-	Window->SetContent(SNullWidget::NullWidget);
+	Screen.Reset();
 	Box->ReleaseSlateResources(/*bReleaseChildren*/ false);
 }
 
 void FModularAutoHideBoxSpec::Draw(float Seconds)
 {
 	Content->DrawnOpacity.Reset();
-	Window->SlatePrepass(1.0f);
-
-	FHittestGrid HittestGrid;
-	HittestGrid.SetHittestArea(FVector2D::ZeroVector, AutoHideScreenSize);
-	const FPaintArgs PaintArgs(nullptr, HittestGrid, FVector2D::ZeroVector, FPlatformTime::Seconds(), Seconds);
-	FSlateWindowElementList Elements(Window);
-	const FSlateRect ScreenRect(0.0f, 0.0f, static_cast<float>(AutoHideScreenSize.X), static_cast<float>(AutoHideScreenSize.Y));
-	Window->Paint(PaintArgs, FGeometry::MakeRoot(AutoHideScreenSize, FSlateLayoutTransform(1.0f)), ScreenRect, Elements, 0, FWidgetStyle(), true);
+	Screen->Draw(Seconds);
 }
 
 void FModularAutoHideBoxSpec::TestShown(const TCHAR* When, float Opacity)
@@ -144,7 +131,7 @@ void FModularAutoHideBoxSpec::Define()
 
 	AfterEach([this]()
 	{
-		Window.Reset();
+		Screen.Reset();
 		Box.Reset();
 		Content.Reset();
 	});

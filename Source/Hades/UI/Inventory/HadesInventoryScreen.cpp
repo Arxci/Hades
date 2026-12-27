@@ -105,7 +105,7 @@ void UHadesInventoryScreen::NativeOnSorted(bool bSorted)
 
 	if (!bSorted)
 	{
-		AHadesPlayerController::ShowMessageTo(GetOwningPlayerPawn(), LOCTEXT("CantOrganize", "Couldn't organize your inventory."));
+		AHadesPlayerController::ShowNoticeTo(GetOwningPlayerPawn(), LOCTEXT("CantOrganize", "Couldn't organize your inventory."));
 	}
 }
 

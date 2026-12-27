@@ -20,11 +20,11 @@ namespace
 		return Screen ? Screen->GetItemBox() : FInventoryContainerHandle();
 	}
 
-	void ShowMessage(const FInventoryItemActionContext& Context, const FText& Message)
+	void ShowNotice(const FInventoryItemActionContext& Context, const FText& Notice)
 	{
 		if (AHadesPlayerController* Controller = Cast<AHadesPlayerController>(Context.Player))
 		{
-			Controller->ShowMessage(Message);
+			Controller->ShowNotice(Notice);
 		}
 	}
 
@@ -137,7 +137,7 @@ void UHadesItemAction_Store::Run_Implementation(const FInventoryItemActionContex
 	EInventoryError Error = EInventoryError::None;
 	if (Subsystem && !Subsystem->MoveItemToContainers(Context.Item, { GetItemBox(Context) }, 0, false, Error))
 	{
-		ShowMessage(Context, LOCTEXT("CantStore", "That can't go in the item box."));
+		ShowNotice(Context, LOCTEXT("CantStore", "That can't go in the item box."));
 	}
 }
 
@@ -161,7 +161,7 @@ void UHadesItemAction_Take::Run_Implementation(const FInventoryItemActionContext
 	EInventoryError Error = EInventoryError::None;
 	if (Inventory && !Inventory->TakeItem(Context.Item, 0, true, Error))
 	{
-		ShowMessage(Context, LOCTEXT("NoRoomToTake", "Not enough space."));
+		ShowNotice(Context, LOCTEXT("NoRoomToTake", "Not enough space."));
 	}
 }
 

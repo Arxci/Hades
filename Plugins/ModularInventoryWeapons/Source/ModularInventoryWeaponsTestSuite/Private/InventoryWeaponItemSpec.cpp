@@ -4,6 +4,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Actions/ModularWeaponAction.h"
 #include "Data/InventoryItemDefinition.h"
 #include "InventoryGameplayTags.h"
 #include "InventoryRegistry.h"
@@ -490,6 +491,35 @@ void FInventoryWeaponItemSpec::Define()
 			const UModularWeapon& Weapon = World->Hold(World->Give(World->Pistol));
 			TestNotNull(TEXT("The mesh with the muzzle"), Weapon.FindMeshWithSocket(TEXT("Muzzle")));
 			TestEqual(TEXT("Where the muzzle is"), Weapon.GetWeaponSocketTransform(TEXT("Muzzle")).GetLocation(), FVector(60.0, 0.0, 100.0));
+		});
+
+		It("are moved by a Motion, and turned around their own origin", [this]()
+		{
+			FModularWeaponTimedPose Pose;
+			Pose.Time = 0.2f;
+			Pose.Move = FVector(-5.0, 0.0, 0.0);
+			Pose.Turn = FRotator(90.0, 0.0, 0.0);
+			CastChecked<UModularWeaponAction_Reload>(World->GetAsset(World->Pistol).Actions[1])->Animation.Motion.Poses = { Pose };
+			World->AddPiece(*World->Pistol).RelativeTransform = FTransform(FVector(30.0, 10.0, -15.0));
+			const FInventoryItemHandle Item = World->Give(World->Pistol);
+			World->Give(World->Bullets, 5);
+			const UModularWeapon& Weapon = World->Hold(Item);
+			const auto GetMuzzle = [&Weapon]() { return Weapon.GetWeaponSocketTransform(TEXT("Muzzle")).GetLocation(); };
+
+			World->Attack();
+			TestTrue(TEXT("It reloads"), World->Reload());
+			World->Run(0.5f);
+			TestEqual(TEXT("Where the muzzle is during the reload"), GetMuzzle(), FVector(25.0, 10.0, 45.0), 0.01f);
+			World->Run(1.0f);
+			TestEqual(TEXT("Where it is after that"), GetMuzzle(), FVector(90.0, 10.0, -15.0), 0.01f);
+
+			// Unequipped in the middle of it, nothing of it stays.
+			World->Attack();
+			World->Reload();
+			World->Run(0.5f);
+			World->Unequip(Item);
+			World->Hold(Item);
+			TestEqual(TEXT("Where it is when it's equipped again"), GetMuzzle(), FVector(90.0, 10.0, -15.0), 0.01f);
 		});
 	});
 }

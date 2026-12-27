@@ -45,6 +45,7 @@ void UInventoryWeaponComponent::BeginPlay()
 	{
 		Equipment->OnItemEquipped.AddDynamic(this, &ThisClass::HandleItemEquipped);
 		Equipment->OnItemUnequipped.AddDynamic(this, &ThisClass::HandleItemUnequipped);
+		Equipment->OnItemCosmeticsApplied.AddDynamic(this, &ThisClass::HandleItemCosmeticsApplied);
 	}
 
 	Super::BeginPlay();
@@ -63,6 +64,7 @@ void UInventoryWeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 	{
 		Equipment->OnItemEquipped.RemoveDynamic(this, &ThisClass::HandleItemEquipped);
 		Equipment->OnItemUnequipped.RemoveDynamic(this, &ThisClass::HandleItemUnequipped);
+		Equipment->OnItemCosmeticsApplied.RemoveDynamic(this, &ThisClass::HandleItemCosmeticsApplied);
 	}
 
 	// Every weapon goes now. Without these, whoever hears of one can't equip something else on someone who is leaving.
@@ -114,6 +116,12 @@ void UInventoryWeaponComponent::HandleItemEquipped(FInventoryItemHandle Item, FG
 {
 	ItemSwitches.RemoveAll([&Item, &Slot](const FItemSwitch& Switch) { return Switch.Item == Item && Switch.Slot == Slot; });
 	UpdateItems();
+}
+
+void UInventoryWeaponComponent::HandleItemCosmeticsApplied(FInventoryItemHandle Item, FGameplayTag Slot)
+{
+	// At once, or a frame would show the weapon before its Draw.
+	DrawWaitingWeapons();
 }
 
 void UInventoryWeaponComponent::HandleItemUnequipped(FInventoryItemHandle Item, FGameplayTag Slot)

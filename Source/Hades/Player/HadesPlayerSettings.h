@@ -122,8 +122,8 @@ public:
 	void SetQuickSlots(EHadesHUDVisibility NewQuickSlots);
 
 	/**
-	 * Whether teaching prompts show, such as the heal prompt that names the quick heal key at low health. Turning them off never hides
-	 * what the player needs in order to act, such as the interact prompt. On by default.
+	 * Whether hints show, such as the key that heals once health is critical. Turning them off never hides what the player needs in order to
+	 * act, such as the key on a door they look at, nor any other message. On by default.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Settings|HUD")
 	bool GetShowHints() const { return bShowHints; }
@@ -131,6 +131,14 @@ public:
 	/** Takes effect at once: a hint on screen goes. The console command Hades.Hints does the same. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|HUD")
 	void SetShowHints(bool bShow);
+
+	/** How many times as long as usual every message stays, from 1 to 10, for players who need more time to read. 1 by default. */
+	UFUNCTION(BlueprintPure, Category = "Settings|HUD")
+	float GetMessageTime() const { return MessageTime; }
+
+	/** Counts from the next message on. Kept between 1 and 10. The console command Hades.MessageTime does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|HUD")
+	void SetMessageTime(float NewMessageTime);
 
 	// Display
 	/**
@@ -208,6 +216,9 @@ private:
 
 	UPROPERTY()
 	bool bShowHints = true;
+
+	UPROPERTY()
+	float MessageTime = 1.0f;
 
 	UPROPERTY()
 	float ScreenEffects = 1.0f;

@@ -14,9 +14,9 @@
 #endif
 
 #include "Messages/ModularMessageEntryWidget.h"
+#include "Messages/ModularMessageKeyBar.h"
 #include "Messages/ModularMessageSubsystem.h"
 #include "ModularUI.h"
-#include "Widgets/ModularInputKeyWidget.h"
 #include "Widgets/ModularWipeBox.h"
 
 #define LOCTEXT_NAMESPACE "ModularMessageFeed"
@@ -80,7 +80,7 @@ void UModularMessageFeed::NativeOnInitialized()
 	SingleDisplay.MessageText = MessageText;
 	SingleDisplay.SetIconImage(IconImage);
 	SingleDisplay.CountText = CountText;
-	SingleDisplay.KeyWidget = KeyWidget;
+	SingleDisplay.KeyBar = KeyBar;
 	SingleDisplay.CountFormat = CountFormat;
 	SingleDisplay.bHideCountOfOne = bHideCountOfOne;
 	SingleDisplay.bKeepIconShape = bKeepIconShape;
@@ -98,7 +98,7 @@ void UModularMessageFeed::NativeOnInitialized()
 	if (!UsesEntries())
 	{
 		UWidget* Single = GetSingleMessageWidget();
-		SingleMotion.Init(*this, *Single, ShowAnimation, HideAnimation, TitleWipe);
+		SingleMotion.Init(*this, *Single, ShowAnimation, HideAnimation, TitleWipe, KeyBar);
 		Single->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
@@ -185,6 +185,22 @@ void UModularMessageFeed::NativeDestruct()
 	Super::NativeDestruct();
 }
 
+void UModularMessageFeed::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// Only runs in frames that draw the feed, so what waits on this ticker stands still in the others.
+	if (bWaitWhileHidden)
+	{
+		DrawnTicker.Tick(InDeltaTime);
+	}
+}
+
+FTSTicker& UModularMessageFeed::GetTicker()
+{
+	return bWaitWhileHidden ? DrawnTicker : FTSTicker::GetCoreTicker();
+}
+
 void UModularMessageFeed::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
@@ -196,7 +212,8 @@ void UModularMessageFeed::Reset()
 {
 	for (FShownMessage& Message : Shown)
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(Message.Expiry);
+		FTSTicker::RemoveTicker(Message.Expiry);
+		FTSTicker::RemoveTicker(Message.Telling);
 		if (UModularMessageEntryWidget* Entry = Message.Entry.Get())
 		{
 			Entry->RemoveFromParent();
@@ -216,12 +233,22 @@ void UModularMessageFeed::Reset()
 
 float UModularMessageFeed::GetDuration(const FModularMessage& Message) const
 {
-	return Message.Duration < 0.0f ? DefaultDuration : Message.Duration;
+	const float Duration = Message.Duration < 0.0f ? DefaultDuration : Message.Duration;
+	const UModularMessageSubsystem* Messages = UModularMessageSubsystem::Get(GetOwningLocalPlayer());
+	return Messages ? Duration * Messages->GetMessageTime() : Duration;
 }
 
 bool UModularMessageFeed::IsLasting(const FModularMessage& Message) const
 {
 	return !Message.Key.IsNone() && GetDuration(Message) <= 0.0f;
+}
+
+bool UModularMessageFeed::HasMessage(const FGameplayTag& Channel, FName Key) const
+{
+	const auto Matches = [&Channel, Key](const FModularMessage& Message) { return Message.Key == Key && Message.Channel == Channel; };
+	return Shown.ContainsByPredicate([&Matches](const FShownMessage& Message) { return Matches(Message.Message); })
+		|| Waiting.ContainsByPredicate(Matches)
+		|| Displaced.ContainsByPredicate(Matches);
 }
 
 void UModularMessageFeed::ReceiveMessage(const FModularMessage& Message)
@@ -403,7 +430,7 @@ void UModularMessageFeed::Show(const FModularMessage& Message)
 		}
 		Entry->SetVisibility(ESlateVisibility::HitTestInvisible);
 		Entry->SetMessage(Message, /*bMerged*/ false);
-		Entry->PlayShow();
+		Entry->PlayShow(GetTicker());
 		if (MovesEntries())
 		{
 			MakeRoom(*Entry);
@@ -418,7 +445,7 @@ void UModularMessageFeed::Show(const FModularMessage& Message)
 	{
 		SingleDisplay.Show(Message);
 		GetSingleMessageWidget()->SetVisibility(ESlateVisibility::HitTestInvisible);
-		SingleMotion.PlayShow(ShowTransition);
+		SingleMotion.PlayShow(ShowTransition, GetTicker());
 
 		FShownMessage& New = Shown.AddDefaulted_GetRef();
 		New.Id = Id;
@@ -430,7 +457,7 @@ void UModularMessageFeed::Show(const FModularMessage& Message)
 		Duration > 0.0f ? *FString::Printf(TEXT("for %.2f s"), Duration) : TEXT("until it's hidden or replaced"));
 
 	StartExpiry(Shown.Last());
-	OnMessageShown(Message, /*bMerged*/ false);
+	TellShown(Shown.Last());
 }
 
 void UModularMessageFeed::Merge(FShownMessage& Into, const FModularMessage& Repeat)
@@ -460,12 +487,46 @@ void UModularMessageFeed::Merge(FShownMessage& Into, const FModularMessage& Repe
 		SingleDisplay.Show(Merged);
 	}
 	StartExpiry(Into);
-	OnMessageShown(Merged, /*bMerged*/ true);
+	TellShown(Into);
+}
+
+void UModularMessageFeed::TellShown(FShownMessage& Message)
+{
+	const int32 Id = Message.Id;
+	if (!bWaitWhileHidden)
+	{
+		CallOnMessageShown(Id);
+		return;
+	}
+
+	// One that came in off the screen, and then again, is only told of once, as it is by then.
+	FTSTicker::RemoveTicker(Message.Telling);
+	Message.Telling = DrawnTicker.AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Id](float)
+	{
+		CallOnMessageShown(Id);
+		return false;
+	}));
+}
+
+void UModularMessageFeed::CallOnMessageShown(int32 Id)
+{
+	FShownMessage* Message = FindShown(Id);
+	if (!Message)
+	{
+		return;
+	}
+	Message->Telling = FTSTicker::FDelegateHandle();
+
+	// Copied, as what's called can send or hide a message.
+	const FModularMessage Told = Message->Message;
+	const bool bMerged = Message->bTold;
+	Message->bTold = true;
+	OnMessageShown(Told, bMerged);
 }
 
 void UModularMessageFeed::StartExpiry(FShownMessage& Message)
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(Message.Expiry);
+	FTSTicker::RemoveTicker(Message.Expiry);
 	Message.Expiry = FTSTicker::FDelegateHandle();
 
 	const float Duration = GetDuration(Message.Message);
@@ -476,7 +537,7 @@ void UModularMessageFeed::StartExpiry(FShownMessage& Message)
 
 	// In real time, so it goes while the game is paused too.
 	const int32 Id = Message.Id;
-	Message.Expiry = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Id](float)
+	Message.Expiry = GetTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, Id](float)
 	{
 		if (FShownMessage* Expired = FindShown(Id))
 		{
@@ -508,9 +569,12 @@ void UModularMessageFeed::Hide(int32 Id, const TCHAR* Why)
 	}
 
 	Message->bHiding = true;
-	FTSTicker::GetCoreTicker().RemoveTicker(Message->Expiry);
+	FTSTicker::RemoveTicker(Message->Expiry);
 	Message->Expiry = FTSTicker::FDelegateHandle();
+	FTSTicker::RemoveTicker(Message->Telling);
+	Message->Telling = FTSTicker::FDelegateHandle();
 	const FModularMessage Hidden = Message->Message;
+	const bool bTold = Message->bTold;
 	UModularMessageEntryWidget* Entry = Message->Entry.Get();
 	UE_LOG(LogModularUI, Verbose, TEXT("[Modular UI] %s: \"%s\" goes: %s."), *GetName(), *DescribeForLog(Hidden), Why);
 
@@ -536,7 +600,10 @@ void UModularMessageFeed::Hide(int32 Id, const TCHAR* Why)
 	{
 		OnHidden();
 	}
-	OnMessageHidden(Hidden);
+	if (bTold)
+	{
+		OnMessageHidden(Hidden);
+	}
 }
 
 void UModularMessageFeed::RemoveShown(int32 Id)
@@ -547,7 +614,7 @@ void UModularMessageFeed::RemoveShown(int32 Id)
 		return;
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(Shown[Index].Expiry);
+	FTSTicker::RemoveTicker(Shown[Index].Expiry);
 	if (UModularMessageEntryWidget* Entry = Shown[Index].Entry.Get())
 	{
 		if (MovesEntries())
@@ -843,7 +910,7 @@ void UModularMessageFeed::ClearPlaces()
 	}
 	if (ArrangeTicker.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ArrangeTicker);
+		FTSTicker::RemoveTicker(ArrangeTicker);
 		ArrangeTicker = FTSTicker::FDelegateHandle();
 	}
 }
@@ -853,7 +920,7 @@ void UModularMessageFeed::StartArranging()
 	// In real time, as the messages are, so entries move while the game is paused too.
 	if (!ArrangeTicker.IsValid())
 	{
-		ArrangeTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
+		ArrangeTicker = GetTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
 		{
 			return TickArranging(DeltaTime);
 		}));

@@ -6,9 +6,23 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 
+#include "Hints/ModularHint.h"
+#include "Hints/ModularHintComponent.h"
 #include "Layers/ModularUISubsystem.h"
 #include "Messages/ModularMessageSubsystem.h"
+#include "ModularUI.h"
 #include "ModularUIFocus.h"
+
+namespace
+{
+	UModularHintComponent* FindHintComponent(const APlayerController* PlayerController, const UModularHint* Hint)
+	{
+		UModularHintComponent* Hints = Hint ? UModularHintComponent::Get(PlayerController) : nullptr;
+		UE_CLOG(!Hints, LogModularUI, Warning, TEXT("[Modular UI] Show Hint, Hide Hint and Set Hint Text need a hint, and a player controller with a Modular Hint Component. The hint was %s, and the player controller %s."),
+			*GetNameSafe(Hint), *GetNameSafe(PlayerController));
+		return Hints;
+	}
+}
 
 // Layers
 UCommonActivatableWidget* UModularUIFunctionLibrary::PushWidgetToLayer(APlayerController* PlayerController, FGameplayTag LayerTag, TSubclassOf<UCommonActivatableWidget> WidgetClass)
@@ -47,6 +61,31 @@ void UModularUIFunctionLibrary::HideMessage(APlayerController* PlayerController,
 	if (UModularMessageSubsystem* Messages = UModularMessageSubsystem::GetForPlayer(PlayerController))
 	{
 		Messages->HideMessage(Channel, Key);
+	}
+}
+
+// Hints
+void UModularUIFunctionLibrary::ShowHint(APlayerController* PlayerController, const UModularHint* Hint)
+{
+	if (UModularHintComponent* Hints = FindHintComponent(PlayerController, Hint))
+	{
+		Hints->ShowHint(*Hint);
+	}
+}
+
+void UModularUIFunctionLibrary::HideHint(APlayerController* PlayerController, const UModularHint* Hint)
+{
+	if (UModularHintComponent* Hints = FindHintComponent(PlayerController, Hint))
+	{
+		Hints->HideHint(*Hint);
+	}
+}
+
+void UModularUIFunctionLibrary::SetHintText(APlayerController* PlayerController, const UModularHint* Hint, FName Gap, const FText& Text)
+{
+	if (UModularHintComponent* Hints = FindHintComponent(PlayerController, Hint))
+	{
+		Hints->SetHintText(*Hint, Gap, Text);
 	}
 }
 

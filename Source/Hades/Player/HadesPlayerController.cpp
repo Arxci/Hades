@@ -3,6 +3,9 @@
 #include "Hades/Hades.h"
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Camera/HadesPlayerCameraManager.h"
+#include "Hades/Player/HadesHintComponent.h"
+#include "Hades/Player/HadesObjectiveComponent.h"
+#include "Hades/Player/HadesPlayerSettings.h"
 
 #include "CommonActivatableWidget.h"
 #include "CommonUIExtensions.h"
@@ -26,7 +29,8 @@ AHadesPlayerController::AHadesPlayerController()
 	PlayerCameraManagerClass = AHadesPlayerCameraManager::StaticClass();
 
 	WorldMarkerManager = CreateDefaultSubobject<UModularWorldMarkerManagerComponent>(TEXT("WorldMarkerManager"));
-	MessageChannel = ModularUIGameplayTags::UI_Message_Hint;
+	HintComponent = CreateDefaultSubobject<UHadesHintComponent>(TEXT("HintComponent"));
+	ObjectiveComponent = CreateDefaultSubobject<UHadesObjectiveComponent>(TEXT("ObjectiveComponent"));
 	ItemBoxInventory = CreateDefaultSubobject<UInventoryComponent>(TEXT("ItemBoxInventory"));
 }
 
@@ -34,6 +38,13 @@ void AHadesPlayerController::ReceivedPlayer()
 {
 	// CommonGame creates the local player's root layout in here, so the HUD can only be pushed after it.
 	Super::ReceivedPlayer();
+
+	if (UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetLocalPlayer()))
+	{
+		Settings->OnChanged.RemoveAll(this);
+		Settings->OnChanged.AddUObject(this, &ThisClass::FollowSettings);
+	}
+	FollowSettings();
 
 	if (!IsLocalController() || HUDLayout.IsValid() || HUDLayoutClass.IsNull())
 	{
@@ -77,6 +88,11 @@ void AHadesPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UModularUIPauseSubsystem* Pause = UModularUIPauseSubsystem::Get(this))
 	{
 		Pause->OnPauseChanged.RemoveDynamic(this, &ThisClass::HandlePauseChanged);
+	}
+
+	if (UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetLocalPlayer()))
+	{
+		Settings->OnChanged.RemoveAll(this);
 	}
 
 	if (UCommonActivatableWidget* Layout = HUDLayout.Get())
@@ -144,21 +160,31 @@ bool AHadesPlayerController::RegisterMappingContextsWithSettings()
 	return true;
 }
 
-void AHadesPlayerController::ShowMessage(const FText& Message)
+void AHadesPlayerController::FollowSettings()
+{
+	const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetLocalPlayer());
+	UModularMessageSubsystem* Messages = UModularMessageSubsystem::GetForPlayer(this);
+	if (Settings && Messages)
+	{
+		HintComponent->SetHintsShown(Settings->GetShowHints());
+		Messages->SetMessageTime(Settings->GetMessageTime());
+	}
+}
+
+void AHadesPlayerController::ShowNotice(const FText& Notice)
 {
 	if (UModularMessageSubsystem* Messages = UModularMessageSubsystem::GetForPlayer(this))
 	{
-		Messages->ShowText(MessageChannel, Message);
+		Messages->ShowText(ModularUIGameplayTags::UI_Message_Notice, Notice);
 	}
-	OnMessage.Broadcast(Message);
 }
 
-void AHadesPlayerController::ShowMessageTo(const AActor* PlayerPawn, const FText& Message)
+void AHadesPlayerController::ShowNoticeTo(const AActor* PlayerPawn, const FText& Notice)
 {
 	const APawn* AsPawn = Cast<APawn>(PlayerPawn);
 	if (AHadesPlayerController* Controller = AsPawn ? AsPawn->GetController<AHadesPlayerController>() : nullptr)
 	{
-		Controller->ShowMessage(Message);
+		Controller->ShowNotice(Notice);
 	}
 }
 

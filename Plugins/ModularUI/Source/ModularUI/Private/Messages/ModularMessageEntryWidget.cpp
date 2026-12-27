@@ -9,7 +9,7 @@
 #include "Editor/WidgetCompilerLog.h"
 #endif
 
-#include "Widgets/ModularInputKeyWidget.h"
+#include "Messages/ModularMessageKeyBar.h"
 #include "Widgets/ModularWipeBox.h"
 
 #define LOCTEXT_NAMESPACE "ModularMessageEntryWidget"
@@ -32,11 +32,11 @@ void UModularMessageEntryWidget::NativeOnInitialized()
 	Display.MessageText = MessageText;
 	Display.SetIconImage(IconImage);
 	Display.CountText = CountText;
-	Display.KeyWidget = KeyWidget;
+	Display.KeyBar = KeyBar;
 	Display.CountFormat = CountFormat;
 	Display.bHideCountOfOne = bHideCountOfOne;
 	Display.bKeepIconShape = bKeepIconShape;
-	Motion.Init(*this, *this, ShowAnimation, HideAnimation, TitleWipe);
+	Motion.Init(*this, *this, ShowAnimation, HideAnimation, TitleWipe, KeyBar);
 }
 
 #if WITH_EDITOR
@@ -82,9 +82,9 @@ void UModularMessageEntryWidget::SetMessage(const FModularMessage& InMessage, bo
 	OnMessageChanged(Message, bMerged);
 }
 
-void UModularMessageEntryWidget::PlayShow()
+void UModularMessageEntryWidget::PlayShow(FTSTicker& Ticker)
 {
-	Motion.PlayShow(ShowTransition);
+	Motion.PlayShow(ShowTransition, Ticker);
 }
 
 void UModularMessageEntryWidget::PlayHide(TFunction<void()>&& OnHidden)

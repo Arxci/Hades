@@ -9,9 +9,9 @@
 
 /**
  * Uses the best healing item the hero carries with one press of the quick heal key: of the items with an Item.Stat.Healing value that can be
- * used now, the smallest that gives back all the health missing, or when none is enough, the largest. The heal prompt names the same item.
+ * used now, the smallest that gives back all the health missing, or when none is enough, the largest. The heal hint names the same item.
  * Full health has no rule of its own here: a healing item's User Requirements refuse it, so the item menu's Use and quick heal always agree,
- * and the player is told that item's Unmet Requirements Reason, such as "Health is full".
+ * and the player is told that item's Unmet Requirements Reason, such as "Your health is full."
  */
 UCLASS()
 class HADES_API UHadesAbility_QuickHeal : public UHadesAbility

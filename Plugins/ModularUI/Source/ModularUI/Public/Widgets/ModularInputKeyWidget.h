@@ -49,6 +49,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Input Key")
 	const UInputAction* GetInputAction() const { return InputAction; }
 
+	/**
+	 * Shows this key instead of the one bound to Input Action, such as for one of several keys an action has. It doesn't follow the player's
+	 * rebinding. None shows the action's key again.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Input Key")
+	void ShowKey(FKey Key);
+
 	UFUNCTION(BlueprintCallable, Category = "Input Key")
 	void SetShowOn(EModularInputKeyShowOn InShowOn);
 
@@ -103,14 +110,14 @@ private:
 	void HandleInputMethodChanged(ECommonInputType InputType);
 	UEnhancedInputLocalPlayerSubsystem* GetEnhancedInput() const;
 
-	/** Whether Input Action is Common UI's Back: its Enhanced Input Back Action, while Enhanced Input support is on. */
-	bool IsBackAction() const;
-
 	void Refresh();
 
 #if WITH_EDITOR
 	void RefreshDesignerPreview();
 #endif
+
+	/** The key Show Key was given, shown instead of the action's. */
+	FKey GivenKey;
 
 	FKey ShownKey;
 

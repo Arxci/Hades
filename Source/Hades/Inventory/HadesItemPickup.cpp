@@ -127,7 +127,7 @@ void AHadesItemPickup::HandleInteractionCompleted(AActor* Interactor)
 	}
 	else if (!bSwapped)
 	{
-		AHadesPlayerController::ShowMessageTo(Interactor, LOCTEXT("NoRoomForRest", "Not enough space for the rest."));
+		AHadesPlayerController::ShowNoticeTo(Interactor, LOCTEXT("NoRoomForRest", "Not enough space for the rest."));
 	}
 }
 
@@ -140,13 +140,13 @@ void AHadesItemPickup::ShowTaken(const AActor* Taker, const UInventoryItemDefini
 		return;
 	}
 
-	// No key, so taking the same again while its toast shows adds to its count, such as a second herb.
-	FModularMessage Toast;
-	Toast.Channel = ModularUIGameplayTags::UI_Message_Toast;
-	Toast.Title = Definition.DisplayName;
-	Toast.Icon = Definition.Cosmetics ? Definition.Cosmetics->Icon : TSoftObjectPtr<UTexture2D>();
-	Toast.Count = Count;
-	Messages->ShowMessage(Toast);
+	// No key, so taking the same again while its message shows adds to its count, such as a second herb.
+	FModularMessage Message;
+	Message.Channel = ModularUIGameplayTags::UI_Message_Pickup;
+	Message.Title = Definition.DisplayName;
+	Message.Icon = Definition.Cosmetics ? Definition.Cosmetics->Icon : TSoftObjectPtr<UTexture2D>();
+	Message.Count = Count;
+	Messages->ShowMessage(Message);
 }
 
 void AHadesItemPickup::HandleStateTagChanged(FGameplayTag Tag, bool bAdded)

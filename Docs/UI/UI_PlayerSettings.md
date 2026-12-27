@@ -24,7 +24,7 @@ A number in brackets, such as [3] or [P3], is a source in section 12. **My pick*
 
 | Area | Status |
 |---|---|
-| Settings that work today | Nine, and Hold or Toggle for Aim, Run and Crouch. Until there is a menu, console commands change them (section 7). |
+| Settings that work today | Ten, and Hold or Toggle for Aim, Run and Crouch. Until there is a menu, console commands change them (section 7). |
 | Saving | Works. Every change is saved by itself, one second after the last one. In the editor the file is `Saved/SaveGames/PlayerSettings.sav`, beside the `.uproject`, and what you set in one test is still set in the next. `Hades.ResetSettings` brings every default back. |
 | The settings menu | The next job, with a picture first. Started: `Content/_/UI/Options` has tabs (`W_OptionsTabs`) and the list of keys (`W_KeyBindings` and its parts). This guide was written without looking inside them. |
 | Everything marked New or Later in section 7 | A proposal. You decide which ones the game gets. |
@@ -87,6 +87,7 @@ Within a page:
  Ammo Counter               ‹  When Used      ›       │  half on dark,             │
  Quick Slots                ‹  When Used      ›       │  half on bright            │
  Hints                      ‹  On             ›       └────────────────────────────┘
+ Message Time               ‹  Normal         ›
 
  CROSSHAIR                                            Center Dot
  ──────────────────────────────────────────────       Shows the dot while you aim,
@@ -131,7 +132,7 @@ There is no sixth kind. A setting that fits none of them is a question to ask, n
 | Off is always called Off, and on is always called On | Off | None, Never, Disabled, No |
 | Left is less, right is more | Off, When Used, Always | Always, Off, When Used |
 | Every word of a name or a choice starts with a capital letter. A description is a normal sentence with a period | Center Dot | CENTER DOT, center dot |
-| Amounts are percent. Real units keep their sign | 100%, 80° | 1.0, Medium-High |
+| Amounts are percent. Real units keep their sign. How many times as long something takes is a number with an x, and once is Normal | 100%, 80°, 2x | 1.0, Medium-High |
 | A description says what the player will see. It starts with a verb: Shows, Hides, Keeps, Makes, Changes | Keeps the quick slots on screen. | Enables or disables persistent quick slot visibility. |
 | It is one sentence. A second one says whom it helps, or what still works. It is never an order [21], and it doesn't describe how sick someone feels [14] | Less can help with motion sickness. | Lower it if shaking makes you feel sick. |
 | When the choices need explaining, each has its own sentence. The panel shows the one of the current choice | Center Dot, in section 7 | One long text about all three |
@@ -150,6 +151,7 @@ One word for one thing: in the menu, in hints, in messages and in this file.
 | Ammo Counter | bullet count, magazine display |
 | Quick Slots | hotbar, shortcuts, d-pad menu |
 | Hints | tutorials, tooltips |
+| Message, for all that comes and goes by itself: a hint, a notice, a pickup, an objective | notification, popup, toast, banner |
 | Subtitles, for what people say. Sound Captions, for sounds | closed captions |
 | Size | scale |
 | Hold, Toggle | press and hold, switch mode |
@@ -158,7 +160,7 @@ One word for one thing: in the menu, in hints, in messages and in this file.
 
 **Why While Aiming:** it is clear without its description, and it is the same choice as the one of Crosshair, right above it. The dot comes a moment after the lines, once they have closed. Its description says so, and the preview shows it. It was called While Focused before. Capcom's manuals use that word [19], but no menu we found does, and in other games focus is a skill, such as slow motion (from memory).
 
-A hint about aiming would be: "Stand still while you aim: your shot gets more accurate."
+In a sentence, it would be: "Stand still while you aim: your shot gets more accurate."
 
 "Closed" stays the word in the style sheet, and "focus" the one in the code. The player reads neither.
 
@@ -187,6 +189,7 @@ What the preview shows [8]:
 |---|---|
 | Crosshair, Center Dot, Crosshair Color, Crosshair Size | The handgun's crosshair, half on dark, half on bright. It opens and closes again and again, so the player sees what each choice does |
 | Ammo Counter, Quick Slots | That part of the HUD, coming and going, or staying |
+| Hints, Message Time | A hint, coming and going. It stays as long as Message Time says |
 | Text Size, Subtitles, Sound Captions, Subtitle Background | A line of text at its real size, half on dark, half on bright |
 | Brightness | A test picture of its own. The paused game can't show it: it is gray and dark |
 | Field of View | The paused game behind the menu, without its gray look. The panel moves aside while the setting is changed. Not tried yet |
@@ -206,6 +209,7 @@ What the preview shows [8]:
 | Ammo Counter | Off, **When Used**, Always | Off: Hides the ammo counter. Your inventory still shows the rounds. When Used: Shows the ammo counter when you aim, shoot or reload. Always: Keeps the ammo counter on screen while you hold a gun. | Built, `Hades.AmmoCounter` |
 | Quick Slots | Off, **When Used**, Always | Off: Hides the quick slots. Their keys still work. When Used: Shows the quick slots for a moment when you use one. Always: Keeps the quick slots on screen. | Built, `Hades.QuickSlots` |
 | Hints | Off, **On** | Shows tips, such as which key heals you. | Built, `Hades.Hints` |
+| Message Time | **Normal**, 2x, 3x, 5x, 10x | Keeps messages on screen longer, so there is more time to read them. | Built, `Hades.MessageTime` |
 | Crosshair | Off, **While Aiming** | Shows the crosshair while you aim a weapon. | Built, `Hades.Crosshair` |
 | Center Dot | Off, **While Aiming**, Always | Off: Hides the dot. While Aiming: Shows the dot while you aim, as soon as your shot is most accurate. Always: Keeps the dot on screen, even without a gun. It can help with motion sickness. | Built, `Hades.CenterDot` |
 | Crosshair Color | **White**, Yellow, Green, Cyan, Pink | Changes the color of the crosshair and the center dot. | Built, `Hades.Crosshair.Color`. The colors are in section 8 |
@@ -215,9 +219,13 @@ What the preview shows [8]:
 | Subtitle Background | 0% to 100% in steps of 25%, **75%** | Makes the dark band behind subtitles weaker or stronger. | Later, with Subtitles |
 | Sound Captions | **Off**, On | Shows important sounds as text, such as footsteps behind you. | Later, with the first sound a player has to hear |
 
-The groups on the page: Text (Text Size, later Language and the three for subtitles and sounds), HUD (Ammo Counter, Quick Slots, Hints), Crosshair (the last four that are built). In a survey of disabled players, larger text was wished for most [P6], so it comes first.
+The groups on the page: Text (Text Size, later Language and the three for subtitles and sounds), HUD (Ammo Counter, Quick Slots, Hints, Message Time), Crosshair (the last four that are built). In a survey of disabled players, larger text was wished for most [P6], so it comes first.
 
 The crosshair's color and size are settings because some players can't see a thin or a white one well [2], [14].
+
+**Message Time** is for players who read slowly, or who can't look at the message at once. It counts for hints, notices, pickups and objectives. How they come in and go keeps its speed. Guideline 116 asks for at least ten times the normal time [10]. The steps are my pick.
+
+**Hints** at Off hides hints and nothing else: no notice, no pickup, no objective and no world marker.
 
 | Crosshair | Center Dot | The player sees |
 |---|---|---|
@@ -267,8 +275,8 @@ Crosshair Color and Crosshair Size can be used in all five cases, because they c
 | Crosshair length, thickness and gap | The gap shows how accurate the gun is. A player who changes it gets a crosshair that lies |
 | A red crosshair | Red means that something is bad (style sheet, section 5). A clear red also has only 2.8 to 1 on a bright wall, and about 2 for players who can't see red well (calculated from the measured lines) |
 | Crosshair Size below 100% | Parts of it can't be seen on a bright wall. At 75% the shotgun's arcs have 1.7 to 2.3 to 1, and the dot falls below 4.5 in cyan and pink (4.2 and 3.7). At 50% the arcs have 1.0 to 1.4 (measured) |
-| Color Blind Mode | Nothing in this game is told by color alone (style sheet, section 5) [3]. A filter over the whole screen isn't enough for the Color Alternatives tag either [12] |
-| HUD Opacity | The dark band is what makes the ammo counter readable |
+| Color Blind Mode | Nothing that a player needs is told by color alone (style sheet, section 5) [3]. A filter over the whole screen isn't enough for the Color Alternatives tag either [12] |
+| HUD Opacity | The dark band is what makes the ammo counter and the messages readable |
 | HUD Size | Text Size already makes the words and numbers on the HUD larger |
 | Button Holds, for now | Only Organize and Discard in the inventory ask for a held button (seen in your project). It is cheaper to do without: open item 6. It comes with the first door or lever that must be held, as Off, On |
 | An Accessibility page, for now | Open item 5 |
@@ -367,7 +375,7 @@ What I want back (names and texts, a picture to approve, or the build steps):
 
 ## 12. Sources
 
-"Read" means the page was opened and read between 2026-12-22 and 2026-12-24. "Search result" means only the text shown in a web search was seen.
+"Read" means the page was opened and read between 2026-12-22 and 2026-12-26. "Search result" means only the text shown in a web search was seen.
 
 The Xbox guidelines have moved to docs.xbox.com. The pages below are Microsoft's archive of them, so a number can be newer there.
 
@@ -382,7 +390,7 @@ The Xbox guidelines have moved to docs.xbox.com. The pages below are Microsoft's
 | [7] | [Xbox guideline 113, highlight](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/113) | One clear highlight | Read |
 | [8] | [Xbox guideline 114, context](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/114) | Previews, simple words, the name and its value lit as one | Read |
 | [9] | [Xbox guideline 115, mistakes](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/115) | Reset, undo, no holds to confirm | Read |
-| [10] | [Xbox guideline 116, time limits](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/116) | At least 20 seconds | Read |
+| [10] | [Xbox guideline 116, time limits](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/116) | At least 20 seconds, and messages that stay up to ten times as long | Read |
 | [11] | [Xbox guideline 118, flashing](https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/118) | Three flashes a second | Read |
 | [12] | [Accessible Games Initiative, tags](https://learn.microsoft.com/en-us/gaming/accessibility/accessibility-feature-tags) | What each tag needs | Read |
 | [13] | W3C, WCAG 2.2: [text](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html), [graphics](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html), [flashes](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html), [size of what is clicked](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) | 3 to 1, three flashes, 24 x 24 | Read |
@@ -415,3 +423,4 @@ The Xbox guidelines have moved to docs.xbox.com. The pages below are Microsoft's
 | 2026-12-23 | Section 1 said the menu wasn't started. Its tabs and its key list are. New open item 5: Options or Settings. |
 | 2026-12-23 | Section 8: four of the five crosshair colors stay below 4.5 to 1 on a bright wall. New open item 6. |
 | 2026-12-24 | The settings as they were built, and saved: Crosshair without Always, Center Dot with While Aiming in place of While Focused, Crosshair Size from 100%, Off, When Used and Always for Ammo Counter and Quick Slots, Crouch as Toggle at first, a console command for each. Every row was checked again. New texts for 10 of them, one Look Speed became three sensitivities, and rows for what had none: Brightness, the volumes, Invert Look, Resolution, Window Mode and Graphics. Gone for now: Button Holds and the Accessibility page. Section 8: new contrast numbers. Section 11: old items 1, 2 and 6 are solved. Section 12: sources that couldn't be found again were replaced, so the numbers with a P changed. |
+| 2026-12-26 | New setting: Message Time, in sections 6 and 7, and the sentence that explains why it is there. Section 5: how to write how many times as long, and the word Message. Section 7: what Hints hides. |
