@@ -15,6 +15,7 @@ class FModularUICursorProcessor;
 class FSlateApplication;
 class SWidget;
 class UCommonInputSubsystem;
+class UWidget;
 enum class ECommonInputType : uint8;
 struct FAnalogInputEvent;
 struct FInputEvent;
@@ -40,8 +41,9 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FModularGameWindowActiveChangedNativeSignatu
  *   it is, and the widget the pointer moves onto takes focus (see Modular Activatable Widget). Once a menu or dialog over a menu closes, the
  *   widget under the still pointer takes it too, without a sound, with either Always Show Highlight setting: see Move Highlight To Still
  *   Pointer.
- * - Shortcut keys, such as I to open an inventory, Escape or a tab key, never start stepping. As gameplay takes the cursor back, Keys becomes
- *   Pointer; Gamepad stays, as Common Input decides it.
+ * - Shortcut keys, such as I to open an inventory, Escape or a tab key, never start stepping, except one that stands for a widget on the menu,
+ *   such as a slot's own key: Step To moves the highlight there. As gameplay takes the cursor back, Keys becomes Pointer; Gamepad stays, as
+ *   Common Input decides it.
  * - During a drag and drop with the mouse, the navigation keys and the stick move neither focus nor the cursor. While a menu takes the input,
  *   a press of a mouse button other than the drag's own, which Slate passes to no widget then, goes to the Modular Activatable Widgets under
  *   the pointer that take input, the innermost first, until one uses it, such as one of the project's Extra Back Keys going Back; and its
@@ -133,6 +135,15 @@ public:
 
 	/** Whether Move Highlight To Still Pointer's move is being handled now. */
 	bool IsMovingHighlightToStillPointer() const { return bMovingHighlightToStillPointer; }
+
+	/**
+	 * Moves the highlight to a widget for a key of the player's that stands for it, such as a slot's own key in a menu that lists the slots, as
+	 * stepping there with the arrow keys would: a player who was pointing with the mouse steps with the keys from now on, with the cursor hidden
+	 * on the highlight, until the mouse moves or presses, and a Modular Button plays its Highlight Sound. False, changing nothing, for a widget
+	 * that isn't on the screen, and during a drag and drop with the mouse.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Modular UI|Navigation")
+	bool StepTo(UWidget* Widget);
 
 	/** The navigation input changed: the player started pointing with the mouse, or stepping with the keys or a gamepad. */
 	UPROPERTY(BlueprintAssignable, Category = "Modular UI|Navigation")

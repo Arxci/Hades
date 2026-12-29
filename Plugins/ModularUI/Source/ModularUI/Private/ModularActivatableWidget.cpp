@@ -45,11 +45,13 @@
  * - While it closes, double-clicks, the stick and the wheel, so nothing on it reacts.
  * - In the half second after it opened, a left double-click: the second click of the click that opened it. Slate sends the second of two
  *   quick presses as a double-click, which goes straight to what's under the cursor and bubbles up from there, and a button takes it as a
- *   press, such as a dialog's answer that opened under the cursor. The widget's Native On Opening Double Click gets it first.
+ *   press, such as a dialog's answer that opened under the cursor. The widget's Native On Opening Double Click gets it first. In the frame
+ *   the widget opened in, it isn't drawn yet, and what opened it is still under the cursor and would open it again, so that double-click is
+ *   kept wherever it is.
  * - Double-clicks the widget keeps from its content itself, as Keeps Press From Content says, such as on a prompt's answers until the pointer
  *   moves.
- * Only input Slate would send into the widget is kept from it: input on something drawn over it, or under it past its empty space, goes where
- * it would anyway.
+ * Apart from that one, only input Slate would send into the widget is kept from it: input on something drawn over it, or under it past its
+ * empty space, goes where it would anyway.
  */
 class FModularUIInputGuard final : public IInputProcessor
 {
@@ -79,13 +81,15 @@ public:
 		{
 			return false;
 		}
-		if (!IsOnPointerPath(SlateApp, MouseEvent, *Guarded))
+		const bool bOpening = bKept && !bClosing;
+		const bool bDrawn = Guarded->OpenedFrame != GFrameCounter;
+		if ((!bOpening || bDrawn) && !IsOnPointerPath(SlateApp, MouseEvent, *Guarded))
 		{
 			return false;
 		}
 
 		// The second click of the click that opened it: the widget may use it, such as to pass it on to what it opened for.
-		if (bKept && !bClosing)
+		if (bOpening)
 		{
 			Guarded->NativeOnOpeningDoubleClick(MouseEvent);
 		}
@@ -432,6 +436,7 @@ void UModularActivatableWidget::NativeOnActivated()
 	AfterClosing = TFunction<void()>();
 	SetPauseRequested(bPauseGame);
 	OpenedTime = FPlatformTime::Seconds();
+	OpenedFrame = GFrameCounter;
 	if (!bUncovered)
 	{
 		if (OpenSound)

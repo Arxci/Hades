@@ -9,10 +9,13 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
+#include "Hades/Inventory/HadesQuickSlotComponent.h"
+#include "Hades/Tests/HadesTestHero.h"
 #include "Hades/Tests/HadesTestPlayer.h"
 #include "Hades/UI/HUD/HadesAmmoCounterWidget.h"
 #include "Hades/UI/HUD/HadesCrosshairWidget.h"
 
+#include "InventorySubsystem.h"
 #include "Widgets/ModularAutoHideBox.h"
 
 BEGIN_DEFINE_SPEC(FHadesHUDSpec, "Hades.HUD", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -20,6 +23,7 @@ BEGIN_DEFINE_SPEC(FHadesHUDSpec, "Hades.HUD", EAutomationTestFlags::EditorContex
 
 	/** What the HUD goes by. */
 	UHadesPlayerSettings* Settings = nullptr;
+	TUniquePtr<FHadesTestHero> Hero;
 
 	TStrongObjectPtr<UHadesHUDLayout> HUD;
 	UModularAutoHideBox* QuickSlotBox = nullptr;
@@ -48,6 +52,19 @@ BEGIN_DEFINE_SPEC(FHadesHUDSpec, "Hades.HUD", EAutomationTestFlags::EditorContex
 	{
 		HUD->Initialize();
 		Screen = HUD->TakeWidget();
+	}
+
+	/** Gives the player a hero with quick slots. */
+	void AddHero()
+	{
+		Hero = MakeUnique<FHadesTestHero>(*this, *Player->Controller);
+		NewObject<UHadesQuickSlotComponent>(Hero->Character)->RegisterComponent();
+	}
+
+	/** Puts a weapon into the hero's bag, which takes the first free quick slot. */
+	FInventoryItemHandle GiveWeapon()
+	{
+		return Hero->Give(*Hero->MakeItem(HadesGameplayTags::Equipment_Slot_Hand_Right));
 	}
 
 	/** Whether a box shows what's in it. One that still fades it out does, and it ticks for as long. */
@@ -90,6 +107,7 @@ void FHadesHUDSpec::Define()
 		// The widgets hold on to the world, so they go first.
 		Screen.Reset();
 		HUD.Reset();
+		Hero.Reset();
 		Player.Reset();
 	});
 
@@ -126,6 +144,8 @@ void FHadesHUDSpec::Define()
 
 	It("never shows the quick slots to a player who turned them off", [this]()
 	{
+		AddHero();
+		GiveWeapon();
 		PutOnScreen();
 		HUD->ShowQuickSlots();
 		LetComeIn(*QuickSlotBox);
@@ -138,6 +158,39 @@ void FHadesHUDSpec::Define()
 
 		Settings->SetQuickSlots(EHadesHUDVisibility::Always);
 		TestTrue(TEXT("They're there once they're always on"), IsThere(*QuickSlotBox));
+	});
+
+	It("shows the quick slots only while there's a weapon on one", [this]()
+	{
+		AddHero();
+		Settings->SetQuickSlots(EHadesHUDVisibility::Always);
+		PutOnScreen();
+		TestFalse(TEXT("They're there without a weapon, for a player who always wants them"), IsThere(*QuickSlotBox));
+		HUD->ShowQuickSlots();
+		TestFalse(TEXT("They're there without a weapon when something shows them"), IsThere(*QuickSlotBox));
+
+		const FInventoryItemHandle Weapon = GiveWeapon();
+		LetComeIn(*QuickSlotBox);
+		TestTrue(TEXT("They're there with the first weapon"), IsThere(*QuickSlotBox));
+
+		UInventorySubsystem::Get(&Player->GetWorld())->RemoveItem(Weapon);
+		TestFalse(TEXT("They're there right after the last weapon is gone"), IsThere(*QuickSlotBox));
+	});
+
+	It("shows the quick slots as a weapon lands on one, and as the weapon in hand changes", [this]()
+	{
+		AddHero();
+		const FInventoryItemHandle First = GiveWeapon();
+		PutOnScreen();
+		Screen->Tick(FGeometry(), 0.0, 0.02f);
+		TestFalse(TEXT("They're there for the weapon the player came with"), IsThere(*QuickSlotBox));
+
+		GiveWeapon();
+		TestTrue(TEXT("They're there as another one lands on a slot"), IsThere(*QuickSlotBox));
+
+		QuickSlotBox->Hide(/*bAtOnce*/ true);
+		Hero->Equip(First, HadesGameplayTags::Equipment_Slot_Hand_Right);
+		TestTrue(TEXT("They're there as the first one is drawn"), IsThere(*QuickSlotBox));
 	});
 
 	It("takes the ammo counter away at once when no gun is in hand", [this]()

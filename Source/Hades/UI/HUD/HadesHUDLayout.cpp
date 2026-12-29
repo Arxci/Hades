@@ -53,6 +53,10 @@ void UHadesHUDLayout::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWid
 	{
 		CompileLog.Warning(LOCTEXT("NoCenterDot", "The designer has no Image named CenterDot, so a player whose Center Dot setting is Always has no dot at all. Put one into the middle of the screen."));
 	}
+	if (PauseMenuClass.IsNull())
+	{
+		CompileLog.Warning(LOCTEXT("NoPauseMenuClass", "Pause Menu Class, in Class Defaults, is empty, so the player can't pause the game. Set it to the pause menu, such as W_PauseMenu."));
+	}
 }
 #endif
 
@@ -147,15 +151,40 @@ void UHadesHUDLayout::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
 
 	// What these slots show is noted afresh, as the HUD ticks, once the pawn has begun play.
 	bQuickSlotsNoted = false;
+	UpdateQuickSlotBox();
 }
 
 void UHadesHUDLayout::ShowQuickSlots()
 {
 	const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer());
 	const bool bOff = Settings && Settings->GetQuickSlots() == EHadesHUDVisibility::Off;
-	if (QuickSlotBox && !bOff)
+	if (QuickSlotBox && !bOff && HasQuickSlotItem())
 	{
 		QuickSlotBox->Show();
+	}
+}
+
+bool UHadesHUDLayout::HasQuickSlotItem() const
+{
+	const UHadesQuickSlotComponent* Current = QuickSlots.Get();
+	return Current && Current->GetSlotItems().ContainsByPredicate([](const FInventoryItemHandle& Item) { return Item.IsSet(); });
+}
+
+void UHadesHUDLayout::UpdateQuickSlotBox()
+{
+	const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetOwningLocalPlayer());
+	if (!QuickSlotBox || !Settings)
+	{
+		return;
+	}
+
+	if (Settings->GetQuickSlots() == EHadesHUDVisibility::Off || !HasQuickSlotItem())
+	{
+		QuickSlotBox->Hide(/*bAtOnce*/ true);
+	}
+	else
+	{
+		QuickSlotBox->SetKeepShown(Settings->GetQuickSlots() == EHadesHUDVisibility::Always);
 	}
 }
 
@@ -167,14 +196,7 @@ void UHadesHUDLayout::FollowSettings()
 		return;
 	}
 
-	if (QuickSlotBox && Settings->GetQuickSlots() == EHadesHUDVisibility::Off)
-	{
-		QuickSlotBox->Hide(/*bAtOnce*/ true);
-	}
-	else if (QuickSlotBox)
-	{
-		QuickSlotBox->SetKeepShown(Settings->GetQuickSlots() == EHadesHUDVisibility::Always);
-	}
+	UpdateQuickSlotBox();
 
 	if (CenterDot)
 	{
@@ -192,6 +214,8 @@ void UHadesHUDLayout::HandleQuickSlotActivated(int32 SlotIndex, FInventoryItemHa
 
 void UHadesHUDLayout::HandleQuickSlotsChanged()
 {
+	UpdateQuickSlotBox();
+
 	// The component also reports changes the slots don't show, so only a change in what was noted counts. Before the first note, nothing
 	// does: weapons carried into a level take their slots as it begins.
 	if (bQuickSlotsNoted && NoteQuickSlots() && bShowQuickSlotsOnChange)
@@ -215,9 +239,9 @@ bool UHadesHUDLayout::NoteQuickSlots()
 void UHadesHUDLayout::HandlePauseAction()
 {
 	UModularUISubsystem* UI = UModularUISubsystem::Get(GetOwningLocalPlayer());
-	if (UI && ensure(!EscapeMenuClass.IsNull()))
+	if (UI && ensure(!PauseMenuClass.IsNull()))
 	{
-		UI->K2_PushStreamedWidgetToLayer(HadesGameplayTags::UI_Layer_Menu, EscapeMenuClass);
+		UI->K2_PushStreamedWidgetToLayer(HadesGameplayTags::UI_Layer_Menu, PauseMenuClass);
 	}
 }
 

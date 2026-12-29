@@ -76,6 +76,7 @@ void FHadesPlayerSettingsSpec::Define()
 		{ TEXT("Quick Slots"), [](UHadesPlayerSettings& Changed) { Changed.SetQuickSlots(EHadesHUDVisibility::Off); } },
 		{ TEXT("Hints"), [](UHadesPlayerSettings& Changed) { Changed.SetShowHints(false); } },
 		{ TEXT("Message Time"), [](UHadesPlayerSettings& Changed) { Changed.SetMessageTime(3.0f); } },
+		{ TEXT("Blood"), [](UHadesPlayerSettings& Changed) { Changed.SetShowBlood(false); } },
 		{ TEXT("Screen Effects"), [](UHadesPlayerSettings& Changed) { Changed.SetScreenEffects(0.25f); } },
 		{ TEXT("Camera Shake"), [](UHadesPlayerSettings& Changed) { Changed.SetCameraShake(0.5f); } },
 		{ TEXT("Crosshair"), [](UHadesPlayerSettings& Changed) { Changed.SetCrosshair(EHadesCrosshair::Off); } },
@@ -96,7 +97,7 @@ void FHadesPlayerSettingsSpec::Define()
 		Settings.Reset();
 	});
 
-	It("starts with a crosshair and its dot while aiming, a HUD that comes when used, and a crouch that toggles", [this]()
+	It("starts with a crosshair and its dot while aiming, a HUD that comes when used, blood, and a crouch that toggles", [this]()
 	{
 		TestTrue(TEXT("Crosshair"), Settings->GetCrosshair() == EHadesCrosshair::WhileAiming);
 		TestTrue(TEXT("Center Dot"), Settings->GetCenterDot() == EHadesCenterDot::WhileAiming);
@@ -106,6 +107,7 @@ void FHadesPlayerSettingsSpec::Define()
 		TestTrue(TEXT("Quick Slots"), Settings->GetQuickSlots() == EHadesHUDVisibility::WhenUsed);
 		TestTrue(TEXT("Hints"), Settings->GetShowHints());
 		TestEqual(TEXT("Message Time"), Settings->GetMessageTime(), 1.0f);
+		TestTrue(TEXT("Blood"), Settings->GetShowBlood());
 		TestEqual(TEXT("Screen Effects"), Settings->GetScreenEffects(), 1.0f);
 		TestEqual(TEXT("Camera Shake"), Settings->GetCameraShake(), 1.0f);
 		TestTrue(TEXT("Crouch toggles"), Settings->IsInputToggleEnabled(HadesGameplayTags::Input_Crouch));

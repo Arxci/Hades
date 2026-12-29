@@ -151,6 +151,11 @@ namespace
 		TEXT("The player's Message Time setting, how many times as long as usual messages stay: a number from 1 to 10. Nothing logs it."),
 		&UHadesPlayerSettings::GetMessageTime, &UHadesPlayerSettings::SetMessageTime);
 
+	FAutoConsoleCommandWithWorldAndArgs BloodCommand = MakeSwitchCommand(TEXT("Hades.Blood"), TEXT("Blood"),
+		TEXT("The player's Blood setting, for the blood at the edges of the screen: On, or Off for gray stains. Nothing logs it."), TEXT("On"), TEXT("Off"),
+		[](const UHadesPlayerSettings& Settings) { return Settings.GetShowBlood(); },
+		[](UHadesPlayerSettings& Settings, bool bShow) { Settings.SetShowBlood(bShow); });
+
 	FAutoConsoleCommandWithWorldAndArgs ScreenEffectsCommand = MakeNumberCommand(TEXT("Hades.ScreenEffects"), TEXT("Screen Effects"),
 		TEXT("The player's Screen Effects setting, for effects such as the low-health look: a number from 0 to 1. Nothing logs it."),
 		&UHadesPlayerSettings::GetScreenEffects, &UHadesPlayerSettings::SetScreenEffects);
@@ -305,6 +310,11 @@ void UHadesPlayerSettings::SetShowHints(bool bShow)
 void UHadesPlayerSettings::SetMessageTime(float NewMessageTime)
 {
 	Change(MessageTime, FMath::Clamp(NewMessageTime, 1.0f, 10.0f));
+}
+
+void UHadesPlayerSettings::SetShowBlood(bool bShow)
+{
+	Change(bShowBlood, bShow);
 }
 
 void UHadesPlayerSettings::SetScreenEffects(float NewScreenEffects)

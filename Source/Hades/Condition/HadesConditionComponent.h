@@ -7,7 +7,6 @@
 #include "Curves/CurveFloat.h"
 #include "Engine/Scene.h"
 #include "Math/RandomStream.h"
-#include "Templates/SubclassOf.h"
 
 #include "Hades/Condition/HadesConditionMath.h"
 
@@ -15,26 +14,25 @@
 
 #include "HadesConditionComponent.generated.h"
 
-class APawn;
 class APostProcessVolume;
-class UHadesConditionOverlayWidget;
 class UHadesPlayerSettings;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UModularVitalsComponent;
-
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHadesHeartbeatSignature, float, BeatsPerMinute);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHadesConditionHitSignature, FVector2D, Side, float, Amount);
+class USoundBase;
 
 
 /**
  * The hero's condition as the player sees and hears it, read from the health of the owner's Vitals Component: the one heart that the
- * condition panel, the low-health look on the HUD and a heartbeat sound all share, how far the low-health look has come in, and the flare of a
- * hit and the side it came from. Every hit also shows the player's heal hint again, once their health calls for it.
- * It runs in real time, so the condition panel keeps moving in the paused inventory. For a locally controlled pawn it also blends in the
- * low-health look's post-processing, Low Health Look and with a Blur Material the edge blur and double vision, and puts the look's HUD part,
- * Overlay Widget Class, on the player's whole screen.
+ * condition panel and the low-health look share, and what shows on the game picture:
+ * - Wounded: a few dried stains at the screen's edges, and a picture that's a little gray, until the player heals.
+ * - Critical: fresh blood, red light and more of the gray. They're the strongest in the first seconds, in which the heart can be heard, too.
+ * - A hit, whatever the health: fresh blood and red light at the edge it came from, and a sound. At critical health the first seconds begin
+ *   again, and the player's heal hint shows again.
+ * Where Wounded and Critical begin is what the health vital's Statuses say, so the look always changes with the word the player reads.
+ * It runs in real time, so the condition panel keeps moving in the paused inventory. The look and the sounds are only for a locally
+ * controlled pawn: the gray is Low Health Look, and Low Health Material draws the rest. The look is made for one player on a machine: with a
+ * split screen, every part of it would show it.
  */
 UCLASS(ClassGroup = (Condition), meta = (BlueprintSpawnableComponent))
 class HADES_API UHadesConditionComponent : public UActorComponent
@@ -47,7 +45,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Condition", meta = (DefaultToSelf = "Actor"))
 	static UHadesConditionComponent* FindConditionComponent(const AActor* Actor);
 
-	// The heart.
 	/** The heart's beats so far. A whole number is the top of a beat's spike. It wraps back to 0 at 4095. */
 	UFUNCTION(BlueprintPure, Category = "Condition|Heart")
 	float GetPhase() const { return static_cast<float>(Heart.Phase); }
@@ -76,61 +73,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Condition|Heart")
 	float GetMessAtCritical() const { return MessAtCritical; }
 
-	// The low-health look.
-	/** How far the low-health look has come in, from 0 to 1, eased toward as health changes. */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	float GetOverlayStrength() const { return OverlayStrength; }
-
-	/** The low-health look's beat: about 1 just after a spike, 0 between. It fades out at fast heart rates, so it never pulses more than three times a second. */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	float GetOverlayBeat() const;
-
-	/**
-	 * The side the last hit that flared came from, as the player looks: X from -1, left, to 1, right, and Y from 0, ahead, to -1, behind.
-	 * (0, 0) for a hit from straight ahead or from no one, which the overlay draws as a flare on every side.
-	 */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	FVector2D GetHitSide() const { return HitSide; }
-
-	/** The hit's flare on the overlay, 1 at the hit, fading to 0 in 0.75 seconds. */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	float GetHitFlare() const { return HitFlare; }
-
-	/** The Edge Glow setting: how strong the red light at the screen's edges is at full strength. */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	float GetEdgeGlow() const { return EdgeGlow; }
-
-	/** The Blood Stains setting: how strong the blotches along the screen's border are at full strength. */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	float GetBloodStains() const { return BloodStains; }
-
-	/** The Reach setting: how far in from the screen's edges the low-health look grows. */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	float GetReach() const { return Reach; }
-
-	/** The Heartbeat Throb setting: how much the low-health look swells with each beat. */
-	UFUNCTION(BlueprintPure, Category = "Condition|Overlay")
-	float GetHeartbeatThrob() const { return HeartbeatThrob; }
-
-	/** Whether the game is paused, such as by a menu. The low-health look then holds still, and its HUD part hides with the rest of the HUD. */
-	bool IsGamePaused() const;
-
-	/** The heart beat: once for each spike, during play and in the paused inventory, such as for a heartbeat sound. */
-	UPROPERTY(BlueprintAssignable, Category = "Condition")
-	FHadesHeartbeatSignature OnHeartbeat;
-
-	/**
-	 * Health was lost, such as to a hit, every time, even when it comes too soon after the last to flare again. Side is where it came from, as
-	 * Get Hit Side says, and Amount is the health actually lost. Such as for a hit sound.
-	 */
-	UPROPERTY(BlueprintAssignable, Category = "Condition")
-	FHadesConditionHitSignature OnHit;
-
 protected:
 	//~ Begin UActorComponent Interface
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~ End UActorComponent Interface
+
+	/** Plays a sound to whoever sits at this machine, just as loud wherever the hero is. */
+	virtual void PlayLocalSound(USoundBase& Sound, float Volume);
 
 	/**
 	 * How agitated the condition is at each health fraction: health from 0 to 1 along, agitation from 0, calm, to 1, erratic, up. Agitation
@@ -152,56 +102,59 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Heart", meta = (ClampMin = "0", ClampMax = "1"))
 	float MessAtCritical = 0.35f;
 
-	/** The health fraction under which the low-health look begins. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
-	float OverlayStartsBelow = 0.6f;
+	/** How far in the blood comes, at low health and at a hit. 1 is as it was designed, and 0 is none. */
+	UPROPERTY(EditAnywhere, Category = "Low Health", meta = (ClampMin = "0", ClampMax = "2"))
+	float BloodAmount = 1.0f;
 
-	/** The health fraction at which the low-health look is full. It comes in smoothly between the two. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
-	float OverlayFullStrengthAt = 0.2f;
+	/** How strong the red light is, at critical health and at a hit. 1 is as it was designed, and 0 is none. */
+	UPROPERTY(EditAnywhere, Category = "Low Health", meta = (ClampMin = "0", ClampMax = "2"))
+	float RedLightAmount = 1.0f;
 
-	/** Red light at the screen's edges, swelling a little with each beat. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
-	float EdgeGlow = 0.43f;
-
-	/** Blotches along the screen's border. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
-	float BloodStains = 0.81f;
-
-	/** How far in from the edges the layers grow. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
-	float Reach = 0.38f;
-
-	/** How much the look swells with each beat. The player's Screen Effects setting scales it, and at 0 it doesn't throb. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
-	float HeartbeatThrob = 0.25f;
-
-	/** The picture smeared at the edges. Needs Blur Material. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
+	/** The picture smeared at the edges. */
+	UPROPERTY(EditAnywhere, Category = "Low Health", meta = (ClampMin = "0", ClampMax = "1"))
 	float EdgeBlur = 0.37f;
 
-	/** A faint second picture beside the first. Needs Blur Material. */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ClampMin = "0", ClampMax = "1"))
-	float DoubleVision = 0.10f;
+	/** How far in from the edges Edge Blur comes. */
+	UPROPERTY(EditAnywhere, Category = "Low Health", meta = (ClampMin = "0", ClampMax = "1"))
+	float Reach = 0.2f;
+
+	/** A faint second picture beside the first. */
+	UPROPERTY(EditAnywhere, Category = "Low Health", meta = (ClampMin = "0", ClampMax = "1"))
+	float DoubleVision = 0.1f;
+
+	/** How much the red light and the blur swell with each beat. */
+	UPROPERTY(EditAnywhere, Category = "Low Health", meta = (ClampMin = "0", ClampMax = "1"))
+	float HeartbeatThrob = 0.2f;
 
 	/**
-	 * Engine post-process settings blended in as the low-health look comes in, such as a vignette, drained color, color fringe and film grain.
-	 * Its weight follows the look's strength and throbs with the heart. Clear every setting and the look only shows its HUD part.
+	 * Engine post-process settings blended in as health drops, such as a vignette, drained color, color fringe and film grain. They're at their
+	 * strongest in the first seconds of critical health.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Overlay", meta = (ShowPostProcessCategories))
+	UPROPERTY(EditAnywhere, Category = "Low Health", meta = (ShowPostProcessCategories))
 	FPostProcessSettings LowHealthLook;
 
-	/** The post-process material built from Shaders/ConditionBlur.ush, such as M_PP_ConditionBlur, for Edge Blur and Double Vision. None gives neither. */
-	UPROPERTY(EditAnywhere, Category = "Overlay")
-	TObjectPtr<UMaterialInterface> BlurMaterial;
-
 	/**
-	 * The HUD part of the low-health look, such as W_ConditionOverlay: the red light and the stains at the screen's edges, and the flare of a
-	 * hit. The component puts one on the whole screen of the local player controlling the owner, under the HUD, so it reaches the screen's
-	 * edges whatever the screen's shape. None gives no HUD part.
+	 * The post-process material built from Shaders/LowHealth.ush, such as M_PP_LowHealth. It draws the blood, the red light, the edge blur and
+	 * the double vision. Without it there are none of them, and a hit shows nothing.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Overlay")
-	TSubclassOf<UHadesConditionOverlayWidget> OverlayWidgetClass;
+	UPROPERTY(EditAnywhere, Category = "Low Health")
+	TObjectPtr<UMaterialInterface> LowHealthMaterial;
+
+	/** One beat of the heart, such as WAV_Condition_Heartbeat. It's only heard as often as the two settings below say, never all the time. */
+	UPROPERTY(EditAnywhere, Category = "Sounds")
+	TObjectPtr<USoundBase> HeartbeatSound;
+
+	/** How many beats can be heard as health falls to critical. Each one is softer than the one before. 0 is none. */
+	UPROPERTY(EditAnywhere, Category = "Sounds", meta = (ClampMin = "0", UIMax = "20"))
+	int32 BeatsAtCritical = 6;
+
+	/** How many beats can be heard after a hit at critical health. 0 is none. */
+	UPROPERTY(EditAnywhere, Category = "Sounds", meta = (ClampMin = "0", UIMax = "20"))
+	int32 BeatsAfterHit = 3;
+
+	/** What a hit sounds like to the player it hits, such as SC_Condition_Hit. Hits less than a third of a second apart sound as one. */
+	UPROPERTY(EditAnywhere, Category = "Sounds")
+	TObjectPtr<USoundBase> HitSound;
 
 private:
 	UFUNCTION()
@@ -210,11 +163,17 @@ private:
 	/** Moves the heart, the flares and the look on, in real time. */
 	bool TickCondition(float DeltaTime);
 
-	/** Keeps Overlay Widget Class on the screen of the local player controlling the owner, and takes it off any other's. */
-	void UpdateOverlayWidget();
+	/** Starts the first moments at critical health, or starts them again, with this many beats to hear. */
+	void StartRush(int32 Beats);
 
-	/** Blends in the low-health look's post-processing for a locally controlled pawn, and turns it off for any other. */
-	void UpdateLook(float DeltaTime);
+	/** Blends in the low-health look for a locally controlled pawn, and turns it off for any other. */
+	void UpdateLook(bool bPaused, float DeltaTime);
+
+	/** Plays a sound to the player controlling the owner, if that's a player here. It waits with the game while that is paused. */
+	void PlayToPlayer(USoundBase* Sound, float Volume);
+
+	/** Whether the game is paused, such as by a menu. */
+	bool IsGamePaused() const;
 
 	/** Whether Low Health Look changes anything: at least one of its settings is ticked, or it has a blendable. */
 	bool HasLowHealthLook() const;
@@ -222,10 +181,10 @@ private:
 	/** The settings of the local player controlling the owner. Null for any other owner. */
 	const UHadesPlayerSettings* FindPlayerSettings() const;
 
-	/** A transient post process volume covering the whole world, off until it's needed. */
+	/** A transient post process volume covering the whole world, off until it's needed. Every view of the world shows it. */
 	APostProcessVolume* SpawnVolume(float Priority) const;
 	APostProcessVolume* FindOrSpawnLookVolume();
-	APostProcessVolume* FindOrSpawnBlurVolume();
+	APostProcessVolume* FindOrSpawnMaterialVolume();
 
 	TWeakObjectPtr<UModularVitalsComponent> VitalsComponent;
 
@@ -235,28 +194,39 @@ private:
 	float Agitation = 0.0f;
 	float BeatsPerMinute = 0.0f;
 	float Flare = 0.0f;
-	float OverlayStrength = 0.0f;
+
+	/** What the look shows now, on its way to what the health asks for. */
+	FHadesLowHealth LowHealth;
+
+	/** Health was critical when it was last read. */
+	bool bCritical = false;
+
+	/** Real seconds since the first moments at critical health began, up to a limit. They hold still while the game is paused. */
+	float SecondsSinceRush = 1000.0f;
+
+	FHadesAudibleBeats AudibleBeats;
+
+	/** The edge of the screen the last hit shows at, as Get Hit Side of the math gives it, and its flare there: 1 at the hit, down to 0. */
 	FVector2D HitSide = FVector2D::ZeroVector;
 	float HitFlare = 0.0f;
 
 	/** Real seconds since a hit last started the flares, up to a limit. */
 	float SecondsSinceFlare = 1000.0f;
 
-	/** Agitation and strength have taken their targets at once, on the first frame with health to read. */
+	/** Agitation and the look have taken their targets at once, on the first frame with health to read. */
 	bool bConditionStarted = false;
 
-	/** Real seconds the blur's double vision has drifted for. It holds still while the game is paused. */
-	double BlurClock = 0.0;
+	/** How much of the blood and the red light shows: 1, or 0 while the game is paused. */
+	float ShownInPlay = 1.0f;
+
+	/** Real seconds that whatever drifts in the look has drifted for. It holds still while the game is paused. */
+	double DriftClock = 0.0;
 
 	TWeakObjectPtr<APostProcessVolume> LookVolume;
-	TWeakObjectPtr<APostProcessVolume> BlurVolume;
+	TWeakObjectPtr<APostProcessVolume> MaterialVolume;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> BlurInstance;
-
-	/** The HUD part of the look, while it's on a player's screen. */
-	UPROPERTY(Transient)
-	TObjectPtr<UHadesConditionOverlayWidget> OverlayWidget;
+	TObjectPtr<UMaterialInstanceDynamic> MaterialInstance;
 
 	FTSTicker::FDelegateHandle TickHandle;
 };

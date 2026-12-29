@@ -113,7 +113,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|HUD")
 	void SetAmmoCounter(EHadesHUDVisibility NewAmmoCounter);
 
-	/** When the quick slots show: never, for a moment when the player uses one, or all the time. Their keys always work. When Used by default. */
+	/**
+	 * When the quick slots show: never, for a moment when the player uses one or something on them changes, or all the time, which means as soon
+	 * as a weapon is on one. Their keys always work. When Used by default.
+	 */
 	UFUNCTION(BlueprintPure, Category = "Settings|HUD")
 	EHadesHUDVisibility GetQuickSlots() const { return QuickSlots; }
 
@@ -142,8 +145,19 @@ public:
 
 	// Display
 	/**
-	 * How strong full-screen effects are, from 0 to 1, for players who find them too much. At 0 the low-health look has no throb, no blur
-	 * and no double vision, and a weaker steady look remains so the signal is not lost. 1 by default.
+	 * Whether there's blood at the edges of the screen when the player is hurt. Off, the stains are gray, so the player still sees that they're
+	 * hurt and where a hit came from. On by default.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Settings|Display")
+	bool GetShowBlood() const { return bShowBlood; }
+
+	/** Takes effect at once. The console command Hades.Blood does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Display")
+	void SetShowBlood(bool bShow);
+
+	/**
+	 * How strong full-screen effects are, from 0 to 1, for players who find them too much. At 0 the low-health look has no red light, no gray, no
+	 * blur and no throb, and a faint trace of the stains remains so the signal is not lost. 1 by default.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Settings|Display")
 	float GetScreenEffects() const { return ScreenEffects; }
@@ -219,6 +233,9 @@ private:
 
 	UPROPERTY()
 	float MessageTime = 1.0f;
+
+	UPROPERTY()
+	bool bShowBlood = true;
 
 	UPROPERTY()
 	float ScreenEffects = 1.0f;

@@ -123,7 +123,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TitleText;
 
-	/** The request's Message. */
+	/** The request's Message, collapsed while it's empty. */
 	UPROPERTY(BlueprintReadOnly, Category = "Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PromptText;
 

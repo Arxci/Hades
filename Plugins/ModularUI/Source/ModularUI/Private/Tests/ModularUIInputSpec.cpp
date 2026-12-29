@@ -6,13 +6,16 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "CommonInputSettings.h"
 #include "CommonInputTypeEnum.h"
 #include "Components/Border.h"
+#include "ICommonInputModule.h"
 #include "InputAction.h"
 #include "InputTriggers.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 BEGIN_DEFINE_SPEC(FModularUIInputSpec, "ModularUI.Input", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	TStrongObjectPtr<UInputAction> Action;
@@ -144,6 +147,39 @@ void FModularUIInputSpec::Define()
 			}, *Owner, nullptr, true, FSimpleDelegate());
 			TestFalse(TEXT("Nothing is registered"), bRegistered);
 			TestFalse(TEXT("The handle binds nothing"), Handle.IsValid());
+		});
+
+		It("bind an input action only while Common UI takes them, as it crashes on one otherwise", [this]()
+		{
+			// The project's settings say so, and Common UI keeps the first answer it gets, so a run of the tests sees one or the other.
+			const bool bTaken = ModularUI::IsEnhancedInputSupportEnabled();
+			if (bTaken)
+			{
+				AddExpectedMessagePlain(TEXT("Common UI didn't bind"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			}
+			TStrongObjectPtr<UBorder> Owner(NewObject<UBorder>(GetTransientPackage()));
+			bool bRegistered = false;
+			ModularUI::RegisterInputAction([&bRegistered](const FBindUIActionArgs&)
+			{
+				bRegistered = true;
+				return FUIActionBindingHandle();
+			}, *Owner, Action.Get(), false, FSimpleDelegate());
+			TestEqual(TEXT("Whether it's registered"), bRegistered, bTaken);
+		});
+	});
+
+	Describe("Common Input's data", [this]()
+	{
+		It("is there in the editor before a game is played, as compiling a menu asks it for the project's Accept action", [this]()
+		{
+			// Making a player loads it, too, so this one can only tell on its own, or before any test that makes one.
+			const UCommonInputSettings& Settings = ICommonInputModule::GetSettings();
+			const FSoftClassProperty* Wanted = FindFProperty<FSoftClassProperty>(UCommonInputSettings::StaticClass(), TEXT("InputData"));
+			const FClassProperty* Loaded = FindFProperty<FClassProperty>(UCommonInputSettings::StaticClass(), TEXT("InputDataClass"));
+			if (TestNotNull(TEXT("The setting"), Wanted) && TestNotNull(TEXT("What's loaded of it"), Loaded))
+			{
+				TestEqual(TEXT("Whether it's loaded"), Loaded->GetObjectPropertyValue_InContainer(&Settings) != nullptr, !Wanted->GetPropertyValue_InContainer(&Settings).IsNull());
+			}
 		});
 	});
 

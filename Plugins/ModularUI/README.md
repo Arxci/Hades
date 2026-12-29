@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿# Modular UI
+# Modular UI
 
 Common UI building blocks for any Unreal Engine 5.7 project: a layered root layout and the subsystem that pushes widgets onto its layers, screens that set the input mode and come in and go with transitions, one highlight in every menu that the mouse, the keys and a gamepad move alike, context menus with prompts, prompt dialogs, buttons, tabs and key glyphs, a message system for hints, notices, pickups and objectives, world markers, and pause requests that fade a look over the world while a menu is open. It doesn't depend on any game, and other plugins, such as Modular Inventory, build on it.
 
@@ -36,6 +36,8 @@ Common UI building blocks for any Unreal Engine 5.7 project: a layered root layo
 | **Modular Segmented Meter** | A meter of separate segments, such as health, a battery or stamina, that leaves a trail behind what was just lost. |
 | **Modular Driven Image** | An Image whose material is driven over time, in real time: a time that changes speed without jumping and can stall and surge, and parameters eased toward their values, such as smoke that grows erratic or a flickering warning light. |
 | **Modular Auto Hide Box** | Keeps a part of the HUD off the screen until something asks for it, shows it for a while, and hides it again, such as a health bar that only shows as the player gets hurt. |
+| **Modular Screen Edge Box** | Draws what's inside it as far as the edges of the player's screen, although the layout around it ends before them, such as a menu's dimmed background on a screen wider than the menu. |
+| **Modular Line** | An Image for a thin line, such as the edge of a panel or the rule under its title, that a small screen never loses. |
 | **Input actions** | Every key a Modular UI widget binds is an Enhanced Input action players can rebind, with its keys set in one place: an Input Mapping Context. A Hold trigger makes one a hold, its progress shown on its action bar button. `ModularUI.Input.Status` lists what takes input now, with its keys. |
 | **Modular Key Binding List** | A keybinding menu: the actions players can rebind, under their categories, for keyboard and mouse or for gamepad, each key changed by pressing it and then the new one. |
 | **Modular Message Subsystem** and **Message Feeds** | Messages sent to channels, shown by whichever feeds show those channels: hints, notices, pickups, objectives. |
@@ -143,7 +145,7 @@ A screen that binds no hidden Accept, for one of the reasons above, has no bindi
 
 **Covered, not closed.** A screen the Modular UI Subsystem pushed knows its layer. When another widget is pushed over it on that layer, a stack that shows only its top, the screen is put aside rather than closed: it keeps asking for the pause, keeps its description line and where focus was, plays no Close Sound, and its reveal, if still playing, jumps to its end. As the widget over it goes, it shows again as it was, with no Open Sound, Open Reveal or Open Animation, and focus goes back where it was. Taken off its layer while covered, such as with the layer cleared, it's closed: it stops asking for the pause and forgets where focus was. A widget added to a layer some other way, or on a queue, which shows one widget at a time while the rest wait, is closed whenever it's deactivated. In C++, `IsCovered` says a screen is covered now, and `IsCoveredOnLayer`, asked from `NativeOnDeactivated` before the base's, whether it's being covered rather than closed.
 
-**The click that opened it.** Slate sends the second of two quick clicks as a double-click, straight to what's under the cursor, so a quick second click after the one that opened a screen could press what opened under it, such as a dialog's answer. In the half second after a screen opens, or shows again, a left double-click on it presses nothing on it. In C++, override `NativeOnOpeningDoubleClick` to use it, such as to pass it on to what the screen opened for, and `KeepsPressFromContent` to keep presses from a part of the screen for a while, as a prompt's answers wait for the pointer to move ([7](#7-prompts)).
+**The click that opened it.** Slate sends the second of two quick clicks as a double-click, straight to what's under the cursor, so a quick second click after the one that opened a screen could press what opened under it, such as a dialog's answer. In the half second after a screen opens, or shows again, a left double-click on it presses nothing on it. In the very frame it opens in, it isn't drawn yet and what opened it is still under the cursor, so a left double-click then presses nothing at all, and never opens it twice. In C++, override `NativeOnOpeningDoubleClick` to use it, such as to pass it on to what the screen opened for, and `KeepsPressFromContent` to keep presses from a part of the screen for a while, as a prompt's answers wait for the pointer to move ([7](#7-prompts)).
 
 **When the keys or the gamepad do nothing on a menu**, `ModularUI.Focus.Status` and `ModularUI.Focus.Watch` show where focus is and why ([11](#11-the-highlight)).
 
@@ -281,7 +283,7 @@ From C++, override `PassPressThrough` to reach what's under the menu, `GetEntryD
 
 ## 7. Prompts
 
-A **prompt** asks the player something before an action: to confirm, or how many. Its request has a **Kind** (Confirm or Quantity), a **Title**, a **Message** (`{Count}` and `{Max}` are filled in as the count changes), **Confirm Label** and **Cancel Label** for Modular Buttons, and for counts **Min Count**, **Max Count** and **Default Count**.
+A **prompt** asks the player something before an action: to confirm, or how many. Its request has a **Kind** (Confirm or Quantity), a **Title**, a **Message** (`{Count}` and `{Max}` are filled in as the count changes), **Confirm Label** and **Cancel Label** for Modular Buttons, and for counts **Min Count**, **Max Count** and **Default Count**. An empty Title or Message takes no room. An empty label shows the button's own, whatever the question before it put there, as the same widgets show one question after another.
 
 A context menu asks where its **Prompt Presentation** says:
 
@@ -441,7 +443,7 @@ Every key a Modular UI widget binds is an Enhanced Input action, so players can 
 **Once per project.**
 
 1. Set **Project Settings › Engine › General Settings › Default Classes › Game Viewport Client Class** to `CommonGameViewportClient`, or a class based on it, and restart the editor. Common UI routes keys to the widgets that bound them from there, so without it no widget's key does anything.
-1. Turn on **Project Settings › Game › Common Input Settings › Enable Enhanced Input Support**. While it's off, Common UI ignores the actions, and Modular UI logs a warning.
+1. Turn on **Project Settings › Game › Common Input Settings › Enable Enhanced Input Support**. While it's off, Modular UI binds none of the actions, as Common UI would crash on the first one, and logs a warning.
 2. Make an Input Mapping Context for menus, such as `IMC_UI`, and add it for the player above the gameplay contexts, with a higher **Priority**, as your game adds those. Keep it added during play: Common UI only routes a menu action to the widget that bound it, so a menu's key does nothing while that menu isn't open, and a menu whose Input Config is Menu keeps its keys from the game.
 3. Turn on **Project Settings › Engine › Enhanced Input › Enable User Settings**, and register the context with Enhanced Input's user settings (**Register Input Mapping Context**), so the keys players choose are the ones used.
 
@@ -548,6 +550,30 @@ Why drive time on the CPU: a material's own Time node can't change speed without
 - While it's gone, it draws nothing and takes no clicks, and it keeps its place, so nothing around it moves. What's inside doesn't tick then, so call Show from somewhere else, or from an event.
 - Its time only runs while it's on the screen. In a HUD that hides while a menu is open, it waits, and shows what the menu changed once play carries on. In a menu, it runs while the game is paused.
 - The designer always shows what's inside. The box's own Render Opacity and Render Transform there are how it looks while it shows, so leave them alone while the game runs. Compiling warns about a Render Opacity of 0, as nothing would ever show.
+
+### 8.8 Screen edge boxes
+
+A game often keeps its menus to one shape, such as 16:9 in the middle of a wider or a taller screen, or inside a safe zone. A background in such a menu ends where the menu does, so the game shows undimmed beside it. **Modular Screen Edge Box** draws what's inside it as far as the edges of the player's whole screen instead. With a camera that has **Constrain Aspect Ratio** ticked, the player's screen is the camera's picture, and the bars beside it stay black. Place it from the palette's **Modular UI** section where the background is, and put the background inside it.
+
+| Setting | Description |
+| --- | --- |
+| Left, Top, Right, Bottom | Which of the screen's edges the content reaches, all four by default. On a side that's off, it ends where the box does: untick **Top** for the strip behind an action bar along the bottom, so the strip keeps its height. |
+
+- The box keeps its own place and size, so nothing around it moves. The content is only as big as the box where the box reaches the edges already, such as on a 16:9 screen in a 16:9 menu.
+- The content takes clicks wherever it's drawn, so a background that takes them, such as for a right-click on empty space to go Back ([11](#11-the-highlight)), takes them out to the screen's edges too.
+- It's worked out as the box is drawn, so it holds while the window changes size, and while the menu slides in. With the screen split, it ends at the edges of its player's part.
+- What's stretched is the content's own size, so a picture in it stretches with it. Keep a picture that shouldn't stretch, such as a frame or scratches, outside the box.
+- A widget around the box whose **Clipping** cuts off what's past its bounds cuts off the content too. A Scale Box set to Scale to Fill, or to fit one way only, does so by itself; one set to Scale to Fit doesn't. A Retainer Box always does.
+- The designer has no player and so no screen, so there the content is as big as the box.
+- It's for what's on a player's screen. A widget in the world, such as in a Widget Component, has no edges to reach, so leave the box out there.
+
+### 8.9 Thin lines
+
+On a small screen, a layout is scaled down, so a line of one unit is thinner than a pixel. Slate moves each edge of an Image to the nearest pixel, and where both edges of such a line land on the same one, nothing of it is left: of four lines around a panel, one or two are missing. **Modular Line** is an Image that's always at least one pixel thick. Use it for each line that's one unit thick. Place it from the palette's **Modular UI** section, and set it up like any Image: it has no settings of its own.
+
+- Where an Image has a pixel, it looks the same, so changing Images to lines changes nothing on a big screen.
+- Place it right in the panel whose edge it draws, such as in an Overlay, aligned to that edge. It never leaves the panel, so lines along all four edges meet in the corners.
+- A line that's turned, such as with **Render Transform › Angle**, is drawn as an Image.
 
 ## 9. Messages
 
@@ -762,7 +788,7 @@ As console games on PC do, every menu has one **highlight**, the one thing lit: 
 | **Keys** | An arrow key or Tab, as the Navigation settings below allow, while a menu of the game takes input and the game viewport has focus, so keys pressed in play, or in the editor's panels while the game plays in the editor, never count. Any keyboard key in the game while the player steps with a gamepad. | The cursor goes onto the middle of the highlight and hides there, following it as it moves. |
 | **Gamepad** | Common Input switching to a gamepad, or a gamepad direction: the D-pad, or the stick past Slate's navigation thresholds. | Common UI moves the cursor onto the highlight and hides it. |
 
-- Shortcut keys, such as I to open an inventory, Escape or a tab key, never start stepping, so a menu opened with one goes on with the input the player had. With Always Show Highlight on, its start shows the highlight for every input anyway.
+- Shortcut keys, such as I to open an inventory, Escape or a tab key, never start stepping, so a menu opened with one goes on with the input the player had. With Always Show Highlight on, its start shows the highlight for every input anyway. A key that stands for something on the menu, such as a slot's own key in a menu that lists the slots, can move the highlight there with **Step To**, below, which counts as stepping.
 - A keyboard key after a gamepad keeps the player stepping, now with the keys: Escape pressed in play after using a gamepad opens a menu with the cursor hidden on its start, until the mouse moves.
 - As play takes the mouse back, the game viewport capturing it as the menus close, Keys becomes Pointer. Gamepad stays, as Common Input decides it.
 - As a menu starts taking input, or the game viewport captures or frees the mouse, the cursor rests wherever the engine places it on that frame and the next, such as back where it was before play captured it: the engine moving the cursor is never the player pointing.
@@ -823,6 +849,7 @@ With Tab Navigation and Arrow Key Navigation both off, the keyboard can't move t
 | Get Navigation Input | Pointer, Keys or Gamepad. |
 | Is Pointing, Is Stepping | Whether the player points with the mouse now, or steps with the keys or a gamepad. Is Stepping is true for a gamepad from the moment Common Input switches to it. |
 | On Navigation Input Changed (Navigation Input) | The player started pointing, or stepping with the keys or a gamepad. |
+| Step To (Widget) | Moves the highlight to a widget for a key of the player's that stands for it, such as a slot's own key in a menu that lists the slots, as stepping there with the arrow keys would: a player who was pointing steps with the keys from then on, until the mouse moves or presses, and a Modular Button plays its Highlight Sound. False, changing nothing, for a widget that isn't on the screen, and during a drag and drop with the mouse. Bind the key on the menu it's for, so it does nothing while that menu isn't the one taking input. |
 | Consume First Press | For a widget that answers navigation itself, such as with a Custom navigation function: whether this press is the first press, which First Press Shows Highlight may answer by only showing the highlight. True once per such press, so whatever asks first answers it. Modular Activatable Widgets ask it themselves. |
 | Is Player Moving Pointer | Whether the hover or pointer move being handled now comes from the player moving the mouse to somewhere new, while the player points with the mouse and keyboard in use. False outside a move, and for the moves Slate and Modular UI make where the cursor already is, as what's under a still pointer changes. Ask it in a widget's hover or mouse move events, such as On Hovered, to play a sound only as the player's own pointing lights something, as a Modular Button's Highlight Sound does. |
 | Refresh Hover Under Cursor | Has Slate work out again what's under a still pointer, at the end of the frame, from what was drawn last, so what appeared, went or moved under it looks hovered, or stops looking hovered, as it was drawn. Asked while the core ticker runs, such as by a widget whose close transition just ended, it runs later in that same pass, so it finds what the frame before showed. It moves neither the cursor nor the highlight: the player's own moves move the highlight, and so does the still pointer as a menu or dialog over a menu closes ([4](#4-screens)). Modular Activatable Widgets call it as they open, start to close and close, and a Modular Page Switcher with Block Input While Showing as its new page takes the pointer; call it after changing what's under the cursor some other way, such as showing or hiding part of a widget. |
@@ -904,6 +931,8 @@ Then untick **Close Reverses Open**, so everything fades out together over Close
 | `FModularMessageDisplay`, `FModularMessageMotion`, `ModularUI::FitInside`, `ModularUI::GetMessageListOffsets` | The named widgets a message shows in, and how it comes and goes, its title wiping in and its keys playing their Show Animation, for a widget of your own that shows messages as entries and feeds do; an icon's size inside its box in its own shape; and where a feed that moves its entries draws each, from their sizes. In `Messages/ModularMessageTypes.h`. |
 | `UModularWipeBox`, `SModularWipeBox` | The wipe box, and its Slate widget for Slate UIs. `WipeIn(Delay)`, or `WipeIn(Delay, Ticker)` for one moved on by a ticker of yours, `SetShownWidth`, `ShowAll`, `IsWiping`, `SetWipeSpeed`. In `Widgets/ModularWipeBox.h`. |
 | `UModularAutoHideBox`, `SModularAutoHideBox` | The auto hide box, and its Slate widget. `Show`, `SetKeepShown`, `Hide(bAtOnce)`, `IsShown`. In `Widgets/ModularAutoHideBox.h`. |
+| `UModularScreenEdgeBox`, `SModularScreenEdgeBox`, `ModularUI::GetReachToScreenEdges` | The screen edge box, its Slate widget for Slate UIs, which asks its `Screen` attribute for the screen each time it's drawn, and how far a screen reaches past a box on each side. In `Widgets/ModularScreenEdgeBox.h`. |
+| `UModularLine`, `SModularLine`, `ModularUI::GetLineGeometry` | The line, its Slate widget for Slate UIs, and where a line of these measures is drawn. In `Widgets/ModularLine.h`. |
 | `UModularBoundActionBar`, `FModularBoundActionPreviewEntry` | The action bar that keeps its buttons, and one of its Designer Preview Entries. `RefreshActions`, `GetShownActions`. |
 | `UModularBoundActionButton` | An action bar button that shows holds. `IsHoldAction`, `GetActionHoldTime`, and the event `OnRepresentedActionChanged`. |
 | `UModularActionWidget` | A Common Action Widget whose `GetIcon` returns the icon of the key Back Icon Keys has for the input method in use while it shows Common UI's Back, where the controller data has one, and Common UI's icon otherwise, in `Widgets/ModularActionWidget.h`. |

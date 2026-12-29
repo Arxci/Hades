@@ -10,7 +10,9 @@
 #include "Editor/WidgetCompilerLog.h"
 #endif
 
+#include "Data/InventoryItemDefinition.h"
 #include "InventoryRegistry.h"
+#include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
 #include "Shortcuts/InventoryShortcutComponent.h"
@@ -44,15 +46,6 @@ void UInventoryShortcutWidget::ValidateCompiledWidgetTree(const UWidgetTree& Blu
 
 	// A stat widget placed in the designer shows a stat of the slot's item by itself, so one that could show nothing is named here.
 	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
-
-	// The slot's name was shown in a Text Block named NameText, the name a shortcut menu's entry has for the item's name. It's SlotNameText on
-	// both now, so a widget made before that says so, rather than just showing no name.
-	const bool bHasOldName = BlueprintWidgetTree.FindWidget(FName(TEXT("NameText"))) != nullptr;
-	const bool bHasNewName = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, SlotNameText)) != nullptr;
-	if (bHasOldName && !bHasNewName)
-	{
-		CompileLog.Warning(NSLOCTEXT("InventoryShortcutWidget", "OldSlotNameText", "The designer has a widget named NameText, which no longer shows the slot's Display Name. Rename it SlotNameText, the name a shortcut menu's entry has for it too, to show the Display Name again."));
-	}
 }
 #endif
 
@@ -189,6 +182,12 @@ void UInventoryShortcutWidget::Refresh()
 			ItemWidget->SetCellLayout(ItemCellSize, ItemCellGap, /*bInRotated*/ false, MaxItemCells);
 		}
 		ItemWidget->SetVisibility(Item.IsSet() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+	if (NameText)
+	{
+		const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+		const UInventoryItemDefinition* Definition = Inventory ? Inventory->GetItemDefinition(Item) : nullptr;
+		NameText->SetText(Definition ? Definition->DisplayName : FText::GetEmpty());
 	}
 	if (SlotNameText)
 	{

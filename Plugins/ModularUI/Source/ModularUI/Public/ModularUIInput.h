@@ -23,7 +23,7 @@ struct FSlateBrush;
  * Setup, once per project:
  * - Set Game Viewport Client Class to CommonGameViewportClient, or a class based on it, in Project Settings > Engine > General Settings >
  *   Default Classes. Common UI only routes keys to the widgets that bound them through it.
- * - Turn on Enable Enhanced Input Support in Project Settings > Game > Common Input Settings. While it's off, Common UI ignores the actions.
+ * - Turn on Enable Enhanced Input Support in Project Settings > Game > Common Input Settings. While it's off, none of the actions do anything.
  * - Map the input actions in an Input Mapping Context that's added for the player the whole time, above the gameplay contexts. Common UI only
  *   sees keys mapped in an added context, and only routes them to the widget that bound them.
  * - Untick Consume Lower Priority Enhanced Input Mappings on each, so a key gameplay also uses still reaches gameplay.
@@ -102,7 +102,8 @@ namespace ModularUI
 
 	/**
 	 * Binding arguments for the input action, named in action bars by its Description. They run On Execute Action as soon as the key is
-	 * pressed, even for an action with a Hold trigger: bind with Register Input Action for that to hold.
+	 * pressed, even for an action with a Hold trigger: bind with Register Input Action for that to hold. Only bind them while Is Enhanced
+	 * Input Support Enabled, which Register Input Action sees to by itself: Common UI crashes on an input action otherwise.
 	 */
 	MODULARUI_API FBindUIActionArgs MakeBindArgs(const UInputAction* InputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate& OnExecuteAction);
 
@@ -111,8 +112,8 @@ namespace ModularUI
 	 * [this](const FBindUIActionArgs& Args) { return RegisterUIActionBinding(Args); }. With a Hold trigger on the action, On Execute Action
 	 * runs once its key has been held for the trigger's Hold Time Threshold: letting go first cancels, and meanwhile the binding's hold
 	 * progress goes to whatever shows it, such as an action bar button's On Action Progress. Owner is the widget binding it. Nothing is bound
-	 * for a null action. Logs a warning when Common UI doesn't bind it, such as for an input action bound twice on one widget, when Common UI's
-	 * Enhanced Input support is off, and when an action shown in action bars has no Description.
+	 * for a null action, or while Common UI's Enhanced Input support is off. Logs a warning when that is off, when Common UI doesn't bind the
+	 * action, such as one bound twice on one widget, and when an action shown in action bars has no Description.
 	 */
 	MODULARUI_API FUIActionBindingHandle RegisterInputAction(TFunctionRef<FUIActionBindingHandle(const FBindUIActionArgs&)> Register, const UWidget& Owner,
 		const UInputAction* InputAction, bool bShouldDisplayInActionBar, const FSimpleDelegate& OnExecuteAction);

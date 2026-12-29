@@ -2,7 +2,6 @@
 
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
-#include "Components/CanvasPanelSlot.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
@@ -15,13 +14,6 @@
 
 #define LOCTEXT_NAMESPACE "HadesQuickSlotWidget"
 
-UHadesQuickSlotWidget::UHadesQuickSlotWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
-{
-	// A tile is the weapon's cells, up to two cells wide and one tall: a bigger weapon is drawn smaller, to fit. Item Cell Size and Item Cell
-	// Gap, which turn this on, are the inventory grid's, so they're set in the Widget Blueprint.
-	MaxItemCells = FIntPoint(2, 1);
-}
-
 #if WITH_EDITOR
 void UHadesQuickSlotWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
 {
@@ -31,12 +23,6 @@ void UHadesQuickSlotWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepr
 	if (!BlueprintWidgetTree.RootWidget)
 	{
 		return;
-	}
-
-	// Without Item Cell Size the tile never takes the size of its weapon's cells.
-	if (ItemCellSize <= 0.0f)
-	{
-		CompileLog.Warning(LOCTEXT("NoItemCellSize", "Item Cell Size is 0, so the tile doesn't take the size of its weapon's cells: a weapon two cells wide gets the same tile as a small one. Set Item Cell Size and Item Cell Gap to the inventory grid's Cell Size and Cell Gap."));
 	}
 
 	// The lit look comes from In Hand Marker, In Hand Animation, or the Blueprint's own On In Hand Changed. An animation can't be seen from
@@ -53,7 +39,7 @@ void UHadesQuickSlotWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepr
 void UHadesQuickSlotWidget::NativeDestruct()
 {
 	// Unlit as it goes, so it lights afresh if it's shown again. The Blueprint hears of it, as a Modular Button's does of its highlight, so
-	// whatever On In Hand Changed did on true, such as hiding the unlit tile, isn't left that way on a HUD that's reused.
+	// whatever On In Hand Changed did on true, such as darkening the words, isn't left that way on a HUD that's reused.
 	if (bInHand)
 	{
 		bInHand = false;
@@ -68,8 +54,7 @@ void UHadesQuickSlotWidget::NativeOnRefresh(FInventoryItemHandle Item)
 {
 	Super::NativeOnRefresh(Item);
 
-	// The slot shows the weapon alone. It's shown again as the weapon is drawn or put away, which the quick slot component reports as a
-	// change of the shortcuts.
+	// The slot is shown again as its weapon is drawn or put away, which the quick slot component reports as a change of the shortcuts.
 	const UInventoryShortcutComponent* Component = GetShortcuts();
 	const UHadesInventoryComponent* Inventory = Component ? Cast<UHadesInventoryComponent>(UInventoryComponent::FindInventoryComponent(Component->GetOwner())) : nullptr;
 
@@ -103,14 +88,6 @@ void UHadesQuickSlotWidget::ShowInHand()
 		{
 			PlayAnimation(InHandAnimation, 0.0f, /*NumLoopsToPlay*/ 0, EUMGSequencePlayMode::Forward, 1.0f, /*bRestoreState*/ true);
 		}
-	}
-
-	// In the cross, a Canvas Panel, one ZOrder more draws the lit tile and its glow over the tiles beside it.
-	UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Slot);
-	if (CanvasSlot && bInHand != bDrawnOnTop)
-	{
-		bDrawnOnTop = bInHand;
-		CanvasSlot->SetZOrder(CanvasSlot->GetZOrder() + (bInHand ? 1 : -1));
 	}
 }
 

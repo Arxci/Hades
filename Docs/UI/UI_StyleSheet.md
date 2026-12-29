@@ -1,6 +1,6 @@
 # UI style sheet
 
-The one place that says how this game's UI looks and how it is built: colours, text styles, sizes, textures, button styles, messages, input icons, and the rules for adding to them.
+The one place that says how this game's UI looks and how it is built: colours, text styles, sizes, textures, button styles, menus, low health, messages, input icons, and the rules for adding to them.
 
 **Where this file lives:** `Docs/UI/UI_StyleSheet.md`, in the folder that holds the `.uproject`.
 
@@ -19,12 +19,12 @@ All sizes are pixels on a 1920 x 1080 screen. All colours are the six characters
 | Inventory screen: panel, tabs, grid, item details, condition, footer | Designed and built. You reported the steps done. |
 | Item menu, with its shadow | Designed and built. You reported the steps done. |
 | Text styles and button styles in sections 6 and 9 | Built. You deleted the old ones. |
-| HUD quick slots and the Register Shortcut menu | Designed and built. The quick slots are in your recording of Hades. |
+| Low health, the quick slots, the shortcut menu, the pause menu, the question, and the frame and the objective that the inventory shares with the pause menu | Designed anew (section 10). You approved the page on 2026-12-26. The code, the textures, the sounds and every step in the editor were tried in a copy of your project in Unreal 5.7.4 on 2026-12-27. Not confirmed in your project. |
 | Input icons, second set: keyboard, mouse, Xbox, PlayStation, Switch | Drawn and delivered: 191 textures, one for every keyboard, mouse and gamepad key the engine has. Not confirmed in the engine. |
 | Item descriptions | Eight written to the rule in section 10, five of them from your own text. Not confirmed in the engine. |
-| Crosshairs, the ammo counter, and how they and the quick slots come and go | Designed and built (section 10). Your assets have them (read on 2026-12-26). |
-| Messages: hints, notices, pickups and the objective. The band and the green of the ammo counter | Designed (section 11). You approved the picture and the motion on 2026-12-26. The code and the two textures are built. The steps in the editor were tried on copies of your assets in Unreal 5.7.4 on 2026-12-26. Not confirmed in your project. |
-| Pause screen, HUD vitals, world markers | Not designed as a set. They use the tokens and styles below. |
+| Crosshairs, the ammo counter, and how they come and go | Designed and built (section 10). Your assets have them (read on 2026-12-26). |
+| Messages: hints, notices, pickups and the objective. The band and the green of the ammo counter | Designed (section 11). You approved the picture and the motion on 2026-12-26. The code and the two textures are built. The steps in the editor were tried on copies of your assets in Unreal 5.7.4 on 2026-12-26. Your assets have them (read on 2026-12-26). |
+| The Controls screen, the item box, world markers | Not designed as a set. They use the tokens and styles below. |
 
 ## 2. Working agreement
 
@@ -45,10 +45,10 @@ How design work on this project is done. These came out of the first round and a
 
 | Principle | What it means in practice |
 |---|---|
-| Quiet and monochrome | Black, five greys and one white. Colour appears only to carry a state: good, caution, bad. |
-| One highlight | Exactly one thing on screen is lit: a white tile or a white row with black text. Glow belongs to the highlighted item. On the HUD, two small things of a message glow for a moment: a key that was pressed, and the diamond of an objective (section 11). |
-| Square and thin | Square corners on panels, tiles, keys and menus. Lines are 1 pixel. Circles are kept for things that are round in the hand: gamepad buttons, sticks, the hold ring. There are two exceptions: crosshairs (section 10), and the small diamond above an objective (section 11). |
-| Texture, not decoration | Grime and scratches sit over the picture. No gradients, except inside the highlighted tile, and at the two ends of the band behind a message and of the line under an objective (section 11). No rounded cards, no coloured fills. |
+| Quiet and monochrome | Black, five greys and one white. Colour appears only to carry a state: good, caution, bad. The blood and the red light at low health are such a state, too (section 10). |
+| One highlight | Exactly one thing on screen is lit: a white tile or a white row with black text. Glow belongs to an item: to the lit tile, and to the lit row of a weapon. The lit row of a menu has none. On the HUD, two small things of a message glow for a moment: a key that was pressed, and the diamond of an objective (section 11). |
+| Square and thin | Square corners on panels, tiles, keys and menus. Lines are 1 pixel, on a small screen, too: each is a Modular Line (section 15). Circles are kept for things that are round in the hand: gamepad buttons, sticks, the hold ring. There are three exceptions: crosshairs (section 10), the small diamond above an objective (section 11), and the joint, a dot 6 wide where two lines of a panel meet (section 10). |
+| Texture, not decoration | Grime and scratches sit over the picture. No gradients, except inside the highlighted tile, at the two ends of a band, and at the ends of the line under an objective (section 11) and of the four lines of a question (section 10). No rounded cards, no coloured fills. |
 | Two typefaces | Oswald for names, labels, buttons and tabs. Libre Franklin for sentences. |
 | Named by job | A style is named for what it does (`TS_Heading`), never for the widget or screen that first used it. |
 
@@ -64,6 +64,7 @@ You decided on 2026-12-22: the inventory screen is the style point. Every other 
 | Font size unit | a Size of 20 is 20 pixels | checked: `FontDPI=72` in the project config |
 | Box textures (frames, panels) | 1 texture pixel = 1 screen pixel | |
 | Icon and cell textures | drawn at half their size, so they stay sharp at 4K | |
+| A window of another shape | What the player reads stays inside 1920 x 1080, in the middle. A dark background, and a line or band that ends at the edge of the screen, goes on to the edge of the window: it lies in a Modular Screen Edge Box | checked in Unreal 5.7.4 on 2026-12-27 |
 | Smallest text | 18 | Xbox Accessibility Guideline 101: at least 18 px at 1080p on PC, 26 px on console. Checked on learn.microsoft.com, 2026-12-20 |
 | Text contrast | at least 4.5 to 1; large text and UI parts at least 3 to 1 | WCAG 2.2, 1.4.3 and 1.4.11. Checked on w3.org, 2026-12-20 |
 
@@ -73,21 +74,21 @@ You decided on 2026-12-22: the inventory screen is the style point. Every other 
 |---|---|---|---|---|
 | Black | `000000` | panel, footer strip, text and icons on a lit row or tile | | |
 | Plate | `121212` | the plate of an empty cell | | |
-| Band | `000000` | the band behind every message and the ammo counter, at 78 percent (`000000C7`) | | |
+| Band | `000000` | the band behind every message, the ammo counter, the quick slots, and the objective in a menu, at 78 percent (`000000C7`). As the cover, it lies over the whole game behind the pause menu, the shortcut menu and a question | | |
 | Tile | `1E1E1E` | filled tile, key and button face of input icons | | |
 | Line | `3D3D3D` | 1 pixel lines: panel edges, tab rule, strip line, rules between blocks | 1.9 | 1.5 |
 | Line strong | `5F5F5F` | outline of input icons; text of a disabled button; the line in the ammo counter | 3.3 | 2.6 |
-| Text dim | `868686` | captions, closed tabs, prompt names, secondary values; the plus sign between two keys, the line under an objective | 5.8 | 4.6 |
+| Text dim | `868686` | captions, closed tabs, prompt names, secondary values, the word Empty of a free quick slot; the plus sign between two keys, the line under an objective, the joints of a panel | 5.8 | 4.6 |
 | Text | `B4B4B4` | sentences, button text, legends of input icons, menu row icons, spare rounds; the title of an objective that is done | 10.1 | 8.0 |
-| Text bright | `E4E4E4` | headings, open tab, single-line labels, counts, equipped corner, loaded rounds, the lines of a crosshair, the diamond of an objective | 16.5 | 13.1 |
-| White | `F8F8F8` | the highlight: selected frame, lit tile, lit row; the dot of a crosshair; a notice for a moment, when it is sent again | 19.8 | 15.7 |
-| Good | `40E778` | healthy status, full count: a full gun in the ammo counter and on a tile, and a full stack | 12.9 | 10.3 |
+| Text bright | `E4E4E4` | headings, open tab, single-line labels, counts, loaded rounds, the lines of a crosshair, the diamond of an objective | 16.5 | 13.1 |
+| White | `F8F8F8` | the highlight: lit tile, lit row; the dot of a crosshair; a notice for a moment, when it is sent again | 19.8 | 15.7 |
+| Good | `40E778` | healthy status, full count: a full gun in the ammo counter, on a tile and in its row, and a full stack | 12.9 | 10.3 |
 | Caution | `E0B04A` | middle status | 10.5 | 8.3 |
 | Bad | `E0554F` | worst status, low count | 5.6 | 4.4 |
 
 Contrast figures are computed with the WCAG formula.
 
-The band lets a little of the game through. In front of a pure white wall it is `383838`, and what lies on it still reaches 9.2 to 1 (`E4E4E4`), 7.2 (`40E778`), 5.7 (`B4B4B4`), 3.2 (`868686`) and 3.1 (`E0554F`). The last two are only used where 3 to 1 is enough: `E0554F` for the ammo counter's large number, `868686` for a sign and a line.
+The band and the cover let a little of the game through. In front of a pure white wall they are `383838`, and what lies on it still reaches 9.2 to 1 (`E4E4E4`), 7.2 (`40E778`), 5.7 (`B4B4B4`), 3.2 (`868686`) and 3.1 (`E0554F`). For a small text, 4.5 to 1 would be right. So on a band and on the cover, the last two are only for a sign, a line, the ammo counter's large number, and small texts that nobody needs to play on: a caption, the word Empty, and the red rounds in a weapon's row, which the ammo counter shows large (section 18).
 
 The player can give the crosshairs one of four other colours. They are in `UI_PlayerSettings.md`, section 8. They are the player's choice, not part of this palette, and nothing else uses them.
 
@@ -96,7 +97,7 @@ Rules:
 - Text uses Text dim or brighter. Line and Line strong are for lines and for disabled text only.
 - A state colour never stands alone: the status also shows its word, and a low count is a small number. The one exception is the green of a full gun and of a full stack: nothing else says that they are full. The number still says how many there are, so a player who cannot see the green misses nothing they need.
 - Brush Tint stays `FFFFFF` on textures that carry their own colour.
-- Dims over the game: screen content dim is black at 0.75 (yours); the Register Shortcut backdrop is black at 0.85.
+- Dims over the game: the cover is black at 78 percent, like the band, behind the pause menu, the shortcut menu and a question. The inventory has none, so the game stays in sight beside its panel. The panel and the footer strip are black at 90 percent.
 
 ## 6. Typography
 
@@ -112,6 +113,9 @@ Fonts: `Font_Oswald` with typefaces Regular and Medium; `Font_LibreFranklin` wit
 | `TS_Button_Inverse` | `TS_Button` | inherited | inherited | inherited | inherited | `000000` | inherited |
 | `TS_Button_Disabled` | `TS_Button` | inherited | inherited | inherited | inherited | `5F5F5F` | inherited |
 | `TS_Label` | `TS_Button` | inherited | inherited | inherited | inherited | `E4E4E4` | inherited |
+| `TS_Button_Large` | `TS_Button` | inherited | inherited | 28 | inherited | inherited | inherited |
+| `TS_Button_Large_Inverse` | `TS_Button_Large` | inherited | inherited | inherited | inherited | `000000` | inherited |
+| `TS_Button_Large_Disabled` | `TS_Button_Large` | inherited | inherited | inherited | inherited | `5F5F5F` | inherited |
 | `TS_Tab` | | Oswald | Regular | 20 | 80 | `868686` | 1.0 |
 | `TS_Tab_Hover` | | Oswald | Regular | 20 | 80 | `B4B4B4` | 1.0 |
 | `TS_Tab_Active` | | Oswald | Regular | 20 | 80 | `E4E4E4` | 1.0 |
@@ -119,23 +123,25 @@ Fonts: `Font_Oswald` with typefaces Regular and Medium; `Font_LibreFranklin` wit
 | `TS_LoadedAmmo` | `TS_Stat_Item` | inherited | Regular | 36 | inherited | inherited | inherited |
 | `TS_SpareRounds` | `TS_Stat_Item` | inherited | Regular | 19.5 | inherited | `B4B4B4` | inherited |
 
-All fourteen live in `/Game/_/UI/Styles/TextStyle`. Uses Drop Shadow is off in all of them (checked in the project on 2026-12-24). Capital letters are set on the text widget with Transform Policy, not in a style.
+All seventeen live in `/Game/_/UI/Styles/TextStyle`. Uses Drop Shadow is off in all of them (checked in the project on 2026-12-24, and in the three large ones on 2026-12-27). Capital letters are set on the text widget with Transform Policy, not in a style.
 
 Which style for which text:
 
 | The text | Style |
 |---|---|
-| The one main name or number of a block: screen title, item name, status | `TS_Heading` |
+| The one main name or number of a block: screen title, item name, status, the objective in a menu, what a question asks | `TS_Heading` |
 | A small tag in capitals above or beside something | `TS_Caption`, with To Upper on the text |
+| Small words that lead into the name under them, such as `Quick slot for` | `TS_Caption`, as they are typed |
 | One line that names a thing or an action and is not on a button: item name in a message, a count, words beside a key, a marker's title | `TS_Label` |
 | A quieter second value on the same line | `TS_Button_Dim` |
-| Anything that can wrap: a description, a message body, a question | `TS_Description` |
+| The weapon's name in its row; the word Empty in a free one | `TS_Button`; `TS_Button_Dim` |
+| Anything that can wrap: a description, a message body, the sentence under a question | `TS_Description` |
 | Words on a button | nothing on the text; the button's Style gives it (section 9) |
 | A tab | `TS_Tab`, `TS_Tab_Hover`, `TS_Tab_Active` through `BS_Button_Tab` |
-| A count on a tile | `TS_Stat_Item` |
+| A count on a tile, or at the end of a weapon's row | `TS_Stat_Item` |
 | The ammo counter's two numbers | `TS_LoadedAmmo` and `TS_SpareRounds`, and nothing else |
 
-One text on a tile carries its own font and is not a style: the quick slot number (Oswald Medium 18, `B4B4B4`). The count beside it changes colour with its fullness: full `40E778`, partly full `E4E4E4`, low `E0554F`. The count of a stack does the same, but never turns red, because a small stack is nothing bad.
+A count changes colour with its fullness: full `40E778`, partly full `E4E4E4`, low `E0554F`. On a lit row it is black, like the name. The count of a stack never turns red, because a small stack is nothing bad.
 
 A label that sits straight on the game picture, with no dark band behind it, may tick Uses Drop Shadow with offset 1, 1 in black.
 
@@ -145,25 +151,29 @@ A label that sits straight on the game picture, with no dark band behind it, may
 |---|---|
 | Grid cell; gap | 96 x 96; 10 |
 | Grid, four cells across | 414 |
-| Inventory panel (`Content`) | 510 wide, 80 from the right edge, 102 from the bottom |
+| Inventory panel (`Panel`) | 510 wide, 80 from the right edge, 102 from the bottom |
 | Panel inner padding | 48, 64, 48, 0 |
 | Tab row | 44 high |
 | Space above the grid; above the first rule | 24; 24 |
 | Space above item details, second rule, condition | 21 each |
-| Footer strip | 102 high. From the bottom: 24 empty, 30 prompts, 14 empty, 24 description line, 10 empty |
-| Footer box | right aligned, 128 from the right, 24 from the bottom |
-| Between footer prompts | 32 |
+| Footer strip | 102 high. From the bottom: 22 empty, 30 prompts, 13 empty, 24 description line, 12 empty, and the line at its top |
+| Footer box | right aligned, 128 from the right, 10 from the bottom. The prompts stand in the middle of a row that is 55 high |
+| Between footer prompts | 20 |
 | Item menu | 236 wide, inner padding 9, rows 40 high and 218 wide, 8 from the item |
-| Menu row | Button Padding 12, 0, 12, 0; Min Height 40 |
+| Row of the item menu | Button Padding 12, 0, 12, 0; Min Height 40 |
+| Row of the pause menu | 442 wide, 54 high, and larger when its text needs it; Button Padding 20, 0, 20, 0 |
+| Pause menu | rows 108 from the left edge, so their text stands at 128; the list's middle is 40 above the middle of the screen. 14 between the caption and the first row. Between two groups 16, a line of 1, and 16 |
+| Objective in a menu | 128 from the left edge, 64 from the top. The band reaches 60 past the text on the left, 72 on the right, and 14 above and below |
 | Item details | category 27 high, name 41 high pulled up 3, description 11 below the name and 120 high, which holds four lines |
-| Condition block | 414 x 65 |
-| Quick-slot cross | tiles 96 x 96, or 202 x 96 for a weapon two cells wide; 10 between a tile and the middle; pad slot 38 x 38 |
-| Quick slots on the HUD | 520 x 308, 96 from the left edge, 200 from the bottom |
+| Condition block | 414 x 65. In the pause menu it stands where the inventory has it: 128 from the right edge, 832 from the top |
+| Row of a weapon | 356 wide, 40 high, and larger when its text needs it. From the left: 6 empty, the key at 30 x 30, 14 empty, the name. At the right end the rounds, at least 20 after the name, and 14 empty |
+| Quick slots on the HUD | a row for each weapon on a slot, 100 from the left edge, 120 from the bottom, level with the ammo counter. The band reaches 60 past the rows on the left, 72 on the right, and 6 above and below |
 | Ammo counter on the HUD | 193 x 50, 100 from the right edge, 120 from the bottom |
 | Messages | in section 11 |
-| Register Shortcut | backdrop black at 0.85, stopping 102 above the bottom so the footer stays bright |
+| Shortcut menu | its middle is 665 from the left edge and 460 from the top, half way between the edge and the inventory's panel. The weapon's picture, 15, its caption and name; 30; the four rows; 30; the sentence. The cover stops 102 above the bottom, so the footer stays bright |
+| Question | 740 wide, and as high as its words: 300 with a title, one line and two answers. Inner padding 48, 42, 48, 40. 8 between the title and the sentence, 30 between the sentence and the answers. An answer is 644 wide and 54 high. The four lines go on for 1200 to the sides, and for 700 up and down |
 
-Spacing steps in use: 8, 9, 10, 12, 14, 16, 18, 21, 24, 32, 48, 64, and for messages 36, 56 and 88. Pick from these before adding another.
+Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 48, 64, and for messages 36, 56 and 88. Pick from these before adding another.
 
 ## 8. Textures
 
@@ -172,25 +182,24 @@ Spacing steps in use: 8, 9, 10, 12, 14, 16, 18, 21, 24, 32, 48, 64, and for mess
 | `T_UI_CellFilled` | 64 x 64 | Box | 0.25 | | background of a filled tile |
 | `T_UI_CellHighlight` | 64 x 64 | Box | L 0.0625, T 0.3125, R 0.0625, B 0.3125 | 16, 16 | white tile inside `W_TileHighlight`, slot padding 1 |
 | `T_UI_CellGlow` | 160 x 160 | Box | 0.4375 | 16, 16 | glow inside `W_TileHighlight`, slot padding -22 |
-| `T_UI_SelectedFrame` | 16 x 16 | Box | 0.25 | | white frame of the item whose menu is open; Tint `F8F8F8` |
-| `T_UI_EquippedCorner` | 32 x 32 | Image | | 16, 16 | corner mark of an equipped item; Color and Opacity `E4E4E4` |
-| `T_UI_CellEmpty` | 192 x 192 | Image | | 96, 96 | empty cell |
+| `T_UI_CellEmpty` | 192 x 192 | Image | | 96, 96 | empty cell; highlighted with Tint `D3D3D3` |
 | `T_UI_CellLocked` | 192 x 192 | Image | | 96, 96 | locked cell |
-| `T_UI_CellLit` | 192 x 192 | Image | | 96, 96 (16, 16 inside a quick slot or menu entry) | highlighted empty cell |
 | `T_UI_MenuPanel` | 16 x 16 | Box | 0.25 | | item menu background with its 1 pixel border |
 | `T_UI_MenuShadow` | 176 x 176 | Box | 0.4545 | | shadow around the item menu, slot padding -40, -28, -40, -52 |
-| `T_UI_RowHighlight` | 8 x 40 | Image | | 8, 40 | lit menu row |
+| `T_UI_RowHighlight` | 8 x 40 | Image | | 8, 40; in `W_RowHighlight` 16, 16 | lit row of a menu; white inside `W_RowHighlight`, slot padding 1 |
+| `T_UI_RowGlow` | 112 x 96 | Box | 0.4375 | 16, 16 | glow inside `W_RowHighlight`, slot padding -22 |
+| `T_UI_LineFade` | 128 x 128 | Image | | 128, 1 or 1, 128 | the four lines of a question. It is white and fades toward all four edges; Tint `3D3D3D` |
 | `T_UI_TabGlow` | 512 x 128 | Image | | | open tab, 28 high, opacity 0.15 |
 | `T_UI_TabLine` | 512 x 4 | Image | | | open tab underline, 2 high, opacity 0.75 |
 | `T_UI_GrimeFilm` | 1920 x 1080 | Image | | | full screen, under the panel |
 | `T_UI_Scratches` | 3840 x 2160 | Image | | | full screen, over everything |
-| `T_UI_Band` | 128 x 8 | Box | L 0.4375, T 0, R 0.4375, B 0 | 128, 8; in the ammo counter 193, 50 | band behind every message and the ammo counter. It is white, and Color and Opacity makes it `000000C7`. Its soft ends are 56 wide. With Draw As Image and 128, 1, it is the line under an objective, in `868686` |
+| `T_UI_Band` | 128 x 8 | Box | L 0.4375, T 0, R 0.4375, B 0 | 128, 8; in the ammo counter 193, 50 | band behind every message, the ammo counter, the quick slots, and the objective in a menu. It is white, and Color and Opacity makes it `000000C7`. Its soft ends are 56 wide. With Draw As Image and 128, 1, it is the line under an objective, in `868686` |
 | `T_UI_DiamondGlow` | 192 x 192 | Image | | 48, 48 | glow around the diamond of an objective, slot padding -18.5; Color and Opacity `E4E4E4` |
 | `Masks/T_BackgroundMask` | 128 x 128 | Image | | 54, 54 | your own texture: the light behind a key that was pressed, slot padding -9 |
 
 Import settings for every UI texture: Compression Settings Uncompressed (RGBA8), Mip Gen Settings NoMipmaps, Texture Group UI, sRGB on. (Older versions of Unreal call that compression UserInterface2D (RGBA).)
 
-Crosshairs have no texture. A shader draws them (section 10).
+Crosshairs have no texture. A shader draws them (section 10). The blood at low health is no UI texture, and has import settings of its own (section 10).
 
 Rules:
 
@@ -208,17 +217,27 @@ Every style has Single Material off.
 | `BS_Button_Action` | none | 0 | 0 | Normal `TS_Button_Dim`; Hovered and Selected `TS_Button`; Disabled `TS_Button_Disabled` |
 | `BS_Button_ContextMenu` | none | 12, 0, 12, 0 | 40 | every state `TS_Button`; Disabled `TS_Button_Disabled` |
 | `BS_Button_ContextMenu_Highlight` | `T_UI_RowHighlight`, 8 x 40, on every state but Disabled | 12, 0, 12, 0 | 40 | every state `TS_Button_Inverse`; Disabled `TS_Button_Disabled` |
+| `BS_Button_Menu` | none | 12 on every side | 40, and Min Width 350 | every state `TS_Button`; Disabled `TS_Button_Disabled` |
+| `BS_Button_Menu_Highlight` | `T_UI_RowHighlight`, 8 x 40, on every state but Disabled | inherited | inherited | every state `TS_Button_Inverse`; Disabled inherited |
+| `BS_Button_Large` | none | 20, 0, 20, 0 | 54, and Min Width 442 | every state `TS_Button_Large`; Disabled `TS_Button_Large_Disabled` |
+| `BS_Button_Large_Highlight` | `T_UI_RowHighlight`, 8 x 40, on every state but Disabled | inherited | inherited | every state `TS_Button_Large_Inverse`; Disabled inherited |
 | `BS_InventoryCell` | `T_UI_CellEmpty` 96 x 96; Disabled `T_UI_CellLocked` | 0 | 0 | none |
-| `BS_InventoryCell_Highlight` | `T_UI_CellLit` 96 x 96; Disabled `T_UI_CellLocked` | 0 | 0 | none |
+| `BS_InventoryCell_Highlight` | `T_UI_CellEmpty` 96 x 96 with Tint `D3D3D3`; Disabled `T_UI_CellLocked` | 0 | 0 | none |
 | `BS_QuickSlot` | none | 0 | 0 | none |
+
+While a button is lit, its Highlight Style takes the place of its Style, sizes included. So a highlight style is a child of its normal style and changes no size. `BS_Button_Large` is a child of `BS_Button_Menu`.
+
+`BS_ItemSlot` and `BS_Slot` belong to the item box, which is not designed yet.
 
 | Widget | Style | Highlight Style |
 |---|---|---|
 | `W_TabButton` | `BS_Button_Tab` | none. The open tab is the Selected state |
 | `W_BoundActionButton` | `BS_Button_Action` | it has no such field |
+| `W_MenuButton` by itself: the Controls screen, and the answers of `W_PromptConfirm`, whose copies have Min Height 54 | `BS_Button_Menu` | `BS_Button_Menu_Highlight` |
+| rows of `W_PauseMenu` (`W_MenuButton`) | `BS_Button_Large` | `BS_Button_Large_Highlight` |
 | rows of `W_ItemMenu` (`W_MenuButton`) | `BS_Button_ContextMenu` | `BS_Button_ContextMenu_Highlight` |
-| `W_InventoryCell` | `BS_InventoryCell` | `BS_InventoryCell_Highlight`; Holding Style empty |
-| `W_QuickSlot`, `W_ShortcutMenuEntry` | `BS_QuickSlot` | none; the look is drawn by widgets inside the tile |
+| `W_InventoryCell` | `BS_InventoryCell` | `BS_InventoryCell_Highlight`; Holding Style `BS_InventoryCell` |
+| `W_QuickSlot`, `W_ShortcutMenuEntry` | `BS_QuickSlot` | none; the look is drawn by widgets inside the row |
 
 ## 10. Components
 
@@ -227,23 +246,23 @@ Every style has Single Material off.
 | Part (the names the code requires) | Draws |
 |---|---|
 | `Background` | `T_UI_CellFilled`, as a box: the dark tile with its inner shadow |
-| `Highlight` | `W_TileHighlight`: the white tile and the glow, shown while highlighted |
-| `SelectedMarker` | `T_UI_SelectedFrame`: the white frame, shown while its menu is open |
-| `EquippedMarker` | `T_UI_EquippedCorner`, top right, 16 x 16 |
-| `QuickSlotNumberText`, the count | the two small texts of section 6 |
+| `Highlight` | `W_TileHighlight`: the white tile and the glow, shown while the item is highlighted or its menu is open |
+| `EquippedMarker` | `T_UI_ItemAction_Equip`, top right, 28 x 28: the picture of Equip in the item menu |
+| `QuickSlotKeyWidget` | `W_InputKey` at 70 percent, top left: the key of the item's quick slot |
+| `CornerStat` | `W_ItemStat`, bottom right: the count (section 6) |
 
 | State | Look |
 |---|---|
 | Normal | dark tile `1E1E1E` with an inner shadow |
-| Highlighted | white tile, slightly darker at its top and bottom, with a soft glow reaching 22 past the tile, pulsing. The corner mark turns black on it |
-| Menu open on it | stays dark, gets the white frame |
-| Equipped | corner mark top right, `E4E4E4` |
+| Highlighted | white tile, slightly darker at its top and bottom, with a soft glow reaching 22 past the tile, pulsing |
+| Menu open on it | stays lit, and stops pulsing |
+| Equipped | the picture of Equip, top right |
 
 The glow is a Box brush, so it keeps its shape on items of 2 x 1 and 2 x 2 cells.
 
 ### Cells (`W_InventoryCell`)
 
-Empty: outline, black ring and plate (`T_UI_CellEmpty`). Locked: `T_UI_CellLocked`. Highlighted empty: `T_UI_CellLit`.
+Empty: outline, black ring and plate (`T_UI_CellEmpty`). Locked: `T_UI_CellLocked`. Highlighted empty: `T_UI_CellEmpty` with Tint `D3D3D3`.
 
 ### Tabs
 
@@ -259,19 +278,112 @@ HorizontalBox
 └ Text_ActionName         9 after the icon
 ```
 
-The row is 30 high with or without a hold. The hold ring is your own material, `M_UI_ProgressRing`, filled through its `Progress` parameter. It is a circle centred on the icon and is not part of this style sheet's textures.
+The row is 55 high with or without a hold: Min Height on `W_BoundActionButton`. The hold ring is your own material, `M_UI_ProgressRing`, filled through its `Progress` parameter. It is a circle centred on the icon and is not part of this style sheet's textures.
+
+### The frame of a full-screen menu (`W_MenuFrame`)
+
+What is around every full-screen menu: the blur and the cover over the game, the grime, the footer strip with its line, the prompts, and the scratches over it all. The inventory and the pause menu are built in it, and a new full-screen menu starts with it. Everything dark in it goes on to the edge of the window.
+
+| Setting on the copy in a menu | Inventory | Pause menu |
+|---|---|---|
+| Blur Strength | 0 | 5 |
+| Dim Opacity | 0 | 0.78 |
+
+A menu puts its own parts in two places of the frame: Description, the one line above the prompts, and Content, the whole screen.
+
+### Objective in a menu (`W_Objective`)
+
+`OBJECTIVE` in `TS_Caption`, and under it what to do in `TS_Heading`, on the band. The inventory and the pause menu have it at the top left. It reads the objective when the menu opens, and without one it is not there.
 
 ### Item menu (`W_ItemMenu`)
 
 Black panel with a 1 pixel border, 236 wide, soft shadow around it. Rows are 40 high. The lit row is white with black text and a black icon; other rows have `B4B4B4` text and icons. It opens to the right of the item, 8 away, level with its top.
 
-### Quick slots and Register Shortcut
+### Quick slots and the shortcut menu (`W_QuickSlot`, `W_ShortcutMenu`)
 
-A plus of four tiles around the D-pad. A tile is one grid cell and looks the same as a grid tile: filled, empty, or lit for the weapon in hand. Register Shortcut dims the screen to 0.85 black, shows a `TS_Heading` title, the cross, and one centred `TS_Description` line, and leaves the footer prompts at full brightness.
+You decided on 2026-12-26: a list of names in both places, without pictures. It takes the place of the plus of four tiles, and of your decision of 2026-12-22 to leave the quick slots as they were.
 
-You decided on 2026-12-22: the quick slots on the HUD stay as they are, with no rounds on the tiles.
+A row shows the key of its slot, on the device in use, then the weapon's name and the rounds in it. The lit row is `W_RowHighlight`, a child of `W_TileHighlight`: white, with the glow and the pulse of a lit tile. The name and the rounds are black on it, and the key stays as it is.
 
-On the HUD they show for a moment when one is used, with your own times: in within 0.1 seconds, there for 1 second, out within 0.1. They lie in a box, `QuickSlotBox` in `W_HUDLayout`, which has the same three settings as the ammo counter's: Show Transition, Stay Time and Hide Transition.
+| | On the HUD | In the shortcut menu |
+|---|---|---|
+| Rows | one for each weapon on a slot. Without any, nothing shows | always all four. A free one says `Empty` |
+| The lit row | the weapon in hand | the one the player points at or steps to |
+| Behind them | the band | the cover |
+| Around them | nothing | above, the weapon's picture, as large as in the inventory, with `Quick slot for` and its name. Below, one sentence that says what the lit row does |
+
+On the HUD they come when the player uses a slot, and when something on them changes: another weapon is in hand, a new one has come, or one is gone. They fade in within 0.15 seconds, stay 2, and fade out within 0.25. They lie in a box, `QuickSlotBox` in `W_HUDLayout`, which has the same three settings as the ammo counter's: Show Transition, Stay Time and Hide Transition. The player can keep them on all the time or turn them off: `UI_PlayerSettings.md`, setting Quick Slots.
+
+In the shortcut menu, the key of a slot lights its row. The sentences:
+
+| The lit row | Sentence |
+|---|---|
+| is free | `Put it on this slot.` |
+| has this weapon | `Take it off this slot.` |
+| has another weapon, and this one has a slot, too | `Swap places with the Handgun.` |
+| has another weapon, and this one has no slot | `Replace the Handgun.` |
+
+### Pause menu (`W_PauseMenu`)
+
+You decided on 2026-12-26: large names on the left, in rows that are all equally wide, so the mouse goes straight down them.
+
+| Part | Look |
+|---|---|
+| Behind it | the frame, with its blur and the cover |
+| `PAUSED` | `TS_Caption` above the rows |
+| Row | `W_MenuButton` with `BS_Button_Large`, its text on the left. The lit one is white with black text, and has no glow |
+| Between two groups of rows | a line of `3D3D3D` |
+| Objective | top left, as in the inventory |
+| Condition | bottom right, where the inventory has it |
+| What the lit row does | one short sentence in the footer: `Back to the game.` |
+
+The order of the rows, also for the ones to come: Resume, Load, Restart; Settings, Controls; Quit to Main Menu, Quit to Desktop. Resume is lit first. After the last row comes the first one again. Quit to Main Menu stays hidden until Main Menu Level on `W_PauseMenu` names a level.
+
+### The question (`W_PromptConfirm`)
+
+One widget for every question in the game. You decided on 2026-12-26: a box with the lines and the joints of the inventory's panel.
+
+The box is black, on the cover. Its four lines go on past the corners and fade out, and a joint lies on each corner.
+
+| Part | Rule | Yes | No |
+|---|---|---|---|
+| Title | What will happen, in the words of the row that asks | `Quit to desktop?` | `Are you sure?` |
+| Sentence | What it costs the player. If it costs nothing, there is no sentence, and its place is gone | `You'll start from the beginning next time.` | `Please confirm.` |
+| Answers | The first one does it, and says what it does. The last one is `Cancel` | `Quit to Desktop`, `Cancel` | `Yes`, `No` |
+
+`Cancel` is lit first, so a key that was pressed by mistake changes nothing. The keys for back mean `Cancel`, too. A click beside the box does nothing.
+
+### Low health
+
+You decided on 2026-12-26: your own blood, only clearer. The amount is the normal one, dried blood stays until the player heals, and the heartbeat is heard for a moment, never all the time.
+
+| | Wounded, under 60 percent | Critical, under 30 percent | A hit |
+|---|---|---|---|
+| Blood at the edges | a little, dried and brown | more of it, and fresh | fresh, at the edge the hit came from. It is gone within a second |
+| Red light at the edges | none | swells with every beat of the heart | at the edge the hit came from. It is gone within a second |
+| The picture | loses a little colour, and gets a little darker and softer at the edges | the same, but more | |
+| Sound | | six heartbeats as it begins, each one softer | the hit. At critical health also three heartbeats |
+
+Critical begins strongly: it is at its strongest for 1.4 seconds, and calm after 3.4. From 60 percent up, nothing shows.
+
+- **The middle of the screen stays free.** The part of the screen that is more than half covered is 2 to 3 percent while wounded, 7 percent at critical health, and 15 percent in its first seconds (measured on the page you approved).
+- **No more than three pulses a second,** however fast the heart beats and however many hits come. That is the limit for flashing.
+- **Colour never tells it alone.** Blood has a shape, a hit has a side and a sound, and the word for the condition is in the inventory and in the pause menu.
+- **Two player settings change it,** in `UI_PlayerSettings.md`. Screen Effects makes all of it weaker, and at 0 percent a thin trace of the blood is left. Blood at Off turns the blood into gray stains. The red light stays.
+- While the game is paused, the blood and the light are hidden, and nothing moves.
+
+Its colours have the hue of `E0554F` (section 5), only darker. The game shines through the blood, so its colour changes with what is behind it. In front of black, it is:
+
+| | Where it is thin | Where it is the thickest |
+|---|---|---|
+| Fresh blood | `360504` | `240302` |
+| Dried blood | `2C0906` | `1A0504` |
+| Gray stains | `2A2928` | `161515` |
+| Red light | `BD1B12`, added to the picture | |
+
+How it is built: no widget. The material `M_PP_LowHealth` changes the picture of the game itself, so the HUD over it stays sharp. The shader `Shaders/LowHealth.ush` draws it, with one texture, `T_PP_Blood`. All amounts are on `BP_HeroCharacter`, in its Condition Component: Heart, Low Health and Sounds.
+
+`T_PP_Blood` is 512 x 288. What it holds are amounts and not colours, so its import settings are its own: Compression Settings Uncompressed (RGBA8), Mip Gen Settings NoMipmaps, Texture Group UI, sRGB off, X-axis and Y-axis Tiling Method Mirror.
 
 ### Crosshairs
 
@@ -368,7 +480,7 @@ Something is a message when all three are true:
 | Not a message | Why |
 |---|---|
 | Ammo counter, quick slots, crosshair | They show how things are, not what happened |
-| The blur and the pulsing at low health | The same |
+| The blood, the red light and the blur at low health | The same |
 | World marker | It stands on the thing itself. It stays with Hints off, because without it the player could not see what they can use |
 | The keys along the bottom of a menu | They are part of the menu |
 | A question, such as `W_PromptConfirm` | The game waits for an answer |
@@ -427,15 +539,21 @@ The most urgent one is at the top. This is also their order in the list on `BP_P
 |---|---|---|---|---|
 | `DA_Hint_Heal` | Quick Heal, `Use` and the item it would use | Critical health, and something to heal with | 0 seconds | No: every hit shows it again |
 | `DA_Hint_Reload` | `Reload` | 30 percent of the rounds or fewer are left in the gun, and there are more in the inventory | 1 second | Yes |
+| `DA_Hint_Move` | `Move` | The player stands still | 3 seconds | Yes |
+
+Two more are designed, but not in the project. Their place in the list is between Reload and Move:
+
+| Hint | Shows | Its moment | The moment has to last | Once |
+|---|---|---|---|---|
 | `DA_Hint_Aim` | `Aim`, `Fire` | A loaded gun in the hand | 2 seconds | Yes |
 | `DA_Hint_Light` | `Turn On Light` | The player carries a light, and it is off | 3 seconds | Yes |
-| `DA_Hint_Move` | `Move` | The player stands still | 3 seconds | Yes |
 
 - **A player who knows the key never sees the hint:** they use it before the moment has lasted long enough.
 - **Once** means that it never comes again after the player has used all its keys in its moment.
 - A hint that the player ignored comes back after 60 seconds, three times at most.
 - Without a key for the device in use, a hint stays away.
 - No hint shows while the player is dead.
+- The game knows the hint for healing by its tag, `Hint.CanHeal` in its Show While. Only one hint has it. If none has it, the log says so.
 
 ### Adding one
 
@@ -496,27 +614,33 @@ The first version of the script stopped in the editor at the first icon, before 
 
 | Thing | Timing |
 |---|---|
-| Highlight pulse | 1.2 seconds a cycle, so 0.83 times a second. White tile opacity 1, 0.8, 1. Glow 1, 0.38, 1 |
+| Highlight pulse, of a tile and of a weapon's row | 1.2 seconds a cycle, so 0.83 times a second. White tile opacity 1, 0.8, 1. Glow 1, 0.38, 1 |
 | Page change | fade in over 0.075 seconds, with a 16 pixel slide and a scale from 97 percent |
 | Hold ring | fills while the key is held |
 | Crosshair | fades in and out within 0.18 seconds. How it closes and opens is in section 10 |
 | Ammo counter | waits 0.1 seconds, fades in within 0.25, stays 2, fades out within 0.17 |
-| Quick slots on the HUD | fade in within 0.1 seconds, stay 1, fade out within 0.1 |
+| Quick slots on the HUD | fade in within 0.15 seconds, stay 2, fade out within 0.25 |
+| Pause menu | fades in within 0.22 seconds. Its parts start 0.03 later and slide 16 into place: the rows and the objective from the left, the condition from the right. Fades out within 0.15 |
+| Shortcut menu | fades in within 0.12 seconds, and goes the same way |
+| Question | fades in within 0.18 seconds, while its box grows from 60 percent within 0.26, with its lines and joints. Its words start 0.05 later and take 0.15. Goes the same way |
+| Low health | what comes is there within a quarter of a second, and what goes takes two. A hit's light and blood are gone after 0.95 seconds |
 | Messages | each kind has its own, in section 11 |
 
-Motion is short and tied to an action. Nothing moves for decoration. The glow of a new objective is the longest, with 4 seconds, because the player should not miss it.
+Motion is short and tied to an action. Nothing moves for decoration. The glow of a new objective is the longest, with 4 seconds, because the player should not miss it. Only the heart at critical health beats on, as long as the player does nothing about it.
 
 ## 14. Naming and folders
 
 | Kind | Prefix | Example |
 |---|---|---|
 | Widget | `W_` | `W_ItemMenu` |
-| Text style | `TS_` | `TS_Heading`; a colour variant adds a suffix: `TS_Button_Dim` |
+| Text style | `TS_` | `TS_Heading`; a variant adds a suffix, for its colour or its size: `TS_Button_Dim`, `TS_Button_Large` |
 | Button style | `BS_` | `BS_Button_ContextMenu`; the lit version adds `_Highlight` |
 | UI texture | `T_UI_` | `T_UI_CellFilled` |
 | Input icon | `T_Key_`, `T_Pad_`, `T_Xbox_`, `T_PS_`, `T_Switch_` | `T_Key_E` |
 | Hint | `DA_Hint_` | `DA_Hint_Reload` |
 | UI material | `M_UI_`, instances `MI_UI_` | `M_UI_ProgressRing`; `M_UI_Crosshair` with `MI_UI_Crosshair_Handgun`, `MI_UI_Crosshair_Shotgun` and `MI_UI_CenterDot` |
+| What changes the picture of the game itself | material `M_PP_`, texture `T_PP_` | `M_PP_LowHealth` with `T_PP_Blood` |
+| Sound | a recording `WAV_`, a cue `SC_` | `WAV_Condition_Heartbeat`, `SC_Condition_Hit` |
 
 | What | Where |
 |---|---|
@@ -525,6 +649,10 @@ Motion is short and tied to an action. Nothing moves for decoration. The glow of
 | UI textures | `/Game/_/UI/Textures` |
 | UI materials | `/Game/_/UI/Materials` |
 | Widgets of the HUD | `/Game/_/UI/HUD`; the HUD itself is `/Game/_/UI/W_HUDLayout` |
+| Full-screen menus | `/Game/_/UI/Screens` |
+| The question | `/Game/_/UI/Prompts` |
+| What every menu shares: the frame, the menu button, the keys | `/Game/_/UI/Foundation` |
+| Low health | the material in `/Game/_/Core/Materials/PostProcess`, the texture in `/Game/_/Core/Textures/PostProcess`, the sounds in `/Game/_/Audio/SoundWaves` |
 | Shader files | `Shaders`, beside the `.uproject` file. A material includes one as `/Project/<name>.ush` |
 | Input icons | `/Game/_/Input/Icons/<set>` |
 | Controller data | `/Game/_/Input` |
@@ -542,8 +670,10 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 5. Before deleting or changing a shared asset, open its Reference Viewer. Only what nothing uses is deleted.
 6. A new texture gets a row in section 8 with its Draw As, Margin and Image Size. A new style gets a row in section 6 or 9.
 7. Design in 1080p pixels. Box textures at 1 to 1, icons at double size.
-8. When a widget's look changes, every other widget that shows the same thing changes with it: a tile is a tile in the grid, on the HUD and in the shortcut menu.
+8. When a widget's look changes, every other widget that shows the same thing changes with it: the row of a weapon is the same on the HUD and in the shortcut menu.
 9. A new input icon is a texture, a line in `InputIcons.csv` and a run of the script. Rows are not typed into the controller data by hand, so the list and the engine cannot drift apart.
+10. A line of 1 pixel is a **Modular Line** from the Palette, never an Image: a small screen can lose an Image that thin.
+11. A row or a box with text in it gets a least size (Min Desired Height), not a fixed one (Height Override), so larger text and longer words fit.
 
 ## 16. Engine behaviour this relies on
 
@@ -553,6 +683,9 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 | A button gives its label the text style of its Style for the current state; Highlight Style replaces Style while the button is the highlight | checked in the project's code |
 | A key widget takes its brush, Image Size included, from the controller data | checked in the project's code |
 | A quick slot and a menu entry are as big as the biggest thing inside them; their highlight is hidden, not collapsed, so it still takes room | checked in the project's code |
+| A part that is centred moves by the whole of its Padding, not by half of it: 80 at the bottom puts it 80 higher | checked in the code of Unreal 5.7.4 on 2026-12-27 |
+| When the parts of a widget are replaced by new ones, the old ones are deleted first, then Compile and Ctrl + S, and only then come the new ones. Otherwise Unreal can bring an old part back over a new one of the same name while it saves | checked in Unreal 5.7.4 on 2026-12-27 |
+| Both edges of an Image are rounded to whole pixels. On a screen smaller than 1920 x 1080, both edges of a line can land on the same pixel, and then it is not drawn. A Modular Line keeps one pixel | checked in Unreal 5.7.4 on 2026-12-27, at eight sizes |
 | A Box brush keeps its corners and stretches the middle; the Margin is a fraction of the texture | from memory, and it matched your screenshots |
 | Picking an image fills in Image Size | from memory |
 | Letter Spacing is in thousandths of the font size | from memory |
@@ -586,15 +719,18 @@ Anything fixed that you must not change:
 |---|---|
 | Text size on a TV or console | Sentences are 20 and captions 18. That meets the PC figure of guideline 101 and not the console figure of 26. Decide before a TV or console build; a text size option is the usual answer. |
 | Messages with larger text | Their bands grow with the text, but their places stay. Look at all four kinds together at 200 percent, once the setting Text Size is built. |
-| The objective in the pause menu | The node Get Objective gives its text. The place for it is not designed. |
-| Low count in red | `E0554F` on `1E1E1E`, on a filled tile, is 4.4 to 1, just under 4.5. The ammo counter's, on its band in front of a pure white wall, is 3.1 to 1. It is a large number, so 3 to 1 is enough. |
+| Menus with larger text | The rows of the weapons and of the pause menu grow with their text. The question stays 740 wide and gets higher. The footer strip does not grow: at 200 percent, its sentence runs into the prompts below it (seen in a picture). Look at all of them, once the setting Text Size is built. |
+| Thin lines that are still Images | `Line` in `W_ObjectiveFeed`, `HeaderRule` in `W_Panel`, `HeaderRule` and `FooterRule` in `W_ItemBoxScreen`. The first one is missing at 1366 x 768 and at 1280 x 800. They become Modular Lines when these widgets are worked on. |
+| Low count in red | `E0554F` on `1E1E1E`, on a filled tile, is 4.4 to 1, just under 4.5. On a band in front of a pure white wall, it is 3.1 to 1. For the ammo counter's large number, 3 to 1 is enough. For the small one in a weapon's row it is not, but the ammo counter shows the same number. |
+| Captions in front of a bright wall | On a band or the cover, `868686` is 3.2 to 1 in front of a pure white wall, and 3.6 in front of the brightest wall in your test level (measured). For a small text, 4.5 would be right. Those texts are only captions and the word Empty. |
 | Crosshair on a bright wall | The lines and the dot reach 4.5 to 1 there in every colour. The very ends of the lines do not (2.8 to 3.8 to 1), and neither do the shotgun's arcs (2.5 to 3.3, and their ends 1.6 to 2.1). On a dark wall everything does, and on a middle grey one (`808080`) everything but the ends of the arcs (3.2 to 3.9). A shadow strong enough for the arcs, too, would look like an outline. |
 | The shotgun's crosshair | Drawn from one photo. How it moves is made up to fit the handgun's. A recording of it in Requiem would settle it. |
-| Caution and Bad colours | Only Good is in an approved picture. The other two are proposals. |
 | Greyed look for a menu action that cannot run | Not built. Needs a second row widget and two button styles. |
 | Glow on a highlighted empty cell | Not built. Needs a small change to the grid's code. |
-| Cells while an item is held, placement preview | Not designed. Holding Style is empty. |
-| One outer layout shared by every menu | Wait for a second menu. |
+| Cells while an item is held, placement preview | Not designed. Holding Style is the normal style, so nothing shows it yet. |
+| The Controls screen and the item box | They do not use the frame `W_MenuFrame` yet. |
+| Quit to Main Menu | It is in the pause menu, but hidden, until there is a main menu. |
+| Low health on an HDR screen | Not looked at. Its colours are made for a normal screen. |
 | Box textures at 4K | Made for 1080p; slightly soft when doubled. |
 | PlayStation and Switch icon switching | Icons exist. The engine set-up is written from memory and not confirmed. |
 | `SetInputIcons.py` in the editor | You reported fixing the wrong command name yourself. The log of the working run was not sent. Until it shows the lines of the build guide's step 10.7, treat the icons as not confirmed. |
@@ -617,3 +753,4 @@ Anything fixed that you must not change:
 | 2026-12-23 | Section 10: the shotgun's snap of 0.13 seconds is marked as a choice, as the revolver's snap had been measured wrong. New: a crosshair starts closing as soon as the player stops walking, it closes faster while they crouch, how it fades out, and one difference to Requiem that is still open. |
 | 2026-12-24 | Crosshairs, ammo counter and quick slots as they were built. Section 10: rounder arcs for the shotgun (a radius of 80, not 149), a shadow three times as strong as Requiem's, walking and crouching as measured, how a crosshair is built and how to add one, and when the ammo counter and the quick slots come and go. Section 5: the band's colour. Section 6: the three styles for counts, and that Regular is called `Default`. Section 7: where both stand on the HUD. Section 8: the band's texture, and the compression's name in Unreal 5.7. Sections 12, 13, 15 and 17: their motion, their names and folders, how Unreal mixes a material, and what is still faint on a bright wall. |
 | 2026-12-26 | New section 11: messages. The ammo counter lies on their band, and the number of a full gun and of a full stack is `40E778`: sections 5, 6, 8 and 10. The olive band and the muted green are gone. Section 3: two exceptions. Sections 13, 14, 16 and 18: motion, names, three facts about the engine, and what is still open. The sections from Input icons on have moved up by one, so the lines above can name a number that is one too low. |
+| 2026-12-27 | Low health, quick slots, shortcut menu, pause menu and question designed anew, to match the inventory. Section 10: a part for each of them, for the frame that full-screen menus share, and for the objective in a menu. Your decision of 2026-12-22 on the quick slots no longer counts. Sections 3 to 9: the cover, the joint, three text styles, the button styles of the menus, the new sizes and textures. Section 13: their motion. Sections 3, 15 and 16: a line of 1 pixel is a Modular Line, and a row grows with its text. Section 18: three items are done, six are new. Also corrected, because the project no longer had it that way: the marks on a tile, the highlighted cell, the footer's sizes, two hints that were never made, and the button styles of the menus that were missing. |

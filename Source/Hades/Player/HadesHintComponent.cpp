@@ -3,6 +3,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 
+#include "Hades/Hades.h"
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Inventory/HadesHealing.h"
 #include "Hades/Inventory/HadesInventoryComponent.h"
@@ -27,13 +28,31 @@ const APawn* UHadesHintComponent::GetPawn() const
 	return Controller ? Controller->GetPawn() : nullptr;
 }
 
+const UModularHint* UHadesHintComponent::FindHealHint() const
+{
+	const TObjectPtr<const UModularHint>* Found = Hints.FindByPredicate([](const UModularHint* Hint)
+	{
+		return Hint && Hint->ShowWhile.MustHaveTags.HasTagExact(HadesGameplayTags::Hint_CanHeal);
+	});
+	return Found ? Found->Get() : nullptr;
+}
+
+void UHadesHintComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	UE_CLOG(!FindHealHint(), LogHadesUI, Warning, TEXT("[Hints] None of the Hints of %s has %s in its Show While, so nothing teaches the player the key that heals. Add the hint for it to Hints."),
+		*GetNameSafe(GetOwner()), *HadesGameplayTags::Hint_CanHeal.GetTag().ToString());
+}
+
 void UHadesHintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
-	// Before the hints get their turn, so Heal Hint always names what the key would use as it shows.
+	// Before the hints get their turn, so the heal hint always names what the key would use as it shows.
 	const UInventorySubsystem* InventorySubsystem = UInventorySubsystem::Get(this);
 	const FHadesHealingItems Healing = FHadesHealingItems::Find(GetPawn());
 	HealItem = InventorySubsystem && Healing.Choice.IsSet() ? InventorySubsystem->GetItemDefinition(Healing.Choice) : nullptr;
-	if (HealHint && HealItem.IsValid())
+	const UModularHint* HealHint = HealItem.IsValid() ? FindHealHint() : nullptr;
+	if (HealHint)
 	{
 		SetHintText(*HealHint, TEXT("Item"), HealItem->DisplayName);
 	}
@@ -82,6 +101,7 @@ void UHadesHintComponent::AddPlayerTags_Implementation(FGameplayTagContainer& Ta
 void UHadesHintComponent::ShowHealHint()
 {
 	// Asked for only while it can show: a hit at full health is no reason to log that it can't.
+	const UModularHint* HealHint = FindHealHint();
 	if (HealHint && IsItsMoment(*HealHint))
 	{
 		ShowHint(*HealHint);

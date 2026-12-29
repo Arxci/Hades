@@ -578,26 +578,32 @@ namespace InventoryWidgets
 	/** What picking a slot of a shortcut menu does for the menu's item. See Get Shortcut Pick. */
 	enum class EInventoryShortcutPick : uint8
 	{
-		/** The item goes on the slot. An item already there is left without a slot. */
+		/** The item goes on the slot, which is empty. */
 		Assign,
 		/** The item is on that slot already, and comes off it. */
 		Clear,
 		/** The item and the slot's item trade slots. */
-		Swap
+		Swap,
+		/** The item goes on the slot, and the item that was there is left without one. */
+		Replace
 	};
 
 	/**
 	 * What picking a slot of a shortcut menu does, so the menu's description and the pick itself always agree: Clear for the slot the item is
 	 * on, Item Slot; else Swap while the menu trades on a taken slot, bSwapsTakenSlot, and the Inventory Shortcut Component says the two items
-	 * would trade, bWouldSwap; else Assign.
+	 * would trade, bWouldSwap; else Replace for a slot that holds another item, bSlotTaken; else Assign.
 	 */
-	inline EInventoryShortcutPick GetShortcutPick(int32 PickedSlot, int32 ItemSlot, bool bSwapsTakenSlot, bool bWouldSwap)
+	inline EInventoryShortcutPick GetShortcutPick(int32 PickedSlot, int32 ItemSlot, bool bSlotTaken, bool bSwapsTakenSlot, bool bWouldSwap)
 	{
 		if (PickedSlot != INDEX_NONE && PickedSlot == ItemSlot)
 		{
 			return EInventoryShortcutPick::Clear;
 		}
-		return bSwapsTakenSlot && bWouldSwap ? EInventoryShortcutPick::Swap : EInventoryShortcutPick::Assign;
+		if (bSwapsTakenSlot && bWouldSwap)
+		{
+			return EInventoryShortcutPick::Swap;
+		}
+		return bSlotTaken ? EInventoryShortcutPick::Replace : EInventoryShortcutPick::Assign;
 	}
 
 	/** Which widget shows that a shortcut menu entry is the highlight. See Get Shortcut Entry Highlight. */

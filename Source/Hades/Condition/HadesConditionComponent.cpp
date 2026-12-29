@@ -5,17 +5,19 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/PropertyPortFlags.h"
 
 #include "Hades/Hades.h"
+#include "Hades/HadesGameplayTags.h"
 #include "Hades/Camera/HadesCameraLibrary.h"
 #include "Hades/Player/HadesHintComponent.h"
 #include "Hades/Player/HadesPlayerSettings.h"
-#include "Hades/UI/HUD/HadesConditionOverlayWidget.h"
 
 #include "ModularUIPauseSubsystem.h"
+#include "ModularVitalDefinition.h"
 #include "ModularVitalsComponent.h"
 #include "ModularVitalsTags.h"
 #include "Widgets/ModularDrivenImage.h"
@@ -25,27 +27,28 @@ namespace
 	/** A frame never moves the condition on by more than this, such as after a hitch. */
 	constexpr float MaxConditionDeltaTime = 0.1f;
 
-	/** How quickly agitation and the low-health look follow a change of health, per second. */
+	/** How quickly agitation follows a change of health, per second. */
 	constexpr float AgitationEaseRate = 1.6f;
-	constexpr float OverlayStrengthEaseRate = 2.2f;
 
-	/** How long the condition panel's flare and the overlay's hit flare take to fade, in a straight line. */
+	/** How long the flare of a hit takes to fade, in a straight line: on the condition panel, and at the edge of the screen. */
 	constexpr float FlareFadeTime = 0.45f;
-	constexpr float HitFlareFadeTime = 0.75f;
+	constexpr float HitFlareFadeTime = 0.95f;
 
 	/** A hit starts the flares again only this long after they last started, so they never flash more than three times a second. */
 	constexpr float MinSecondsBetweenFlares = 0.34f;
 
-	/** Under the paused look's 1000, so a pausing menu's look draws over the low-health look. The blur goes on top of the look. */
+	/** How long the blood and the red light take to go as the game is paused, and to come back as it carries on. */
+	constexpr float PausedFadeTime = 0.25f;
+
+	/** Under the paused look's 1000, so a pausing menu's look draws over the low-health look. The material goes on top of the look. */
 	constexpr float LookVolumePriority = 900.0f;
-	constexpr float BlurVolumePriority = 901.0f;
+	constexpr float MaterialVolumePriority = 901.0f;
 
-	/** Under the root layout, which goes on the screen at 1000, and under whatever else is put there at the usual 0. */
-	constexpr int32 OverlayWidgetZOrder = -1;
-
-	/** The blur material's parameters, as Shaders/ConditionBlur.ush documents them. */
-	const FName BlurPulseParameter(TEXT("Pulse"));
-	const FName BlurAmountsParameter(TEXT("Blur"));
+	/** Low Health Material's parameters, as Shaders/LowHealth.ush documents them. */
+	const FName LowHealthPulseParameter(TEXT("Pulse"));
+	const FName LowHealthBlurParameter(TEXT("Blur"));
+	const FName LowHealthWoundParameter(TEXT("Wound"));
+	const FName LowHealthHitParameter(TEXT("Hit"));
 
 	/** Fills a curve with straight lines between points, each health from 0 to 1 and its value. */
 	void SetLinearKeys(FRuntimeFloatCurve& Curve, const TArray<FVector2f>& Points)
@@ -65,15 +68,15 @@ UHadesConditionComponent::UHadesConditionComponent()
 	SetLinearKeys(AgitationByHealth, { FVector2f(0.0f, 1.0f), FVector2f(0.08f, 1.0f), FVector2f(0.2f, 0.86f), FVector2f(0.4f, 0.62f),
 		FVector2f(0.6f, 0.4f), FVector2f(0.8f, 0.19f), FVector2f(0.9f, 0.09f), FVector2f(1.0f, 0.0f) });
 
-	// Darkened edges, drained color, a color fringe and grain: starting points, to tune by eye at low health.
+	// Darkened edges, drained color, a color fringe and grain.
 	LowHealthLook.bOverride_VignetteIntensity = true;
-	LowHealthLook.VignetteIntensity = 0.8f;
+	LowHealthLook.VignetteIntensity = 0.66f;
 	LowHealthLook.bOverride_ColorSaturation = true;
 	LowHealthLook.ColorSaturation = FVector4(0.67, 0.67, 0.67, 1.0);
 	LowHealthLook.bOverride_SceneFringeIntensity = true;
 	LowHealthLook.SceneFringeIntensity = 1.5f;
 	LowHealthLook.bOverride_FilmGrainIntensity = true;
-	LowHealthLook.FilmGrainIntensity = 0.25f;
+	LowHealthLook.FilmGrainIntensity = 0.1f;
 }
 
 UHadesConditionComponent* UHadesConditionComponent::FindConditionComponent(const AActor* Actor)
@@ -84,11 +87,6 @@ UHadesConditionComponent* UHadesConditionComponent::FindConditionComponent(const
 float UHadesConditionComponent::GetPanelBeat() const
 {
 	return HadesCondition::GetPanelBeat(Heart.Phase);
-}
-
-float UHadesConditionComponent::GetOverlayBeat() const
-{
-	return HadesCondition::GetOverlayBeat(Heart.Phase, BeatsPerMinute);
 }
 
 void UHadesConditionComponent::BeginPlay()
@@ -106,17 +104,23 @@ void UHadesConditionComponent::BeginPlay()
 		UE_LOG(LogHadesUI, Warning, TEXT("[Condition] %s has no Vitals Component, so the condition stays calm and the low-health look never shows."), *GetNameSafe(GetOwner()));
 	}
 
-	if (!HasLowHealthLook())
+	if (LowHealthMaterial)
 	{
-		UE_LOG(LogHadesUI, Log, TEXT("[Condition] The low-health look will only show its HUD part until Low Health Look is set on the Condition Component of %s."), *GetNameSafe(GetOwner()));
+		// The editor only makes a material's shaders ready once something draws it, and draws a stone frame of its own until they are. So
+		// this waits for them here, before the first hit. In a packaged game they're always ready.
+		LowHealthMaterial->EnsureIsComplete();
 	}
-	if (!OverlayWidgetClass)
+	else
 	{
-		UE_LOG(LogHadesUI, Log, TEXT("[Condition] The low-health look has no HUD part until Overlay Widget Class is set on the Condition Component of %s."), *GetNameSafe(GetOwner()));
+		UE_LOG(LogHadesUI, Warning, TEXT("[Condition] Low health has no blood, red light or blur, and hits show nothing, until Low Health Material is set on the Condition Component of %s."), *GetNameSafe(GetOwner()));
 	}
-	if (!BlurMaterial)
+	if (!HeartbeatSound && (BeatsAtCritical > 0 || BeatsAfterHit > 0))
 	{
-		UE_LOG(LogHadesUI, Log, TEXT("[Condition] The low-health look has no edge blur or double vision until Blur Material is set on the Condition Component of %s."), *GetNameSafe(GetOwner()));
+		UE_LOG(LogHadesUI, Warning, TEXT("[Condition] The heart can't be heard until Heartbeat Sound is set on the Condition Component of %s. If it shouldn't be, set Beats At Critical and Beats After Hit to 0."), *GetNameSafe(GetOwner()));
+	}
+	if (!HitSound)
+	{
+		UE_LOG(LogHadesUI, Log, TEXT("[Condition] Hits can't be heard until Hit Sound is set on the Condition Component of %s."), *GetNameSafe(GetOwner()));
 	}
 
 	BeatsPerMinute = CalmBeatsPerMinute;
@@ -144,18 +148,12 @@ void UHadesConditionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Look->Destroy();
 	}
 	LookVolume.Reset();
-	if (APostProcessVolume* Blur = BlurVolume.Get())
+	if (APostProcessVolume* Material = MaterialVolume.Get())
 	{
-		Blur->Destroy();
+		Material->Destroy();
 	}
-	BlurVolume.Reset();
-	BlurInstance = nullptr;
-
-	if (OverlayWidget)
-	{
-		OverlayWidget->RemoveFromParent();
-	}
-	OverlayWidget = nullptr;
+	MaterialVolume.Reset();
+	MaterialInstance = nullptr;
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -163,35 +161,80 @@ void UHadesConditionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 bool UHadesConditionComponent::TickCondition(float DeltaTime)
 {
 	DeltaTime = FMath::Clamp(DeltaTime, 0.0f, MaxConditionDeltaTime);
+	const bool bPaused = IsGamePaused();
 
 	// Calm, and no look, while there's no health to read.
 	const UModularVitalsComponent* Vitals = VitalsComponent.Get();
 	const bool bHasHealth = Vitals && Vitals->HasVital(ModularVitalsTags::Vital_Health);
-	const float Fraction = bHasHealth ? Vitals->GetFraction(ModularVitalsTags::Vital_Health) : 0.0f;
+	const float Fraction = bHasHealth ? Vitals->GetFraction(ModularVitalsTags::Vital_Health) : 1.0f;
 	const float TargetAgitation = bHasHealth ? FMath::Clamp(AgitationByHealth.GetRichCurveConst()->Eval(Fraction), 0.0f, 1.0f) : 0.0f;
-	const float TargetStrength = bHasHealth ? HadesCondition::GetOverlayStrength(Fraction, OverlayStartsBelow, OverlayFullStrengthAt) : 0.0f;
 
 	// The first frame with health shows it as it is, rather than easing there from calm.
 	const bool bSnap = bHasHealth && !bConditionStarted;
 	bConditionStarted |= bHasHealth;
 
+	// Where Wounded and Critical begin.
+	const UModularVitalDefinition* Health = bHasHealth ? Vitals->GetDefinition(ModularVitalsTags::Vital_Health) : nullptr;
+	const float WoundedBelow = Health ? HadesCondition::GetStatusLimit(Health->Statuses, HadesGameplayTags::Status_Health_Wounded) : 0.0f;
+	const float CriticalBelow = Health ? HadesCondition::GetStatusLimit(Health->Statuses, HadesGameplayTags::Status_Health_Critical) : 0.0f;
+	if (bSnap && (WoundedBelow <= 0.0f || CriticalBelow <= 0.0f))
+	{
+		UE_LOG(LogHadesUI, Warning, TEXT("[Condition] The health of %s needs a status with the tag %s and one with the tag %s. Without them, the low-health look doesn't know where they begin, and never shows them. Add them to Statuses of its health definition."),
+			*GetNameSafe(GetOwner()), *HadesGameplayTags::Status_Health_Wounded.GetTag().ToString(), *HadesGameplayTags::Status_Health_Critical.GetTag().ToString());
+	}
+
+	const bool bWasCritical = bCritical;
+	bCritical = Fraction < CriticalBelow;
+	if (bCritical && !bWasCritical && !bSnap)
+	{
+		StartRush(BeatsAtCritical);
+	}
+	else if (!bPaused)
+	{
+		SecondsSinceRush = FMath::Min(SecondsSinceRush + DeltaTime, 1000.0f);
+	}
+
+	// Healed, or dead: either way there's nothing left to hear.
+	if (!bCritical || Fraction <= 0.0f)
+	{
+		AudibleBeats.Start(0);
+	}
+
 	Agitation = bSnap ? TargetAgitation : ModularUI::EaseToward(Agitation, TargetAgitation, AgitationEaseRate, DeltaTime);
 	BeatsPerMinute = FMath::Lerp(CalmBeatsPerMinute, AgitatedBeatsPerMinute, Agitation);
 
 	const int32 Spikes = Heart.Advance(DeltaTime, BeatsPerMinute, Agitation * MessAtCritical, Random);
-	for (int32 Index = 0; Index < Spikes; ++Index)
+	for (int32 Index = 0; Index < Spikes && !bPaused; ++Index)
 	{
-		OnHeartbeat.Broadcast(BeatsPerMinute);
+		PlayToPlayer(HeartbeatSound, AudibleBeats.Next());
+	}
+
+	const FHadesLowHealth Wanted = HadesCondition::GetLowHealth(Fraction, WoundedBelow, CriticalBelow, HadesCondition::GetRush(SecondsSinceRush));
+	if (bSnap)
+	{
+		LowHealth = Wanted;
+	}
+	else
+	{
+		LowHealth.EaseToward(Wanted, DeltaTime);
 	}
 
 	Flare = FMath::Max(0.0f, Flare - DeltaTime / FlareFadeTime);
-	HitFlare = FMath::Max(0.0f, HitFlare - DeltaTime / HitFlareFadeTime);
 	SecondsSinceFlare = FMath::Min(SecondsSinceFlare + DeltaTime, 1000.0f);
-	OverlayStrength = bSnap ? TargetStrength : ModularUI::EaseToward(OverlayStrength, TargetStrength, OverlayStrengthEaseRate, DeltaTime);
+	if (!bPaused)
+	{
+		// For any pawn, so a hit that no player here saw doesn't show later, once one plays the hero.
+		HitFlare = FMath::Max(0.0f, HitFlare - DeltaTime / HitFlareFadeTime);
+	}
 
-	UpdateOverlayWidget();
-	UpdateLook(DeltaTime);
+	UpdateLook(bPaused, DeltaTime);
 	return true;
+}
+
+void UHadesConditionComponent::StartRush(int32 Beats)
+{
+	SecondsSinceRush = 0.0f;
+	AudibleBeats.Start(Beats);
 }
 
 void UHadesConditionComponent::HandleVitalLost(UModularVitalsComponent* Component, const FModularVitalChange& Change)
@@ -201,7 +244,7 @@ void UHadesConditionComponent::HandleVitalLost(UModularVitalsComponent* Componen
 		return;
 	}
 
-	// From whatever dealt the hit, such as a thrown bottle, else from whoever did. A hit from no one, or from the hero, comes from every side.
+	// From whatever dealt the hit, such as a thrown bottle, else from whoever did. A hit from no one, or from the hero, shows at every edge.
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	const AActor* Source = Change.Causer ? Change.Causer.Get() : Change.Instigator.Get();
 	FVector2D Side = FVector2D::ZeroVector;
@@ -220,9 +263,14 @@ void UHadesConditionComponent::HandleVitalLost(UModularVitalsComponent* Componen
 		HitFlare = 1.0f;
 		HitSide = Side;
 		SecondsSinceFlare = 0.0f;
+		PlayToPlayer(HitSound, 1.0f);
 	}
 
-	OnHit.Broadcast(Side, Change.OldValue - Change.NewValue);
+	// Still what health was before this hit. One that only now makes it critical starts the first moments as the next frame reads it.
+	if (bCritical)
+	{
+		StartRush(BeatsAfterHit);
+	}
 
 	if (UHadesHintComponent* Hints = UHadesHintComponent::FindHintComponent(Pawn))
 	{
@@ -237,32 +285,26 @@ bool UHadesConditionComponent::IsGamePaused() const
 	return (Pause && Pause->IsPauseRequested()) || (World && World->IsPaused());
 }
 
-void UHadesConditionComponent::UpdateOverlayWidget()
+void UHadesConditionComponent::PlayToPlayer(USoundBase* Sound, float Volume)
 {
-	// On the screen rather than in the HUD layout, which may be kept to one shape, so the look reaches the edges of a screen of any shape.
 	const APawn* Pawn = Cast<APawn>(GetOwner());
-	APlayerController* Player = Pawn && Pawn->IsLocallyControlled() ? Pawn->GetController<APlayerController>() : nullptr;
-	if (OverlayWidget && OverlayWidget->GetOwningPlayer() != Player)
+	if (Sound && Volume > 0.0f && Pawn && Pawn->IsLocallyControlled())
 	{
-		OverlayWidget->RemoveFromParent();
-		OverlayWidget = nullptr;
-	}
-	if (!OverlayWidget && Player && OverlayWidgetClass)
-	{
-		OverlayWidget = CreateWidget<UHadesConditionOverlayWidget>(Player, OverlayWidgetClass);
-		if (OverlayWidget)
-		{
-			OverlayWidget->AddToPlayerScreen(OverlayWidgetZOrder);
-		}
+		PlayLocalSound(*Sound, Volume);
 	}
 }
 
-void UHadesConditionComponent::UpdateLook(float DeltaTime)
+void UHadesConditionComponent::PlayLocalSound(USoundBase& Sound, float Volume)
+{
+	UGameplayStatics::PlaySound2D(this, &Sound, Volume, /*PitchMultiplier*/ 1.0f, /*StartTime*/ 0.0f, /*ConcurrencySettings*/ nullptr, /*OwningActor*/ nullptr, /*bIsUISound*/ false);
+}
+
+void UHadesConditionComponent::UpdateLook(bool bPaused, float DeltaTime)
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	if (!Pawn || !Pawn->IsLocallyControlled())
 	{
-		for (const TWeakObjectPtr<APostProcessVolume>& Volume : { LookVolume, BlurVolume })
+		for (const TWeakObjectPtr<APostProcessVolume>& Volume : { LookVolume, MaterialVolume })
 		{
 			if (APostProcessVolume* Existing = Volume.Get())
 			{
@@ -272,13 +314,9 @@ void UHadesConditionComponent::UpdateLook(float DeltaTime)
 		return;
 	}
 
-	// Paused, the HUD is hidden and the beat holds still, so the picture behind a menu doesn't throb.
-	const bool bPaused = IsGamePaused();
-	const float Beat = bPaused ? 0.0f : GetOverlayBeat();
 	const UHadesPlayerSettings* Settings = FindPlayerSettings();
 	const float ScreenEffects = Settings ? Settings->GetScreenEffects() : 1.0f;
-
-	const float LookWeight = HadesCondition::GetLookWeight(OverlayStrength, Beat, HeartbeatThrob, ScreenEffects);
+	const float LookWeight = LowHealth.Strength * ScreenEffects;
 	APostProcessVolume* Look = LookWeight > 0.0f ? FindOrSpawnLookVolume() : LookVolume.Get();
 	if (Look)
 	{
@@ -286,20 +324,32 @@ void UHadesConditionComponent::UpdateLook(float DeltaTime)
 		Look->bEnabled = LookWeight > 0.0f;
 	}
 
+	// While the game is paused, the blood and the red light hide with the HUD. The blur stays, but nothing moves behind the menu.
+	ShownInPlay = FMath::FInterpConstantTo(ShownInPlay, bPaused ? 0.0f : 1.0f, DeltaTime, 1.0f / PausedFadeTime);
 	if (!bPaused)
 	{
-		BlurClock += DeltaTime;
+		DriftClock += DeltaTime;
 	}
-	const bool bBlurShows = BlurMaterial && OverlayStrength > 0.0f && ScreenEffects > 0.0f && (EdgeBlur > 0.0f || DoubleVision > 0.0f);
-	APostProcessVolume* Blur = bBlurShows ? FindOrSpawnBlurVolume() : BlurVolume.Get();
-	if (Blur)
+	const float Beat = bPaused ? 0.0f : HadesCondition::GetLookBeat(Heart.Phase, BeatsPerMinute);
+
+	// Off while there's nothing to draw, so a healthy player pays nothing for it.
+	const bool bShows = LowHealthMaterial && (LowHealth.Blood > 0.0f || LowHealth.RedLight > 0.0f || LowHealth.Strength > 0.0f || HitFlare > 0.0f);
+	APostProcessVolume* Material = bShows ? FindOrSpawnMaterialVolume() : MaterialVolume.Get();
+	if (Material)
 	{
-		Blur->bEnabled = bBlurShows;
+		Material->bEnabled = bShows;
 	}
-	if (bBlurShows && BlurInstance)
+	if (bShows && MaterialInstance)
 	{
-		BlurInstance->SetVectorParameterValue(BlurPulseParameter, FLinearColor(OverlayStrength, Beat, HeartbeatThrob, ScreenEffects));
-		BlurInstance->SetVectorParameterValue(BlurAmountsParameter, FLinearColor(EdgeBlur, DoubleVision, Reach, static_cast<float>(BlurClock)));
+		// A hit's light goes much sooner than its blood, which stays at first and then dries.
+		const float Blood = FMath::Min(1.0f, LowHealth.Blood * BloodAmount);
+		const float HitBlood = FMath::Min(1.0f, FMath::SmoothStep(0.0f, 0.85f, HitFlare) * BloodAmount);
+		const float HitLight = FMath::Square(HitFlare) * RedLightAmount;
+		const bool bShowBlood = !Settings || Settings->GetShowBlood();
+		MaterialInstance->SetVectorParameterValue(LowHealthPulseParameter, FLinearColor(LowHealth.Strength, Beat, HeartbeatThrob, ScreenEffects));
+		MaterialInstance->SetVectorParameterValue(LowHealthBlurParameter, FLinearColor(EdgeBlur, DoubleVision, Reach, static_cast<float>(DriftClock)));
+		MaterialInstance->SetVectorParameterValue(LowHealthWoundParameter, FLinearColor(Blood, LowHealth.RedLight * RedLightAmount, bShowBlood ? 1.0f : 0.0f, ShownInPlay));
+		MaterialInstance->SetVectorParameterValue(LowHealthHitParameter, FLinearColor(static_cast<float>(HitSide.X), static_cast<float>(HitSide.Y), HitBlood, HitLight));
 	}
 }
 
@@ -360,34 +410,34 @@ APostProcessVolume* UHadesConditionComponent::FindOrSpawnLookVolume()
 	return Volume;
 }
 
-APostProcessVolume* UHadesConditionComponent::FindOrSpawnBlurVolume()
+APostProcessVolume* UHadesConditionComponent::FindOrSpawnMaterialVolume()
 {
-	if (APostProcessVolume* Existing = BlurVolume.Get())
+	if (APostProcessVolume* Existing = MaterialVolume.Get())
 	{
 		return Existing;
 	}
-	if (!BlurMaterial)
+	if (!LowHealthMaterial)
 	{
 		return nullptr;
 	}
 
-	APostProcessVolume* Volume = SpawnVolume(BlurVolumePriority);
+	APostProcessVolume* Volume = SpawnVolume(MaterialVolumePriority);
 	if (!Volume)
 	{
 		return nullptr;
 	}
 
-	// The material does the blending, by Strength, so the volume applies it fully.
-	BlurInstance = UMaterialInstanceDynamic::Create(BlurMaterial, this);
+	// The material does the blending, by its parameters, so the volume applies it fully.
+	MaterialInstance = UMaterialInstanceDynamic::Create(LowHealthMaterial, this);
 	auto& Blendable = Volume->Settings.WeightedBlendables.Array.AddDefaulted_GetRef();
 	Blendable.Weight = 1.0f;
-	Blendable.Object = BlurInstance.Get();
+	Blendable.Object = MaterialInstance.Get();
 	Volume->BlendWeight = 1.0f;
 
 	// The world orders volumes by Priority as each registers, which this did before it had its own, so it registers again with it.
 	Volume->ReregisterAllComponents();
 
-	BlurVolume = Volume;
+	MaterialVolume = Volume;
 	return Volume;
 }
 

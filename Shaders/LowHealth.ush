@@ -1,0 +1,190 @@
+﻿// The low-health look and the hits, for UHadesConditionComponent's Low Health Material.
+//
+// A post-process material: it redraws the game picture, so the HUD over it stays sharp. From the back to the front:
+//   Edge blur: the picture smeared toward the middle of the screen, more the nearer the edge, swelling a little with each beat.
+//   Double vision: a second, fainter picture a little to one side, drifting slowly.
+//   Red light: a soft light that comes in from a few places at the edges, swelling with each beat. A hit lights the edge it came from.
+//   Blood: a film at the edges that the game shines through. Thin parts turn the game red, thick parts are nearly black. It's fresh at a hit
+//          and at critical health, and dried and brown while the player is wounded. Without blood, it's gray.
+// The drained color, the vignette, the color fringe and the grain are the component's Low Health Look, which the engine draws before this.
+// This file works out where to read the picture. Reading it is the engine's job, so those calls are in the Custom node's Code below.
+//
+// Unreal maps <Project>/Shaders to /Project, so a material includes this file as /Project/LowHealth.ush.
+//
+// Material, set as Low Health Material on the Hades Condition Component:
+//   Material Domain: Post Process. Blendable Location: Scene Color After Tonemapping, as it is by default.
+//   One Custom node:
+//     Output Type: CMOT Float 4
+//     Include File Paths: /Project/LowHealth.ush
+//     Inputs:
+//       SceneColor  SceneTexture node with Scene Texture Id PostProcessInput0, Color pin
+//       UV          ScreenPosition node, ViewportUV pin
+//       ViewSize    ViewSize node
+//       Blood       Texture Object node with the texture T_PP_Blood
+//       Pulse       Vector Parameter named Pulse, RGBA pin. Default (0, 0, 0.2, 1)
+//       Blur        Vector Parameter named Blur, RGBA pin. Default (0.37, 0.1, 0.2, 0)
+//       Wound       Vector Parameter named Wound, RGBA pin. Default (0, 0, 1, 1)
+//       Hit         Vector Parameter named Hit, RGBA pin. Default (0, 0, 0, 0)
+//     Code:
+//       const float2 Amounts = HadesLowHealth_BlurAmounts(UV, ViewSize, Pulse, Blur);
+//       float3 Picture = float3(0.0, 0.0, 0.0);
+//       for (int Index = 0; Index < HADES_LOW_HEALTH_BLUR_SAMPLES; Index++)
+//       {
+//           Picture += SceneTextureLookup(ViewportUVToSceneTextureUV(HadesLowHealth_BlurUV(UV, ViewSize, Amounts.x, Index), 14), 14, false).rgb;
+//       }
+//       Picture /= float(HADES_LOW_HEALTH_BLUR_SAMPLES);
+//       const float3 Second = SceneTextureLookup(ViewportUVToSceneTextureUV(HadesLowHealth_SecondUV(UV, Blur.w, Amounts.y), 14), 14, false).rgb;
+//       Picture = lerp(Picture, Second, 0.38 * Amounts.y);
+//       return float4(HadesLowHealth_Wound(Picture, UV, ViewSize, Pulse, Blur, Wound, Hit, Blood, BloodSampler), SceneColor.a);
+//   The Custom node into a Component Mask of R, G and B, into Emissive Color.
+//   If a Vector Parameter has no RGBA pin in your engine version, Append its RGB and A pins.
+//   14 is the engine's number for PostProcessInput0. The SceneTexture node has to stay wired to the Custom node: it is what makes the
+//   engine hand the picture to this material.
+//
+// The texture T_PP_Blood, whose numbers aren't colors: sRGB off, no compression, no mipmaps, and X- and Y-axis Tiling Method Mirror.
+//   R  Where the blotches are: the higher, the sooner there's blood.
+//   G  How thick the blood is inside a blotch.
+//   B  Small drops near the blotches.
+//   A  R again, very soft, for the places where the red light comes in.
+//
+// What the component puts in the parameters, every frame, while the look shows:
+//   Pulse.r  Strength: how far the look has come in, 0 to 1. It says how strong the blur is, and how fresh the blood.
+//   Pulse.g  Beat: the heart's beat, about 1 at a beat, 0 between beats.
+//   Pulse.b  Throb: how much the red light and the blur swell with each beat, 0 to 1.
+//   Pulse.a  Effects: the player's Screen Effects setting, 0 to 1. At 0 only a faint trace of the blood is left.
+//   Blur.r   Edge blur, 0 to 1.
+//   Blur.g   Double vision, 0 to 1.
+//   Blur.b   Reach: how far in from the edges the blur grows, 0 to 1.
+//   Blur.a   Real seconds, for whatever drifts.
+//   Wound.r  Blood: how much of it there is at the edges, 0 to 1.
+//   Wound.g  Red light, 0 at none. 1 is the most there is by design.
+//   Wound.b  1 for blood, 0 for gray stains: the player's Blood setting.
+//   Wound.a  How much of the light and the blood shows, 0 to 1. The component takes them away with it while the game is paused.
+//   Hit.r, g The side the last hit came from: (-1, 0) left, (1, 0) right, (0, 1) ahead, (0, -1) behind. (0, 0) shows at every edge.
+//   Hit.b    The hit's blood, 1 at the hit, drying to 0.
+//   Hit.a    The hit's light, 1 at the hit, fading to 0, sooner than the blood.
+// With the defaults above the material changes nothing. To look at it in the material editor, raise Wound's R to 0.8.
+//
+// After editing this file, run "recompileshaders changed" in the editor console to see the change.
+
+#pragma once
+
+#ifndef HADES_LOW_HEALTH_USH
+#define HADES_LOW_HEALTH_USH
+
+// How many times the picture is read for the smear. Each pixel starts its readings at a different point, which turns the steps
+// between them into fine grain, so a handful is enough.
+#define HADES_LOW_HEALTH_BLUR_SAMPLES 8
+
+float HadesLowHealth_Hash(float2 P)
+{
+	return frac(sin(dot(P, float2(127.1, 311.7))) * 43758.5453);
+}
+
+float HadesLowHealth_Aspect(float2 ViewSize)
+{
+	return ViewSize.x / max(ViewSize.y, 1.0);
+}
+
+// 0 in the middle of the screen and 1 in the corners, whatever the screen's shape.
+float HadesLowHealth_FromMiddle(float2 UV, float Aspect)
+{
+	return length(float2((UV.x - 0.5) * Aspect, UV.y - 0.5)) / length(float2(Aspect * 0.5, 0.5));
+}
+
+
+// The blur ---------------------------------------------------------------------------------------------------------------
+
+// X: how far the picture smears toward the middle at this point, as a part of its distance from the middle.
+// Y: how strong the second picture is, from 0 to 1.
+float2 HadesLowHealth_BlurAmounts(float2 UV, float2 ViewSize, float4 Pulse, float4 Blur)
+{
+	const float Level = saturate(Pulse.x) * saturate(Pulse.w);
+	const float Swell = 1.0 + Pulse.z * saturate(Pulse.w) * (Pulse.y * 0.6 - 0.14);
+	const float Inner = lerp(0.80, 0.26, saturate(Blur.z));
+	const float Edge = HadesLowHealth_FromMiddle(UV, HadesLowHealth_Aspect(ViewSize));
+
+	return float2(max(Blur.x * Level * smoothstep(Inner, 1.02, Edge) * 0.085 * Swell, 0.0), saturate(Blur.y * Level));
+}
+
+// Where reading Index of the smear reads the picture, in viewport UV.
+float2 HadesLowHealth_BlurUV(float2 UV, float2 ViewSize, float BlurAmount, int Index)
+{
+	const float Along = (float(Index) + HadesLowHealth_Hash(UV * ViewSize + float(Index) * 7.3)) / float(HADES_LOW_HEALTH_BLUR_SAMPLES);
+	return clamp(0.5 + (UV - 0.5) * (1.0 - BlurAmount * Along), 0.001, 0.999);
+}
+
+// Where the second picture is read, in viewport UV.
+float2 HadesLowHealth_SecondUV(float2 UV, float Time, float Doubled)
+{
+	return clamp(UV + float2(0.013, -0.005) * Doubled * (1.0 + 0.5 * sin(Time * 0.9)), 0.001, 0.999);
+}
+
+
+// The light and the blood ------------------------------------------------------------------------------------------------
+
+// Half a circle and half a frame around the middle: 1 and more at the edges, the most in the corners.
+float HadesLowHealth_Border(float2 UV, float Aspect)
+{
+	return lerp(HadesLowHealth_FromMiddle(UV, Aspect), max(abs(UV.x - 0.5), abs(UV.y - 0.5)) * 2.0, 0.55);
+}
+
+// How near a point is to the edge a hit came from: 1 at the middle of that edge, coming in as far as Reach says. A little at every edge
+// for a hit from no side.
+float HadesLowHealth_Toward(float2 UV, float Aspect, float2 Side, float Reach)
+{
+	if (dot(Side, Side) < 0.25)
+	{
+		return 0.7 * smoothstep(1.0 - Reach, 1.02, HadesLowHealth_Border(UV, Aspect));
+	}
+	const float2 FromMiddle = float2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
+	const float Across = dot(FromMiddle, float2(-Side.y, Side.x));
+	return smoothstep(1.0 - Reach, 1.02, dot(FromMiddle, Side)) * (1.0 - smoothstep(0.35, 1.15, abs(Across)) * 0.85);
+}
+
+// How thick the blood is at a point, where it may be from 0, nowhere, to 1.
+float HadesLowHealth_Film(float3 Pattern, float May)
+{
+	const float Threshold = lerp(1.02, 0.30, May);
+	const float Blotch = smoothstep(Threshold, Threshold + 0.44, Pattern.r);
+	const float Drops = smoothstep(0.68, 0.82, Pattern.b) * smoothstep(Threshold - 0.14, Threshold + 0.10, Pattern.r) * 0.45;
+	return saturate(Blotch + Drops * (1.0 - Blotch)) * (0.42 + 1.12 * Pattern.g);
+}
+
+// The picture with the red light over it, and the blood over both.
+float3 HadesLowHealth_Wound(float3 Picture, float2 UV, float2 ViewSize, float4 Pulse, float4 Blur, float4 Wound, float4 Hit, Texture2D Blood, SamplerState BloodSampler)
+{
+	const float Aspect = HadesLowHealth_Aspect(ViewSize);
+	const float Effects = saturate(Pulse.w);
+	const float Shown = saturate(Wound.w);
+	const float Border = HadesLowHealth_Border(UV, Aspect);
+
+	// The light comes in where the pattern is high along the edges, which drifts slowly. It adds red and hides nothing.
+	const float2 Outward = normalize(float2((UV.x - 0.5) * Aspect, 0.5 - UV.y) + 0.00001);
+	const float Places = Blood.SampleLevel(BloodSampler, 0.5 + 0.23 * Outward + float2(0.0045, -0.003) * Blur.w, 0.0).a;
+	const float Glow = pow(smoothstep(0.55, 1.10, Border), 1.35) * smoothstep(0.40, 0.60, Places) * Wound.y * (1.0 + 0.8 * Pulse.z * Pulse.y);
+	const float Flash = pow(HadesLowHealth_Toward(UV, Aspect, Hit.xy, 0.62), 1.8) * Hit.w;
+	const float Light = min(1.0, (0.26 * Glow + 0.42 * Flash) * Effects * Shown);
+	Picture *= lerp(float3(1.0, 1.0, 1.0), float3(1.0, 0.82, 0.80), min(1.0, 2.4 * Light));
+	Picture = 1.0 - (1.0 - Picture) * (1.0 - float3(0.74, 0.105, 0.070) * Light);
+
+	// The light fades over hundreds of pixels but only a few shades of red. Up to half a shade of grain keeps those from showing as steps.
+	Picture += saturate(200.0 * Light) * (HadesLowHealth_Hash(UV * ViewSize) - 0.5) / 255.0;
+
+	// How thick the film is, and how fresh: blood that stays has dried, and turns brown.
+	const float Struck = Hit.z * HadesLowHealth_Toward(UV, Aspect, Hit.xy, 0.40) * 0.84;
+	const float Stays = smoothstep(0.50, 1.04, Border) * Wound.x;
+	const float Thick = min(1.0, HadesLowHealth_Film(Blood.SampleLevel(BloodSampler, UV, 0.0).rgb, max(Stays, Struck))) * lerp(0.4, 1.0, Effects) * Shown;
+	const float Wet = saturate(max(Pulse.x * 1.5 - 0.5, Struck * 1.6));
+
+	// Its own color is brightest where it's thin, and the game shines through it: red gets through, and green and blue hardly do.
+	const float Thin = smoothstep(0.0, 0.55, Thick) * (1.0 - 0.75 * smoothstep(0.45, 1.10, Thick));
+	const float3 Red = lerp(float3(0.150, 0.030, 0.021), float3(0.172, 0.015, 0.012), Wet) * Thin + lerp(float3(0.056, 0.011, 0.008), float3(0.088, 0.006, 0.006), Wet) * Thick;
+	const float3 Gray = float3(0.150, 0.146, 0.142) * Thin + 0.040 * Thick;
+	Picture *= exp(-Thick * lerp(float3(2.1, 2.1, 2.1), float3(1.25, 3.6, 3.9), Wound.z));
+
+	// Over a dark picture the film's own color shows. Over a bright one it's the picture that shows through.
+	return Picture + lerp(Gray, Red, Wound.z) * (1.0 - smoothstep(0.02, 0.40, dot(Picture, float3(0.299, 0.587, 0.114))));
+}
+
+#endif // HADES_LOW_HEALTH_USH

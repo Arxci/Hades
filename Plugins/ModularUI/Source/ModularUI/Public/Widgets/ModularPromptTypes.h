@@ -2,11 +2,14 @@
 
 #include "CoreMinimal.h"
 
+#include "Misc/Optional.h"
+
 #include "ModularPromptTypes.generated.h"
 
 class UCommonButtonBase;
 class USlider;
 class UTextBlock;
+enum class ESlateVisibility : uint8;
 
 
 /** What a prompt asks for. */
@@ -70,15 +73,18 @@ struct MODULARUI_API FModularPromptRequest
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prompt")
 	FText Title;
 
-	/** The question, such as "Discard the herb?". {Count} is the count chosen so far, and {Max} the most there is to choose. */
+	/**
+	 * The question, such as "Discard the herb?". {Count} is the count chosen so far, and {Max} the most there is to choose. Its widget collapses
+	 * while it's empty, such as for a question its Title asks.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prompt", meta = (MultiLine = true))
 	FText Message;
 
-	/** The confirm button's label, on buttons that are Modular Buttons. Empty keeps the button's own. */
+	/** The confirm button's label for this question, on buttons that are Modular Buttons. Empty shows the button's own. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prompt")
 	FText ConfirmLabel;
 
-	/** The cancel button's label, on buttons that are Modular Buttons. Empty keeps the button's own. */
+	/** The cancel button's label for this question, on buttons that are Modular Buttons. Empty shows the button's own. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prompt")
 	FText CancelLabel;
 
@@ -124,7 +130,17 @@ struct MODULARUI_API FModularPromptView
 	const FModularPromptRequest& GetRequest() const { return Request; }
 
 private:
+	/** Puts the request's label on an answer's button, or for an empty one, the button's own back, which Own Label keeps meanwhile. */
+	static void ShowLabel(UCommonButtonBase* Button, const FText& Label, TOptional<FText>& OwnLabel);
+
 	FModularPromptRequest Request;
+
+	/** The buttons' own labels, while a request's are in their place. The same widgets show one question after another. */
+	TOptional<FText> OwnConfirmLabel;
+	TOptional<FText> OwnCancelLabel;
+
+	/** The visibility of Message Text's own, while it's collapsed for a request without a message. */
+	TOptional<ESlateVisibility> OwnMessageVisibility;
 };
 
 

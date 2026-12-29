@@ -30,7 +30,8 @@ public:
 		UGameInstance* Game = GetWorld().GetGameInstance();
 		UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
 		Viewport->Init(GEngine->GetWorldContextFromWorldChecked(&GetWorld()), Game);
-		LocalPlayer.Reset(NewObject<ULocalPlayer>(GEngine));
+		// Of the class that the project's settings name, as the game makes its players. The UI manager takes no other one.
+		LocalPlayer.Reset(NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass));
 		Game->AddLocalPlayer(LocalPlayer.Get(), PLATFORMUSERID_NONE);
 		LocalPlayer->ViewportClient = Viewport;
 		Settings = NewObject<UHadesPlayerSettings>(LocalPlayer.Get());

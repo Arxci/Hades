@@ -105,7 +105,10 @@ struct MODULARUI_API FModularNavigationState
 	/** The frame's input is handled: a first press nothing answered is over. */
 	void EndFrame();
 
-	/** Sets the input directly, as Begin and End Keyboard Navigation, now deprecated, do. Pointer ends a waiting first press. Returns whether the input changed. */
+	/**
+	 * Sets the input directly, as Step To does, and Begin and End Keyboard Navigation, now deprecated. Pointer ends a waiting first press.
+	 * Returns whether the input changed.
+	 */
 	bool SetInput(EModularNavigationInput NewInput);
 
 private:

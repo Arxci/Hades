@@ -1,5 +1,8 @@
 ﻿#include "ModularUI.h"
 
+#include "CommonInputSettings.h"
+#include "ICommonInputModule.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/CoreRedirects.h"
 
@@ -20,6 +23,17 @@ public:
 		{
 			FCoreRedirects::AddRedirectList(Redirects, TEXT("ModularUI"));
 		}
+
+#if WITH_EDITOR
+		// Compiling a menu looks for the project's Accept action, and Common Input only loads its data by itself once a game is played.
+		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		{
+			if (GIsEditor && !IsRunningCommandlet())
+			{
+				ICommonInputModule::GetSettings().LoadData();
+			}
+		});
+#endif
 	}
 };
 

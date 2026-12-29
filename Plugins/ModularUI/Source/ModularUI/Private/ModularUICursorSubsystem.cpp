@@ -3,6 +3,7 @@
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
+#include "Components/Widget.h"
 #include "CoreGlobals.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -507,6 +508,33 @@ void UModularUICursorSubsystem::MoveHighlightToStillPointer()
 	// ever gives the highlight this way.
 	TGuardValue<bool> MovingHighlight(bMovingHighlightToStillPointer, true);
 	SendStillMove(*SlateUser);
+}
+
+bool UModularUICursorSubsystem::StepTo(UWidget* Widget)
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer && FSlateApplication::IsInitialized() ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	const TSharedPtr<SWidget> Target = Widget ? Widget->GetCachedWidget() : TSharedPtr<SWidget>();
+	FWidgetPath Path;
+	if (!SlateUser || !Target || FSlateApplication::Get().IsDragDropping() || !FSlateApplication::Get().FindPathToWidget(Target.ToSharedRef(), Path))
+	{
+		return false;
+	}
+
+	// Stepping first, so the widget finds the highlight showing as focus comes to it, with either Always Show Highlight setting.
+	if (State.IsPointing())
+	{
+		const EModularNavigationInput Previous = State.GetInput();
+		State.SetInput(EModularNavigationInput::Keys);
+		FinishInputChange(Previous);
+	}
+
+	// A widget that has the focus already keeps it, as Slate would take it off the widget and give it back.
+	if (!SlateUser->HasFocus(Target) && !SlateUser->HasFocusedDescendants(Target.ToSharedRef()))
+	{
+		FSlateApplication::Get().SetUserFocus(static_cast<uint32>(SlateUser->GetUserIndex()), Path, EFocusCause::Navigation);
+	}
+	return true;
 }
 
 bool UModularUICursorSubsystem::IsPlayerMovingPointer() const

@@ -4,6 +4,8 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Hades/HadesGameplayTags.h"
+
 BEGIN_DEFINE_SPEC(FHadesConditionSpec, "Hades.Condition", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	static constexpr float StepSeconds = 1.0f / 60.0f;
 
@@ -107,50 +109,145 @@ void FHadesConditionSpec::Define()
 
 		It("fades the weak pulse out between 80 and 90 beats a minute", [this]()
 		{
-			TestEqual(TEXT("At 70"), HadesCondition::GetOverlayBeat(100.36, 70.0f), 0.55f, 0.001f);
-			TestEqual(TEXT("At 85"), HadesCondition::GetOverlayBeat(100.36, 85.0f), 0.275f, 0.001f);
-			TestEqual(TEXT("At 95"), HadesCondition::GetOverlayBeat(100.36, 95.0f), 0.0f, 0.001f);
+			TestEqual(TEXT("At 70"), HadesCondition::GetLookBeat(100.36, 70.0f), 0.55f, 0.001f);
+			TestEqual(TEXT("At 85"), HadesCondition::GetLookBeat(100.36, 85.0f), 0.275f, 0.001f);
+			TestEqual(TEXT("At 95"), HadesCondition::GetLookBeat(100.36, 95.0f), 0.0f, 0.001f);
 		});
 
 		It("fades the whole beat out between 170 and 180 beats a minute", [this]()
 		{
-			TestEqual(TEXT("At 160"), HadesCondition::GetOverlayBeat(100.08, 160.0f), 1.0f, 0.001f);
-			TestEqual(TEXT("At 175"), HadesCondition::GetOverlayBeat(100.08, 175.0f), 0.5f, 0.001f);
-			TestEqual(TEXT("At 185"), HadesCondition::GetOverlayBeat(100.08, 185.0f), 0.0f, 0.001f);
+			TestEqual(TEXT("At 160"), HadesCondition::GetLookBeat(100.08, 160.0f), 1.0f, 0.001f);
+			TestEqual(TEXT("At 175"), HadesCondition::GetLookBeat(100.08, 175.0f), 0.5f, 0.001f);
+			TestEqual(TEXT("At 185"), HadesCondition::GetLookBeat(100.08, 185.0f), 0.0f, 0.001f);
 		});
 
 		It("is smooth across a beat's start", [this]()
 		{
-			TestEqual(TEXT("At 120"), HadesCondition::GetOverlayBeat(11.9999, 120.0f), HadesCondition::GetOverlayBeat(12.0001, 120.0f), 0.005f);
-			TestEqual(TEXT("At 70"), HadesCondition::GetOverlayBeat(11.9999, 70.0f), HadesCondition::GetOverlayBeat(12.0001, 70.0f), 0.005f);
-			TestEqual(TEXT("On the way up to the strong pulse"), HadesCondition::GetOverlayBeat(12.0001, 120.0f), 0.272f, 0.001f);
+			TestEqual(TEXT("At 120"), HadesCondition::GetLookBeat(11.9999, 120.0f), HadesCondition::GetLookBeat(12.0001, 120.0f), 0.005f);
+			TestEqual(TEXT("At 70"), HadesCondition::GetLookBeat(11.9999, 70.0f), HadesCondition::GetLookBeat(12.0001, 70.0f), 0.005f);
+			TestEqual(TEXT("On the way up to the strong pulse"), HadesCondition::GetLookBeat(12.0001, 120.0f), 0.272f, 0.001f);
 		});
 	});
 
-	Describe("Strength", [this]()
+	Describe("Beats to hear", [this]()
 	{
-		It("comes in from Starts Below to Full Strength At", [this]()
+		It("are each softer than the one before, and then none", [this]()
 		{
-			TestEqual(TEXT("Above Starts Below"), HadesCondition::GetOverlayStrength(0.9f, 0.6f, 0.2f), 0.0f, 0.0001f);
-			TestEqual(TEXT("At Starts Below"), HadesCondition::GetOverlayStrength(0.6f, 0.6f, 0.2f), 0.0f, 0.0001f);
-			TestEqual(TEXT("Half way"), HadesCondition::GetOverlayStrength(0.4f, 0.6f, 0.2f), 0.5f, 0.0001f);
-			TestEqual(TEXT("At Full Strength At"), HadesCondition::GetOverlayStrength(0.2f, 0.6f, 0.2f), 1.0f, 0.0001f);
-			TestEqual(TEXT("Below Full Strength At"), HadesCondition::GetOverlayStrength(0.05f, 0.6f, 0.2f), 1.0f, 0.0001f);
+			FHadesAudibleBeats Beats;
+			TestEqual(TEXT("Before any are started"), Beats.Next(), 0.0f);
+
+			Beats.Start(3);
+			TestEqual(TEXT("The first of three"), Beats.Next(), 1.0f, 0.001f);
+			TestEqual(TEXT("The second"), Beats.Next(), 0.753f, 0.001f);
+			TestEqual(TEXT("The third"), Beats.Next(), 0.463f, 0.001f);
+			TestEqual(TEXT("After the last"), Beats.Next(), 0.0f);
 		});
 
-		It("weighs the look by the player's Screen Effects setting", [this]()
+		It("start over, however many were left", [this]()
 		{
-			TestEqual(TEXT("Effects 1, at a beat"), HadesCondition::GetLookWeight(0.8f, 1.0f, 0.25f, 1.0f), 0.8f, 0.0001f);
-			TestEqual(TEXT("Effects 1, between beats"), HadesCondition::GetLookWeight(1.0f, 0.0f, 0.25f, 1.0f), 0.929f, 0.001f);
-			TestEqual(TEXT("Effects 0, at a beat"), HadesCondition::GetLookWeight(0.8f, 1.0f, 0.25f, 0.0f), 0.4f, 0.0001f);
-			TestEqual(TEXT("Effects 0, between beats"), HadesCondition::GetLookWeight(0.8f, 0.0f, 0.25f, 0.0f), 0.4f, 0.0001f);
-			TestEqual(TEXT("Never above 1"), HadesCondition::GetLookWeight(1.0f, 1.0f, 0.25f, 1.0f), 1.0f, 0.0001f);
+			FHadesAudibleBeats Beats;
+			Beats.Start(6);
+			Beats.Next();
+			Beats.Start(3);
+			TestEqual(TEXT("The first of the new ones"), Beats.Next(), 1.0f, 0.001f);
+
+			Beats.Start(0);
+			TestEqual(TEXT("After they were stopped"), Beats.Next(), 0.0f);
+		});
+	});
+
+	Describe("Low health", [this]()
+	{
+		It("begins where the health's statuses do", [this]()
+		{
+			const auto MakeStatus = [](const FGameplayTag& Tag, float MinFraction)
+			{
+				FModularVitalStatus Status;
+				Status.Tag = Tag;
+				Status.MinFraction = MinFraction;
+				return Status;
+			};
+			const FModularVitalStatus Stable = MakeStatus(HadesGameplayTags::Status_Health_Stable, 0.6f);
+			const FModularVitalStatus Wounded = MakeStatus(HadesGameplayTags::Status_Health_Wounded, 0.3f);
+			const FModularVitalStatus Critical = MakeStatus(HadesGameplayTags::Status_Health_Critical, 0.0f);
+
+			// Listed out of order, as a designer may.
+			const TArray<FModularVitalStatus> Statuses = { Wounded, Critical, Stable };
+			TestEqual(TEXT("Critical shows under"), HadesCondition::GetStatusLimit(Statuses, Critical.Tag), 0.3f);
+			TestEqual(TEXT("Wounded shows under"), HadesCondition::GetStatusLimit(Statuses, Wounded.Tag), 0.6f);
+			TestEqual(TEXT("The highest shows under"), HadesCondition::GetStatusLimit(Statuses, Stable.Tag), 1.0f);
+			TestEqual(TEXT("One that isn't listed"), HadesCondition::GetStatusLimit({ Stable, Critical }, Wounded.Tag), 0.0f);
+		});
+
+		It("shows nothing to a player who's fine", [this]()
+		{
+			for (const float Fraction : { 1.0f, 0.75f, 0.6f })
+			{
+				const FHadesLowHealth Fine = HadesCondition::GetLowHealth(Fraction, 0.6f, 0.3f, 1.0f);
+				TestEqual(FString::Printf(TEXT("The blood at %.2f"), Fraction), Fine.Blood, 0.0f);
+				TestEqual(FString::Printf(TEXT("The red light at %.2f"), Fraction), Fine.RedLight, 0.0f);
+				TestEqual(FString::Printf(TEXT("The gray at %.2f"), Fraction), Fine.Strength, 0.0f);
+			}
+		});
+
+		It("shows some blood and a little gray while wounded, and no red light", [this]()
+		{
+			const FHadesLowHealth Wounded = HadesCondition::GetLowHealth(0.45f, 0.6f, 0.3f, 1.0f);
+			TestEqual(TEXT("The blood"), Wounded.Blood, 0.62f, 0.001f);
+			TestEqual(TEXT("The red light"), Wounded.RedLight, 0.0f);
+			TestEqual(TEXT("The gray"), Wounded.Strength, 0.275f, 0.001f);
+		});
+
+		It("shows much more once it's critical, and the most in the rush", [this]()
+		{
+			const FHadesLowHealth Before = HadesCondition::GetLowHealth(0.3f, 0.6f, 0.3f, 0.0f);
+			const FHadesLowHealth Critical = HadesCondition::GetLowHealth(0.299f, 0.6f, 0.3f, 0.0f);
+			TestEqual(TEXT("The blood"), Critical.Blood, 0.735f, 0.001f);
+			TestEqual(TEXT("The red light"), Critical.RedLight, 0.3f, 0.001f);
+			TestEqual(TEXT("The gray"), Critical.Strength, 0.62f, 0.001f);
+			TestTrue(TEXT("The step to it can be seen"), Critical.Blood > Before.Blood + 0.05f && Critical.Strength > Before.Strength + 0.2f);
+
+			const FHadesLowHealth Rush = HadesCondition::GetLowHealth(0.299f, 0.6f, 0.3f, 1.0f);
+			TestEqual(TEXT("The blood in the rush"), Rush.Blood, 0.84f, 0.001f);
+			TestEqual(TEXT("The red light in the rush"), Rush.RedLight, 0.9f, 0.001f);
+			TestEqual(TEXT("The gray in the rush"), Rush.Strength, 1.0f, 0.001f);
+			TestEqual(TEXT("The most blood there is"), HadesCondition::GetLowHealth(0.0f, 0.6f, 0.3f, 1.0f).Blood, 0.905f, 0.001f);
+		});
+
+		It("shows only what the statuses have", [this]()
+		{
+			TestEqual(TEXT("The blood with neither status"), HadesCondition::GetLowHealth(0.1f, 0.0f, 0.0f, 1.0f).Blood, 0.0f);
+			TestEqual(TEXT("The blood at 0.4 with only Critical"), HadesCondition::GetLowHealth(0.4f, 0.0f, 0.3f, 1.0f).Blood, 0.0f);
+			TestEqual(TEXT("The blood at 0.3 with only Wounded"), HadesCondition::GetLowHealth(0.3f, 0.6f, 0.0f, 1.0f).Blood, 0.62f, 0.001f);
+		});
+
+		It("has a rush that lasts for the first seconds", [this]()
+		{
+			TestEqual(TEXT("At once"), HadesCondition::GetRush(0.0f), 1.0f, 0.001f);
+			TestEqual(TEXT("After 1.4 seconds"), HadesCondition::GetRush(1.4f), 1.0f, 0.001f);
+			TestEqual(TEXT("After 2.4 seconds"), HadesCondition::GetRush(2.4f), 0.5f, 0.001f);
+			TestEqual(TEXT("After 3.4 seconds"), HadesCondition::GetRush(3.4f), 0.0f, 0.001f);
+		});
+
+		It("comes quickly and goes slowly, to the end", [this]()
+		{
+			FHadesLowHealth Wanted;
+			Wanted.Blood = 1.0f;
+			FHadesLowHealth Coming;
+			Coming.EaseToward(Wanted, 0.25f);
+			TestEqual(TEXT("How much has come in a quarter of a second"), Coming.Blood, 0.895f, 0.001f);
+
+			FHadesLowHealth Going = Wanted;
+			Going.EaseToward(FHadesLowHealth(), 0.25f);
+			TestEqual(TEXT("How much is left after a quarter of a second"), Going.Blood, 0.638f, 0.001f);
+			Going.EaseToward(FHadesLowHealth(), 10.0f);
+			TestEqual(TEXT("How much is left after ten seconds"), Going.Blood, 0.0f);
 		});
 	});
 
 	Describe("Hit side", [this]()
 	{
-		It("tells left, right and behind apart", [this]()
+		It("tells left, right, ahead and behind apart", [this]()
 		{
 			const FVector View = FVector::ZeroVector;
 			const FRotator Ahead = FRotator(0.0, 0.0, 0.0);
@@ -163,6 +260,10 @@ void FHadesConditionSpec::Define()
 			TestEqual(TEXT("Right X"), Right.X, 1.0, 0.001);
 			TestEqual(TEXT("Right Y"), Right.Y, 0.0, 0.001);
 
+			const FVector2D InFront = HadesCondition::GetHitSide(View, Ahead, FVector(100.0, 0.0, 0.0));
+			TestEqual(TEXT("Ahead X"), InFront.X, 0.0, 0.001);
+			TestEqual(TEXT("Ahead Y"), InFront.Y, 1.0, 0.001);
+
 			const FVector2D Behind = HadesCondition::GetHitSide(View, Ahead, FVector(-100.0, 0.0, 0.0));
 			TestEqual(TEXT("Behind X"), Behind.X, 0.0, 0.001);
 			TestEqual(TEXT("Behind Y"), Behind.Y, -1.0, 0.001);
@@ -172,11 +273,10 @@ void FHadesConditionSpec::Define()
 			TestEqual(TEXT("Behind and left Y"), BehindLeft.Y, -0.7071, 0.001);
 		});
 
-		It("lights every side for a hit from ahead, above or the player's own place", [this]()
+		It("names no side for a hit from above or the player's own place", [this]()
 		{
 			const FVector View(0.0, 0.0, 160.0);
 			const FRotator Ahead = FRotator(0.0, 0.0, 0.0);
-			TestEqual(TEXT("Ahead"), HadesCondition::GetHitSide(View, Ahead, FVector(100.0, 0.0, 160.0)).Size(), 0.0, 0.001);
 			TestEqual(TEXT("Straight above"), HadesCondition::GetHitSide(View, Ahead, FVector(0.0, 0.0, 500.0)).Size(), 0.0, 0.001);
 			TestEqual(TEXT("From where the player stands"), HadesCondition::GetHitSide(View, Ahead, View).Size(), 0.0, 0.001);
 		});

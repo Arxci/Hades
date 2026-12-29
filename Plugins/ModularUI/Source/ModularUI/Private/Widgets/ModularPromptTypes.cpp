@@ -56,20 +56,47 @@ void FModularPromptView::Show(const FModularPromptRequest& InRequest)
 		Title->SetText(Request.Title);
 		Title->SetVisibility(Request.Title.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
-
-	// Labels only where the request has one, so buttons keep their own otherwise.
-	UModularButton* Confirm = Cast<UModularButton>(ConfirmButton.Get());
-	if (Confirm && !Request.ConfirmLabel.IsEmpty())
+	if (UTextBlock* Message = MessageText.Get())
 	{
-		Confirm->SetLabelText(Request.ConfirmLabel);
+		// It shows as its designer left it, and only goes while there's nothing to say.
+		if (Request.Message.IsEmpty() && !OwnMessageVisibility.IsSet())
+		{
+			OwnMessageVisibility = Message->GetVisibility();
+			Message->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		else if (!Request.Message.IsEmpty() && OwnMessageVisibility.IsSet())
+		{
+			Message->SetVisibility(OwnMessageVisibility.GetValue());
+			OwnMessageVisibility.Reset();
+		}
 	}
-	UModularButton* Cancel = Cast<UModularButton>(CancelButton.Get());
-	if (Cancel && !Request.CancelLabel.IsEmpty())
-	{
-		Cancel->SetLabelText(Request.CancelLabel);
-	}
+	ShowLabel(ConfirmButton.Get(), Request.ConfirmLabel, OwnConfirmLabel);
+	ShowLabel(CancelButton.Get(), Request.CancelLabel, OwnCancelLabel);
 
 	Refresh();
+}
+
+void FModularPromptView::ShowLabel(UCommonButtonBase* Button, const FText& Label, TOptional<FText>& OwnLabel)
+{
+	UModularButton* LabelledButton = Cast<UModularButton>(Button);
+	if (!LabelledButton)
+	{
+		return;
+	}
+	if (!Label.IsEmpty())
+	{
+		// Only the first of several questions with a label finds the button's own on it.
+		if (!OwnLabel.IsSet())
+		{
+			OwnLabel = LabelledButton->GetLabelText();
+		}
+		LabelledButton->SetLabelText(Label);
+	}
+	else if (OwnLabel.IsSet())
+	{
+		LabelledButton->SetLabelText(OwnLabel.GetValue());
+		OwnLabel.Reset();
+	}
 }
 
 void FModularPromptView::Refresh() const

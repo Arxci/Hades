@@ -19,10 +19,10 @@ struct FInventoryChangeSet;
 
 
 /**
- * One slot of the owning player's Inventory Shortcut Component, such as on a HUD's shortcut bar or an inventory screen: the slot's item,
- * its name, number and key, whether it's the selected slot, and a way to fill it. While an item is held, clicking the slot or pressing
- * Accept on it puts the item on the slot and puts the held item back where it was, as the slot only points at it; dropping a dragged item
- * on the slot does the same. A right-click empties the slot, as Right Click Clears says. It's a Common UI button: style it like the cells.
+ * One slot of the owning player's Inventory Shortcut Component, such as on a HUD's shortcut bar or an inventory screen: the slot's item and its
+ * name, the slot's own name, number and key, whether it's the selected slot, and a way to fill it. While an item is held, clicking the slot or
+ * pressing Accept on it puts the item on the slot and puts the held item back where it was, as the slot only points at it; dropping a dragged
+ * item on the slot does the same. A right-click empties the slot, as Right Click Clears says. It's a Common UI button: style it like the cells.
  * With Item Cell Size, its item is laid out on cells as in an inventory grid, so the slot is as big as the item's cells, up to Max Item
  * Cells, and one cell while it's empty: the same three settings a shortcut menu's entry has.
  * Subclass it in C++ to show more of the slot, such as whether its item is the one in use, with Native On Refresh.
@@ -116,6 +116,10 @@ protected:
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UInventoryItemWidget> ItemWidget;
+
+	/** The name of the slot's item, such as Shotgun: the same named widget a shortcut menu's entry has. It says nothing while the slot is empty. */
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> NameText;
 
 	/** The slot's Display Name, such as Quick Use: the same name a shortcut menu's entry has for it. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))

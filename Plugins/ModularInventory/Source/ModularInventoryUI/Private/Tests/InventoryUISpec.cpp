@@ -1229,22 +1229,27 @@ void FInventoryUISpec::Define()
 
 		It("takes the item off the slot it's on", [this]()
 		{
-			TestTrue(TEXT("Its own slot"), InventoryWidgets::GetShortcutPick(1, 1, false, false) == EInventoryShortcutPick::Clear);
-			TestTrue(TEXT("Its own slot, in a menu that trades"), InventoryWidgets::GetShortcutPick(1, 1, true, false) == EInventoryShortcutPick::Clear);
+			TestTrue(TEXT("Its own slot"), InventoryWidgets::GetShortcutPick(1, 1, true, false, false) == EInventoryShortcutPick::Clear);
+			TestTrue(TEXT("Its own slot, in a menu that trades"), InventoryWidgets::GetShortcutPick(1, 1, true, true, false) == EInventoryShortcutPick::Clear);
 		});
 
-		It("puts the item on any other slot, leaving an item there without one, unless the menu trades", [this]()
+		It("puts the item on an empty slot, in a menu that trades too", [this]()
 		{
-			TestTrue(TEXT("An item on no slot"), InventoryWidgets::GetShortcutPick(0, INDEX_NONE, false, false) == EInventoryShortcutPick::Assign);
-			TestTrue(TEXT("An item on another slot, in a menu that doesn't trade"), InventoryWidgets::GetShortcutPick(0, 2, false, true) == EInventoryShortcutPick::Assign);
-			TestTrue(TEXT("No slot picked"), InventoryWidgets::GetShortcutPick(INDEX_NONE, INDEX_NONE, true, false) == EInventoryShortcutPick::Assign);
+			TestTrue(TEXT("An item on no slot"), InventoryWidgets::GetShortcutPick(0, INDEX_NONE, false, false, false) == EInventoryShortcutPick::Assign);
+			TestTrue(TEXT("An item on another slot, in a menu that trades"), InventoryWidgets::GetShortcutPick(0, 2, false, true, false) == EInventoryShortcutPick::Assign);
+			TestTrue(TEXT("No slot picked"), InventoryWidgets::GetShortcutPick(INDEX_NONE, INDEX_NONE, false, true, false) == EInventoryShortcutPick::Assign);
 		});
 
-		It("trades the two items in a menu that trades, only where the component says they would", [this]()
+		It("puts the item in the place of another one, which is left without a slot, unless the two trade", [this]()
 		{
-			TestTrue(TEXT("Both on slots, and the trade allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, true) == EInventoryShortcutPick::Swap);
-			TestTrue(TEXT("An empty slot, or a trade that isn't allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, false) == EInventoryShortcutPick::Assign);
-			TestTrue(TEXT("An item on no slot"), InventoryWidgets::GetShortcutPick(0, INDEX_NONE, true, false) == EInventoryShortcutPick::Assign);
+			TestTrue(TEXT("In a menu that doesn't trade"), InventoryWidgets::GetShortcutPick(0, 2, true, false, true) == EInventoryShortcutPick::Replace);
+			TestTrue(TEXT("In a menu that trades, a trade that isn't allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, true, false) == EInventoryShortcutPick::Replace);
+			TestTrue(TEXT("In a menu that trades, an item on no slot"), InventoryWidgets::GetShortcutPick(0, INDEX_NONE, true, true, false) == EInventoryShortcutPick::Replace);
+		});
+
+		It("trades the two items in a menu that trades, where the component says they would", [this]()
+		{
+			TestTrue(TEXT("Both on slots, and the trade allowed"), InventoryWidgets::GetShortcutPick(0, 2, true, true, true) == EInventoryShortcutPick::Swap);
 		});
 	});
 

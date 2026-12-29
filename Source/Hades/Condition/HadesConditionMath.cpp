@@ -1,9 +1,15 @@
 ﻿#include "HadesConditionMath.h"
 
+#include "Widgets/ModularDrivenImage.h"
+
 namespace
 {
 	/** How wide a pulse of the beat is, in beats. */
 	constexpr float BeatPulseWidth = 0.07f;
+
+	/** How quickly a part of the low-health look comes and goes, per second. */
+	constexpr float LowHealthRiseRate = 9.0f;
+	constexpr float LowHealthFallRate = 1.8f;
 
 	/** A pulse of the beat: 1 at Centre, falling smoothly to 0 a little way either side. */
 	float BeatPulse(float X, float Centre)
@@ -38,13 +44,41 @@ int32 FHadesHeart::Advance(float DeltaTime, float BeatsPerMinute, float Unevenne
 	return Spikes;
 }
 
+void FHadesAudibleBeats::Start(int32 Num)
+{
+	NumStarted = FMath::Max(Num, 0);
+	NumLeft = NumStarted;
+}
+
+float FHadesAudibleBeats::Next()
+{
+	if (NumLeft <= 0)
+	{
+		return 0.0f;
+	}
+	const float Volume = FMath::Pow(static_cast<float>(NumLeft) / NumStarted, 0.7f);
+	--NumLeft;
+	return Volume;
+}
+
+void FHadesLowHealth::EaseToward(const FHadesLowHealth& Wanted, float DeltaTime)
+{
+	const auto Ease = [DeltaTime](float& Value, float Target)
+	{
+		Value = ModularUI::EaseToward(Value, Target, Target > Value ? LowHealthRiseRate : LowHealthFallRate, DeltaTime);
+	};
+	Ease(Blood, Wanted.Blood);
+	Ease(RedLight, Wanted.RedLight);
+	Ease(Strength, Wanted.Strength);
+}
+
 float HadesCondition::GetPanelBeat(double Phase)
 {
 	const float FromSpike = static_cast<float>(Phase - FMath::FloorToDouble(Phase + 0.5));
 	return BeatPulse(FromSpike, 0.0f);
 }
 
-float HadesCondition::GetOverlayBeat(double Phase, float BeatsPerMinute)
+float HadesCondition::GetLookBeat(double Phase, float BeatsPerMinute)
 {
 	// The second strong pulse is the next beat's, rising before this beat ends, so the beat is smooth where the part of a beat starts again.
 	const float InBeat = static_cast<float>(Phase - FMath::FloorToDouble(Phase));
@@ -53,24 +87,52 @@ float HadesCondition::GetOverlayBeat(double Phase, float BeatsPerMinute)
 	return (Strong + Weak) * (1.0f - FMath::SmoothStep(170.0f, 180.0f, BeatsPerMinute));
 }
 
-float HadesCondition::GetOverlayStrength(float Fraction, float StartsBelow, float FullStrengthAt)
+float HadesCondition::GetStatusLimit(TConstArrayView<FModularVitalStatus> Statuses, const FGameplayTag& Tag)
 {
-	const float Span = FMath::Max(0.01f, StartsBelow - FMath::Min(FullStrengthAt, StartsBelow - 0.01f));
-	const float Along = FMath::Clamp((StartsBelow - Fraction) / Span, 0.0f, 1.0f);
-	return Along * Along * (3.0f - 2.0f * Along);
+	const FModularVitalStatus* Status = Statuses.FindByPredicate([&Tag](const FModularVitalStatus& Each) { return Each.Tag == Tag; });
+	if (!Status)
+	{
+		return 0.0f;
+	}
+
+	float Limit = 1.0f;
+	for (const FModularVitalStatus& Other : Statuses)
+	{
+		if (Other.MinFraction > Status->MinFraction)
+		{
+			Limit = FMath::Min(Limit, Other.MinFraction);
+		}
+	}
+	return Limit;
 }
 
-float HadesCondition::GetLookWeight(float Strength, float OverlayBeat, float Throb, float ScreenEffects)
+FHadesLowHealth HadesCondition::GetLowHealth(float Fraction, float WoundedBelow, float CriticalBelow, float Rush)
 {
-	const float Swell = 1.0f + Throb * ScreenEffects * (OverlayBeat * 0.6f - 0.14f);
-	const float MaxSwell = 1.0f + Throb * ScreenEffects * 0.46f;
-	const float Weight = Strength * FMath::Lerp(0.5f, 1.0f, ScreenEffects) * FMath::Lerp(1.0f, Swell, 0.5f) / FMath::Lerp(1.0f, MaxSwell, 0.5f);
-	return FMath::Clamp(Weight, 0.0f, 1.0f);
+	FHadesLowHealth LowHealth;
+	if (Fraction < CriticalBelow)
+	{
+		const float Along = (CriticalBelow - Fraction) / CriticalBelow;
+		LowHealth.Blood = FMath::Lerp(0.735f, 0.80f, Along) + 0.105f * Rush;
+		LowHealth.RedLight = FMath::Lerp(0.30f, 0.90f, Rush);
+		LowHealth.Strength = FMath::Lerp(0.62f, 1.0f, Rush);
+	}
+	else if (Fraction < WoundedBelow)
+	{
+		const float Along = (WoundedBelow - Fraction) / (WoundedBelow - CriticalBelow);
+		LowHealth.Blood = FMath::Lerp(0.57f, 0.67f, Along);
+		LowHealth.Strength = FMath::Lerp(0.20f, 0.35f, Along);
+	}
+	return LowHealth;
+}
+
+float HadesCondition::GetRush(float Seconds)
+{
+	return 1.0f - FMath::SmoothStep(1.4f, 3.4f, Seconds);
 }
 
 FVector2D HadesCondition::GetHitSide(const FVector& ViewLocation, const FRotator& ViewRotation, const FVector& SourceLocation)
 {
-	// Level, as the overlay only tells left, right and behind apart.
+	// Level, as the edges of the screen only tell left, right, ahead and behind apart.
 	const FVector Direction = (SourceLocation - ViewLocation).GetSafeNormal2D();
 	if (Direction.IsNearlyZero())
 	{
@@ -79,7 +141,7 @@ FVector2D HadesCondition::GetHitSide(const FVector& ViewLocation, const FRotator
 
 	const FVector Forward = FRotator(0.0, ViewRotation.Yaw, 0.0).Vector();
 	const FVector Right(-Forward.Y, Forward.X, 0.0);
-	return FVector2D(FVector::DotProduct(Direction, Right), FMath::Min(FVector::DotProduct(Direction, Forward), 0.0));
+	return FVector2D(FVector::DotProduct(Direction, Right), FVector::DotProduct(Direction, Forward));
 }
 
 int32 HadesCondition::ChooseHealingItem(TConstArrayView<float> Amounts, float MissingHealth)

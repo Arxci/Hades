@@ -747,6 +747,9 @@ private:
 	/** When it last opened, or showed again after being covered, in FPlatformTime seconds, as the game may be paused. */
 	double OpenedTime = 0.0;
 
+	/** The engine frame that was in. It's drawn for the first time at the end of it. */
+	uint64 OpenedFrame = 0;
+
 	/** The layer the Modular UI Subsystem pushed it onto, if it did. */
 	TWeakObjectPtr<UCommonActivatableWidgetContainerBase> PushedLayer;
 

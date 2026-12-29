@@ -10,20 +10,16 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
-#include "Hades/Character/HadesCharacterBase.h"
 #include "Hades/HadesGameplayTags.h"
-#include "Hades/Inventory/HadesInventoryComponent.h"
 #include "Hades/Player/HadesHintComponent.h"
 #include "Hades/Player/HadesObjectiveComponent.h"
+#include "Hades/Tests/HadesTestHero.h"
 #include "Hades/Tests/HadesTestPlayer.h"
-#include "Hades/Weapons/HadesWeaponComponent.h"
 
-#include "Data/InventoryContainerLayout.h"
-#include "Data/InventoryEquipRules.h"
-#include "Data/InventoryItemDefinition.h"
 #include "Data/InventoryItemUse.h"
-#include "Data/InventoryStackRules.h"
-#include "Equipment/InventoryEquipmentComponent.h"
+#include "Hints/ModularHint.h"
+#include "Hints/ModularHintSchedule.h"
+#include "InputAction.h"
 #include "InventorySubsystem.h"
 #include "InventoryWeapon.h"
 #include "Messages/ModularMessageFeed.h"
@@ -40,10 +36,8 @@ BEGIN_DEFINE_SPEC(FHadesMessagesSpec, "Hades.Messages", EAutomationTestFlags::Ed
 	TSharedPtr<SWidget> Screen;
 	UTextBlock* Shown = nullptr;
 
-	// The hero of the tests of the hint tags.
-	AHadesCharacterBase* Hero = nullptr;
-	UHadesInventoryComponent* Inventory = nullptr;
-	UInventoryEquipmentComponent* Equipment = nullptr;
+	/** The hero of the tests of the hints. */
+	TUniquePtr<FHadesTestHero> Hero;
 
 	/** Puts a feed of the channel on the screen, and shows the title or the text of its messages in Shown. */
 	void AddFeed(const FGameplayTag& Channel, const TCHAR* TextName);
@@ -54,11 +48,8 @@ BEGIN_DEFINE_SPEC(FHadesMessagesSpec, "Hades.Messages", EAutomationTestFlags::Ed
 	/** What the hints' Show While is checked against now. */
 	FGameplayTagContainer GetHintTags() const;
 
-	/** Gives the player a hero with a bag, two hands and room for a light. */
-	void AddHero();
-	UInventoryItemDefinition* MakeItem(const FGameplayTag& Slot = FGameplayTag()) const;
-	FInventoryItemHandle Give(UInventoryItemDefinition& Item, int32 Count = 1);
-	void Equip(FInventoryItemHandle Item, const FGameplayTag& Slot);
+	/** Makes a kind of item that quick heal can use. */
+	UInventoryItemDefinition* MakeHealingItem() const;
 
 	void TestHintTag(const TCHAR* When, const FGameplayTag& Tag, bool bHas);
 END_DEFINE_SPEC(FHadesMessagesSpec)
@@ -100,60 +91,12 @@ FGameplayTagContainer FHadesMessagesSpec::GetHintTags() const
 	return Parameters.Tags;
 }
 
-void FHadesMessagesSpec::AddHero()
+UInventoryItemDefinition* FHadesMessagesSpec::MakeHealingItem() const
 {
-	Hero = Player->GetWorld().SpawnActor<AHadesCharacterBase>();
-	Inventory = NewObject<UHadesInventoryComponent>(Hero);
-	TArray<FInventoryContainerConfig>& Containers = *FindFProperty<FArrayProperty>(UInventoryComponent::StaticClass(), TEXT("Containers"))
-		->ContainerPtrToValuePtr<TArray<FInventoryContainerConfig>>(Inventory);
-	const auto AddContainer = [this, &Containers](const FGameplayTag& Tag, const TArray<FGameplayTag>& Slots)
-	{
-		UInventoryContainerLayout* Layout = NewObject<UInventoryContainerLayout>(Hero);
-		Layout->Type = Slots.IsEmpty() ? EInventoryContainerType::List : EInventoryContainerType::Slots;
-		Layout->bEquipment = !Slots.IsEmpty();
-		for (const FGameplayTag& Slot : Slots)
-		{
-			Layout->Slots.AddDefaulted_GetRef().Tag = Slot;
-		}
-		FInventoryContainerConfig& Config = Containers.AddDefaulted_GetRef();
-		Config.Tag = Tag;
-		Config.Layout = Layout;
-	};
-	AddContainer(HadesGameplayTags::Container_Inventory, {});
-	AddContainer(HadesGameplayTags::Container_LightSource, { HadesGameplayTags::Equipment_Slot_LightSource });
-
-	Equipment = NewObject<UInventoryEquipmentComponent>(Hero);
-	NewObject<UHadesWeaponComponent>(Hero)->RegisterComponent();
-	Equipment->RegisterComponent();
-	Inventory->RegisterComponent();
-	Player->Controller->Possess(Hero);
-}
-
-UInventoryItemDefinition* FHadesMessagesSpec::MakeItem(const FGameplayTag& Slot) const
-{
-	UInventoryItemDefinition* Item = NewObject<UInventoryItemDefinition>(Hero);
-	Item->StackRules = NewObject<UInventoryStackRules>(Item);
-	Item->StackRules->MaxStackSize = Slot.IsValid() ? 1 : 30;
-	if (Slot.IsValid())
-	{
-		Item->EquipRules = NewObject<UInventoryEquipRules>(Item);
-		Item->EquipRules->Slots.AddTag(Slot);
-	}
+	UInventoryItemDefinition* Item = Hero->MakeItem();
+	Item->TagValues.Emplace(HadesGameplayTags::Item_Stat_Healing, 25.0f);
+	Item->Fragments.Add(FInstancedStruct::Make(FInventoryItemUse()));
 	return Item;
-}
-
-FInventoryItemHandle FHadesMessagesSpec::Give(UInventoryItemDefinition& Item, int32 Count)
-{
-	TArray<FInventoryItemHandle> Added;
-	TestEqual(TEXT("How many of the items fit"), Inventory->AddItem(FInventoryItemSpec(&Item, Count), /*bAllowPartial*/ false, Added), Count);
-	return Added.IsEmpty() ? FInventoryItemHandle() : Added.Last();
-}
-
-void FHadesMessagesSpec::Equip(FInventoryItemHandle Item, const FGameplayTag& Slot)
-{
-	EInventoryError Error = EInventoryError::None;
-	Equipment->EquipInPlace(Item, Slot, Error);
-	TestTrue(TEXT("The item can be equipped"), Error == EInventoryError::None);
 }
 
 void FHadesMessagesSpec::TestHintTag(const TCHAR* When, const FGameplayTag& Tag, bool bHas)
@@ -167,6 +110,9 @@ void FHadesMessagesSpec::Define()
 	{
 		// Its containers are in the controller's Blueprint.
 		AddExpectedMessagePlain(TEXT("ItemBoxInventory has no containers with a layout"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+		// So are its hints, the one that teaches quick heal among them.
+		AddExpectedMessagePlain(TEXT("has Hint.CanHeal in its Show While, so nothing teaches the player the key that heals"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		Player = MakeUnique<THadesTestPlayer<AHadesPlayerController>>(*this);
 		Messages = UModularMessageSubsystem::GetForPlayer(Player->Controller);
 	});
@@ -175,6 +121,7 @@ void FHadesMessagesSpec::Define()
 	{
 		Screen.Reset();
 		Feed.Reset();
+		Hero.Reset();
 		Player.Reset();
 	});
 
@@ -267,37 +214,37 @@ void FHadesMessagesSpec::Define()
 	{
 		BeforeEach([this]()
 		{
-			AddHero();
+			Hero = MakeUnique<FHadesTestHero>(*this, *Player->Controller);
 		});
 
 		It("know whether the gun in hand can shoot, and whether it has few rounds left and more to load", [this]()
 		{
 			// Any tag does for its ammo.
-			UModularWeaponDefinition* Weapon = NewObject<UModularWeaponDefinition>(Hero);
+			UModularWeaponDefinition* Weapon = NewObject<UModularWeaponDefinition>(Hero->Character);
 			FModularWeaponMagazine& Magazine = Weapon->Magazines.AddDefaulted_GetRef();
 			Magazine.Rounds = HadesGameplayTags::Item_Stat_Rounds;
 			Magazine.Size = 10.0f;
 			Magazine.Ammo = HadesGameplayTags::Item_Stat_SpareRounds;
-			UInventoryItemDefinition* Gun = MakeItem(HadesGameplayTags::Equipment_Slot_Hand_Right);
+			UInventoryItemDefinition* Gun = Hero->MakeItem(HadesGameplayTags::Equipment_Slot_Hand_Right);
 			FInventoryWeapon Fragment;
 			Fragment.Weapon = Weapon;
 			Gun->Fragments.Add(FInstancedStruct::Make(Fragment));
-			UInventoryItemDefinition* Bullets = MakeItem();
+			UInventoryItemDefinition* Bullets = Hero->MakeItem();
 			Bullets->Tags.AddTag(HadesGameplayTags::Item_Stat_SpareRounds);
 
 			UInventorySubsystem* Items = UInventorySubsystem::Get(&Player->GetWorld());
-			const FInventoryItemHandle InHand = Give(*Gun);
+			const FInventoryItemHandle InHand = Hero->Give(*Gun);
 			Items->SetTagValue(InHand, HadesGameplayTags::Item_Stat_Rounds, 10.0f);
 			TestHintTag(TEXT("With the gun in the bag"), HadesGameplayTags::Hint_GunInHand, false);
 
-			Equip(InHand, HadesGameplayTags::Equipment_Slot_Hand_Right);
+			Hero->Equip(InHand, HadesGameplayTags::Equipment_Slot_Hand_Right);
 			TestHintTag(TEXT("With a full gun in hand"), HadesGameplayTags::Hint_GunInHand, true);
 			TestHintTag(TEXT("With a full gun in hand"), HadesGameplayTags::Hint_FewRounds, false);
 
 			Items->SetTagValue(InHand, HadesGameplayTags::Item_Stat_Rounds, 3.0f);
 			TestHintTag(TEXT("With 3 of 10 rounds and none to load"), HadesGameplayTags::Hint_FewRounds, false);
 
-			Give(*Bullets, 5);
+			Hero->Give(*Bullets, 5);
 			TestHintTag(TEXT("With 3 of 10 rounds and 5 to load"), HadesGameplayTags::Hint_FewRounds, true);
 			TestHintTag(TEXT("With 3 of 10 rounds and 5 to load"), HadesGameplayTags::Hint_GunInHand, true);
 
@@ -323,8 +270,8 @@ void FHadesMessagesSpec::Define()
 		{
 			TestHintTag(TEXT("Without a light"), HadesGameplayTags::Hint_LightOff, false);
 
-			const FInventoryItemHandle Light = Give(*MakeItem(HadesGameplayTags::Equipment_Slot_LightSource));
-			Equip(Light, HadesGameplayTags::Equipment_Slot_LightSource);
+			const FInventoryItemHandle Light = Hero->Give(*Hero->MakeItem(HadesGameplayTags::Equipment_Slot_LightSource));
+			Hero->Equip(Light, HadesGameplayTags::Equipment_Slot_LightSource);
 			TestHintTag(TEXT("With one that's off"), HadesGameplayTags::Hint_LightOff, true);
 
 			UInventorySubsystem::Get(&Player->GetWorld())->SetTagValue(Light, HadesGameplayTags::Item_State_LightOn, 1.0f);
@@ -335,14 +282,36 @@ void FHadesMessagesSpec::Define()
 		{
 			TestHintTag(TEXT("Without a healing item"), HadesGameplayTags::Hint_CanHeal, false);
 
-			UInventoryItemDefinition* Herb = MakeItem();
-			Herb->TagValues.Emplace(HadesGameplayTags::Item_Stat_Healing, 25.0f);
-			Herb->Fragments.Add(FInstancedStruct::Make(FInventoryItemUse()));
-			const FInventoryItemHandle Herbs = Give(*Herb);
+			const FInventoryItemHandle Herbs = Hero->Give(*MakeHealingItem());
 			TestHintTag(TEXT("With a healing item"), HadesGameplayTags::Hint_CanHeal, true);
 
 			UInventorySubsystem::Get(&Player->GetWorld())->RemoveItem(Herbs);
 			TestHintTag(TEXT("Once it's used up"), HadesGameplayTags::Hint_CanHeal, false);
+		});
+
+		It("name what quick heal would use, in the hint that asks for something to heal with", [this]()
+		{
+			UHadesHintComponent* Hints = Player->Controller->FindComponentByClass<UHadesHintComponent>();
+			const auto Find = [](const TCHAR* Name) { return FindFProperty<FProperty>(UModularHintComponent::StaticClass(), Name); };
+			const auto MakeHint = [Hints](const FGameplayTag& Tag)
+			{
+				UModularHint* Hint = NewObject<UModularHint>(Hints);
+				Hint->Keys.AddDefaulted_GetRef().InputAction = NewObject<UInputAction>(Hint);
+				Hint->ShowWhile.MustHaveTags.AddTag(Tag);
+				return Hint;
+			};
+			UModularHint* Light = MakeHint(HadesGameplayTags::Hint_LightOff);
+			UModularHint* Heal = MakeHint(HadesGameplayTags::Hint_CanHeal);
+			*Find(TEXT("Hints"))->ContainerPtrToValuePtr<TArray<TObjectPtr<const UModularHint>>>(Hints) = { Light, Heal };
+
+			UInventoryItemDefinition* Herb = MakeHealingItem();
+			Herb->DisplayName = INVTEXT("Herb");
+			Hero->Give(*Herb);
+			Player->PassFrame();
+
+			FModularHintSchedule& Schedule = *Find(TEXT("Schedule"))->ContainerPtrToValuePtr<FModularHintSchedule>(Hints);
+			TestEqual(TEXT("The item in its words"), Schedule.GetTexts(*Heal).FindRef(TEXT("Item")).ToString(), TEXT("Herb"));
+			TestTrue(TEXT("Nothing in the words of the one before it"), Schedule.GetTexts(*Light).IsEmpty());
 		});
 	});
 }

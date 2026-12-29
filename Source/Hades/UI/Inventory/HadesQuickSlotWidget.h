@@ -10,11 +10,9 @@ class UWidgetAnimation;
 
 
 /**
- * One of the player's quick slots, such as in the HUD: the plugin's shortcut slot, with whether its weapon is in hand. It shows the weapon
- * and no numbers: the rounds of the gun in hand belong beside the slots, not on them.
- * Its tile is as big as the weapon's cells, up to two cells wide and one tall, with Item Cell Size set, and one cell while it's empty.
- * While its weapon is in hand, a widget named InHandMarker shows, an animation named InHandAnimation loops, and the slot is drawn over the
- * slots beside it in a Canvas Panel, so the lit look needs no graph.
+ * One of the player's quick slots, such as a row in the HUD with the slot's key and its weapon's name and rounds: the plugin's shortcut slot,
+ * with whether its weapon is in hand.
+ * While its weapon is in hand, a widget named InHandMarker shows and an animation named InHandAnimation loops, so the lit look needs no graph.
  * Putting a held item on it, by dropping it or pressing Accept, assigns the item to the slot. Right-click empties it.
  */
 UCLASS(Abstract)
@@ -23,8 +21,6 @@ class HADES_API UHadesQuickSlotWidget : public UInventoryShortcutWidget
 	GENERATED_BODY()
 
 public:
-	UHadesQuickSlotWidget(const FObjectInitializer& ObjectInitializer);
-
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 #endif
@@ -40,8 +36,8 @@ protected:
 	//~ End UInventoryShortcutWidget Interface
 
 	/**
-	 * The slot's weapon was taken in hand, or put away. For anything In Hand Marker and In Hand Animation can't do, such as hiding the unlit
-	 * tile while the lit one shows: both work without it. It also fires with false as a slot whose weapon is in hand leaves the screen, so
+	 * The slot's weapon was taken in hand, or put away. For anything In Hand Marker and In Hand Animation can't do, such as dark words while the
+	 * light marker is behind them: both work without it. It also fires with false as a slot whose weapon is in hand leaves the screen, so
 	 * whatever it changed on true is put back on a HUD that's shown again.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Quick Slot")
@@ -49,8 +45,8 @@ protected:
 
 	/**
 	 * Shown only while the slot's weapon is in hand, such as a lit background and a glow. Hidden, not collapsed, the rest of the time, so
-	 * nothing moves. In the designer it shows as it was left. Keep whatever it holds no bigger than the smallest tile, or it makes the tile
-	 * bigger: give its images an Image Size of one cell.
+	 * nothing moves. In the designer it shows as it was left. Give its images an Image Size no bigger than the slot, or they make the slot
+	 * bigger.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Quick Slot", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> InHandMarker;
@@ -63,11 +59,8 @@ protected:
 	TObjectPtr<UWidgetAnimation> InHandAnimation;
 
 private:
-	/** Shows In Hand Marker, plays In Hand Animation and draws the slot over the ones beside it, or undoes all three, as In Hand says. */
+	/** Shows In Hand Marker and plays In Hand Animation, or undoes both, as In Hand says. */
 	void ShowInHand();
 
 	bool bInHand = false;
-
-	/** Its ZOrder in a Canvas Panel is one higher than in the designer, while its weapon is in hand. */
-	bool bDrawnOnTop = false;
 };

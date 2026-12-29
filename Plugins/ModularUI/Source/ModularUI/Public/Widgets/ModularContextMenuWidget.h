@@ -479,7 +479,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Context Menu|Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PromptTitleText;
 
-	/** The question. */
+	/** The request's Message, the question. Collapsed while it's empty. */
 	UPROPERTY(BlueprintReadOnly, Category = "Context Menu|Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PromptText;
 

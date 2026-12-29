@@ -6,6 +6,8 @@
 #include "Components/TextBlock.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Input/CommonUIInputTypes.h"
+#include "Input/UIActionBinding.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
@@ -15,6 +17,8 @@
 #include "InputAction.h"
 #include "InventorySubsystem.h"
 #include "InventoryWidgetHelpers.h"
+#include "ModularUICursorSubsystem.h"
+#include "ModularUIInput.h"
 #include "Shortcuts/InventoryShortcutComponent.h"
 #include "Widgets/InventoryItemWidget.h"
 #include "Widgets/InventoryStatWidget.h"
@@ -26,8 +30,9 @@ namespace
 		EInventoryShortcutTakenSlot TakenSlot)
 	{
 		// Asked of the slot itself first, as before there was a trade to weigh.
-		const int32 ItemSlot = Shortcuts.GetSlotItem(SlotIndex) == Item ? SlotIndex : Shortcuts.FindSlotOfItem(Item);
-		return InventoryWidgets::GetShortcutPick(SlotIndex, ItemSlot, TakenSlot == EInventoryShortcutTakenSlot::Swap, Shortcuts.WouldSwapItem(SlotIndex, Item));
+		const FInventoryItemHandle SlotItem = Shortcuts.GetSlotItem(SlotIndex);
+		const int32 ItemSlot = SlotItem == Item ? SlotIndex : Shortcuts.FindSlotOfItem(Item);
+		return InventoryWidgets::GetShortcutPick(SlotIndex, ItemSlot, SlotItem.IsSet(), TakenSlot == EInventoryShortcutTakenSlot::Swap, Shortcuts.WouldSwapItem(SlotIndex, Item));
 	}
 }
 
@@ -158,6 +163,11 @@ void UInventoryShortcutMenuEntry::SetShortcutSlot(const UInventoryShortcutCompon
 const UInputAction* UInventoryShortcutMenuEntry::GetKeyWidgetInputAction() const
 {
 	return SlotInputAction;
+}
+
+const UInputAction* UInventoryShortcutMenuEntry::GetShownSlotAction() const
+{
+	return KeyWidget ? SlotInputAction.Get() : nullptr;
 }
 
 bool UInventoryShortcutMenuEntry::ShouldShowHighlightWidget() const
@@ -311,6 +321,14 @@ void UInventoryShortcutMenuWidget::NativeOnInitialized()
 	}
 }
 
+void UInventoryShortcutMenuWidget::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+
+	// Once the menu has bound its own keys, which come first where a slot has the same one, as Common UI asks in the order they were bound.
+	BindSlotKeys();
+}
+
 void UInventoryShortcutMenuWidget::NativeOnItemChanged()
 {
 	Super::NativeOnItemChanged();
@@ -351,6 +369,54 @@ void UInventoryShortcutMenuWidget::RefreshEntries()
 			});
 			SlotEntries.Add(Entry);
 		}
+	}
+
+	if (IsActivated())
+	{
+		BindSlotKeys();
+	}
+}
+
+void UInventoryShortcutMenuWidget::BindSlotKeys()
+{
+	for (FUIActionBindingHandle& Handle : SlotKeyHandles)
+	{
+		Handle.Unregister();
+	}
+	SlotKeyHandles.Reset();
+	if (!ModularUI::IsEnhancedInputSupportEnabled())
+	{
+		return;
+	}
+
+	for (const UInventoryShortcutMenuEntry* Entry : SlotEntries)
+	{
+		const UInputAction* SlotAction = Entry ? Entry->GetShownSlotAction() : nullptr;
+		if (!SlotAction)
+		{
+			continue;
+		}
+
+		// A widget binds an input action once, and one the menu uses itself, such as for Back, keeps what it does.
+		const bool bBound = GetActionBindings().ContainsByPredicate([SlotAction](const FUIActionBindingHandle& Handle)
+		{
+			const TSharedPtr<FUIActionBinding> Binding = FUIActionBinding::FindBinding(Handle);
+			return Binding && Binding->InputAction.Get() == SlotAction;
+		});
+		if (!bBound)
+		{
+			SlotKeyHandles.Add(RegisterUIActionBinding(ModularUI::MakeBindArgs(SlotAction, /*bShouldDisplayInActionBar*/ false,
+				FSimpleDelegate::CreateUObject(this, &ThisClass::HandleSlotKey, Entry->GetSlotIndex()))));
+		}
+	}
+}
+
+void UInventoryShortcutMenuWidget::HandleSlotKey(int32 SlotIndex)
+{
+	UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	if (CursorSubsystem && !IsClosing() && !IsPrompting())
+	{
+		CursorSubsystem->StepTo(GetSlotEntry(SlotIndex));
 	}
 }
 
@@ -406,20 +472,29 @@ FText UInventoryShortcutMenuWidget::GetEntryDescription(UCommonButtonBase* Entry
 	// What picking the slot would do now, as Handle Entry Clicked decides it.
 	const UInventoryShortcutComponent* Shortcuts = GetShortcuts();
 	const FInventoryItemHandle MenuItem = GetItem();
-	if (!Shortcuts || !MenuItem.IsSet())
-	{
-		return AssignHint;
-	}
 	const int32 SlotIndex = SlotEntry->GetSlotIndex();
-	switch (GetShortcutMenuPick(*Shortcuts, SlotIndex, MenuItem, TakenSlot))
+	const FText* Hint = &AssignHint;
+	if (Shortcuts && MenuItem.IsSet())
 	{
-	case InventoryWidgets::EInventoryShortcutPick::Clear:
-		return ClearHint;
-	case InventoryWidgets::EInventoryShortcutPick::Swap:
-		return SwapHint.IsEmpty() ? AssignHint : SwapHint;
-	default:
-		return AssignHint;
+		switch (GetShortcutMenuPick(*Shortcuts, SlotIndex, MenuItem, TakenSlot))
+		{
+		case InventoryWidgets::EInventoryShortcutPick::Clear:
+			Hint = &ClearHint;
+			break;
+		case InventoryWidgets::EInventoryShortcutPick::Swap:
+			Hint = SwapHint.IsEmpty() ? &AssignHint : &SwapHint;
+			break;
+		case InventoryWidgets::EInventoryShortcutPick::Replace:
+			Hint = ReplaceHint.IsEmpty() ? &AssignHint : &ReplaceHint;
+			break;
+		case InventoryWidgets::EInventoryShortcutPick::Assign:
+			break;
+		}
 	}
+
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	const UInventoryItemDefinition* Definition = Shortcuts && Inventory ? Inventory->GetItemDefinition(Shortcuts->GetSlotItem(SlotIndex)) : nullptr;
+	return FText::FormatNamed(*Hint, TEXT("Item"), Definition ? Definition->DisplayName : FText::GetEmpty());
 }
 
 void UInventoryShortcutMenuWidget::HandleEntryClicked(UInventoryShortcutMenuEntry* Entry)

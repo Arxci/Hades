@@ -47,7 +47,7 @@ namespace ModularUI
 			if (!bWarned && !IsEnhancedInputSupportEnabled())
 			{
 				bWarned = true;
-				UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] Modular UI binds keys as Enhanced Input actions, which Common UI ignores while Enable Enhanced Input Support is off. Turn it on in Project Settings > Game > Common Input Settings."));
+				UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] Modular UI binds keys as Enhanced Input actions, and none of them do anything while Enable Enhanced Input Support is off. Turn it on in Project Settings > Game > Common Input Settings."));
 			}
 		}
 
@@ -467,7 +467,13 @@ namespace ModularUI
 		{
 			return FUIActionBindingHandle();
 		}
+
+		// While it's off, Common UI looks for a data table row in place of the input action, finds none, and crashes.
 		WarnIfEnhancedInputSupportOff();
+		if (!IsEnhancedInputSupportEnabled())
+		{
+			return FUIActionBindingHandle();
+		}
 		WarnIfNameless(*InputAction, bShouldDisplayInActionBar);
 
 		FUIActionBindingHandle Handle;
@@ -498,7 +504,7 @@ namespace ModularUI
 
 		// Once per action: widgets that bind an action as the player's mode changes would otherwise repeat it each time.
 		static TSet<FObjectKey> WarnedUnbound;
-		if (!Handle.IsValid() && IsEnhancedInputSupportEnabled() && IsFirstWarningFor(WarnedUnbound, InputAction))
+		if (!Handle.IsValid() && IsFirstWarningFor(WarnedUnbound, InputAction))
 		{
 			UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] Common UI didn't bind %s on %s, so its key does nothing there. A widget binds each input action once, and only while it has an owning local player."),
 				*GetPathNameSafe(InputAction), *GetPathNameSafe(&Owner));

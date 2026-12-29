@@ -16,7 +16,7 @@ class UInputAction;
 class UModularAutoHideBox;
 
 /**
- * The player's HUD, pushed onto the Game layer by the player controller. Pause Input Action opens Escape Menu Class on the Menu layer,
+ * The player's HUD, pushed onto the Game layer by the player controller. Pause Input Action opens Pause Menu Class on the Menu layer,
  * Inventory Input Action opens Inventory Screen Class on the GameMenu layer, and Crafting Input Action opens it there on its Crafting Tab.
  * They only work while the HUD is the top of what's open, as in gameplay: each screen they open binds its own keys to close it, in its
  * Close Input Actions, and the Crafting tab's in its Shortcut Input Action.
@@ -39,7 +39,7 @@ public:
 	/**
 	 * Shows the quick slots for a moment, as pressing a quick slot's key does, such as when something happens that the player should look at them
 	 * for. While they're on screen it only starts their Stay Time again, so they never blink. Called while the game is paused, when the HUD is
-	 * hidden, they show once play carries on. A player who turned them off doesn't see them.
+	 * hidden, they show once play carries on. A player who turned them off doesn't see them, and neither does one with no weapon on any slot.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "HUD|Quick Slots")
 	void ShowQuickSlots();
@@ -58,7 +58,7 @@ protected:
 
 	/** The pause menu, which Pause Input Action opens. Give it a Close Input Action that's only the gamepad's Start, such as IA_UI_Resume. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD")
-	TSoftClassPtr<UCommonActivatableWidget> EscapeMenuClass;
+	TSoftClassPtr<UCommonActivatableWidget> PauseMenuClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "HUD")
 	TSoftClassPtr<UCommonActivatableWidget> InventoryScreenClass;
@@ -73,7 +73,7 @@ protected:
 	// Quick slots
 	/**
 	 * The box around the quick slots and whatever shows with them. It shows them when a quick slot's key is pressed, and when something on them
-	 * changes. Nothing in it takes clicks, hover or focus.
+	 * changes, and it stays away while there's no weapon on any of them. Nothing in it takes clicks, hover or focus.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "HUD|Quick Slots", meta = (BindWidgetOptional))
 	TObjectPtr<UModularAutoHideBox> QuickSlotBox;
@@ -102,7 +102,7 @@ protected:
 	TObjectPtr<UImage> CenterDot;
 
 	// Input actions, mapped in an Input Mapping Context in the player controller's Menu Mapping Contexts so they're added and can be rebound.
-	/** Opens Escape Menu Class, such as IA_UI_Pause on Escape and the gamepad's Start. Escape is Back in menus, so menus don't use this one. */
+	/** Opens Pause Menu Class, such as IA_UI_Pause on Escape and the gamepad's Start. Escape is Back in menus, so menus don't use this one. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Input")
 	TObjectPtr<const UInputAction> PauseInputAction;
 
@@ -134,6 +134,12 @@ private:
 
 	/** Shows and hides the quick slots and the dot as the player's settings say. */
 	void FollowSettings();
+
+	/** Keeps the quick slots on screen for a player who always wants them, and off it for one who never does, or has no weapon on any slot. */
+	void UpdateQuickSlotBox();
+
+	/** Whether a weapon is on any quick slot. */
+	bool HasQuickSlotItem() const;
 
 	/** Takes note of what the quick slots show: the weapon on each, and the slot whose weapon is in hand. True when that changed. */
 	bool NoteQuickSlots();
