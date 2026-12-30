@@ -57,6 +57,10 @@ public:
 	virtual void PostLoad() override;
 	//~ End UObject Interface
 
+	//~ Begin UModularActivatableWidget Interface
+	virtual UWidget* FindFocusTarget() const override;
+	//~ End UModularActivatableWidget Interface
+
 	/** Shows the question. Call it before the dialog shows, such as from the push's initializer, or after to change it. */
 	UFUNCTION(BlueprintCallable, Category = "Prompt")
 	void SetRequest(const FModularPromptRequest& InRequest);
@@ -102,7 +106,6 @@ protected:
 	//~ Begin UCommonActivatableWidget Interface
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual bool NativeOnHandleBackAction() override;
 	//~ End UCommonActivatableWidget Interface
 

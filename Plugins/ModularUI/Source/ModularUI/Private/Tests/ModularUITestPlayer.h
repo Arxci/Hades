@@ -25,7 +25,8 @@ public:
 		UGameInstance* Game = GetWorld().GetGameInstance();
 		UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
 		Viewport->Init(GEngine->GetWorldContextFromWorldChecked(&GetWorld()), Game);
-		LocalPlayer.Reset(NewObject<ULocalPlayer>(GEngine));
+		// Of the class that the project's settings name, as the game makes its players. The project's subsystems run here too, and may take no other one.
+		LocalPlayer.Reset(NewObject<ULocalPlayer>(GEngine, GEngine->LocalPlayerClass));
 		Game->AddLocalPlayer(LocalPlayer.Get(), FPlatformUserId::CreateFromInternalId(0));
 		LocalPlayer->ViewportClient = Viewport;
 
@@ -43,6 +44,9 @@ public:
 		World.ForwardErrorMessages(&Test);
 	}
 	UE_NONCOPYABLE(FModularUITestPlayer);
+
+	/** Lets time pass in the world. */
+	void Tick(float Seconds) { World.TickTestWorld(Seconds); }
 
 	UWorld& GetWorld() const { return *World.GetTestWorld(); }
 	ULocalPlayer& GetLocalPlayer() const { return *LocalPlayer; }

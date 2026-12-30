@@ -13,8 +13,8 @@ struct FFocusEvent;
 
 
 /**
- * Keeps a widget's highlight lit through a focus change its menu is about to undo, for a widget that shows the highlight from its own focus
- * events, such as a Modular Button.
+ * Keeps a widget's highlight lit through a focus change its menu is about to undo, or that comes of its menu closing, for a widget that shows
+ * the highlight from its own focus events, such as a Modular Button.
  *
  * A press on something that takes no focus, such as a tab or an entry of an action bar, moves focus off the highlighted widget, usually to
  * the game viewport, and nothing on the menu hears of the press. The menu takes focus back, as Keep Focus says, but only from the core
@@ -26,6 +26,9 @@ struct FFocusEvent;
  * as soon as focus goes somewhere the menu doesn't take it back from, such as another button or a dialog, in that same focus change; or,
  * checked from the core ticker, once the widget is no longer drawn, or the menu has finished giving focus back without it reaching the
  * widget (Modular UI's Should Release Held Highlight). So it never outlasts the menu's own return of focus.
+ *
+ * As a menu closes, focus goes to what's under it at once, while its close still shows. What was lit on it stays lit there, wherever focus goes
+ * meanwhile, until nothing of it shows any more; should it open again before that, focus decides it as always.
  *
  * Use, in a widget that keeps a flag for "focus is on me":
  *  - Native On Focus Changing: Prepare For Focus Change, then the base class, then Clear Prepared.
@@ -52,7 +55,7 @@ public:
 	 * Decides whether Widget keeps its highlight through the focus change it's being told of, before its base class tells it focus left:
 	 * bFocused is whether Widget counts itself focused now, and New Focus Path and Focus Event are Native On Focus Changing's own. It
 	 * keeps it when the change is its own player's, takes focus off it, and a Modular Activatable Widget it's on, the nearest first, takes
-	 * focus back from where the change puts it (Modular UI's Should Hold Highlight).
+	 * focus back from where the change puts it, or has closed and still shows (Modular UI's Should Hold Highlight).
 	 */
 	void PrepareForFocusChange(const UWidget& Widget, bool bFocused, const FWidgetPath& NewFocusPath, const FFocusEvent& FocusEvent);
 
@@ -81,11 +84,11 @@ private:
 	/** Ends the hold, then tells the widget. */
 	void Release(const FWidgetPath* NewFocusPath);
 
-	/** The menu Prepare For Focus Change found to take focus back, until Begin If Prepared or Clear Prepared. */
+	/** The menu Prepare For Focus Change found to take focus back, or to be closing, until Begin If Prepared or Clear Prepared. */
 	TWeakObjectPtr<UModularActivatableWidget> PreparedMenu;
 
-	// The hold: the widget kept lit, the menu giving focus back, what to tell the widget, and Slate's focus changes and the core ticker,
-	// watched while it's on.
+	// The hold: the widget kept lit, the menu giving focus back or closing, what to tell the widget, and Slate's focus changes and the core
+	// ticker, watched while it's on.
 	bool bHolding = false;
 	TWeakObjectPtr<UWidget> HeldWidget;
 	TWeakObjectPtr<UModularActivatableWidget> Menu;

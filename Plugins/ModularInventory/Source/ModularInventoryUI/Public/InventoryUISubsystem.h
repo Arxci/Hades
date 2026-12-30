@@ -396,9 +396,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory UI")
 	bool CanTakeAll() const;
 
-	/** Drops the hold, the choosing, the target, the hover and the selection. Call it when an inventory screen closes. */
+	/**
+	 * Drops the hold, the choosing, the target, the hover and the selection. Call it when an inventory screen of your own closes: an Inventory
+	 * Screen Widget does it by itself, once nothing of it shows any more.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void ClearInteraction();
+
+	/**
+	 * Says that the interaction is User's from now on, such as an inventory screen's as it opens. What the last user left of it, such as a screen
+	 * whose close still shows the item its highlight was on, is dropped first. Give it back with End Interaction.
+	 */
+	void BeginInteraction(const UObject& User);
+
+	/** Drops the interaction, as Clear Interaction does, once User is done with it. Nothing when another user has begun since: it's theirs. */
+	void EndInteraction(const UObject& User);
 
 	/** Picked up, put down, rotated or split, or taken over by a mouse drag, which changes how it's drawn (Is Held Item Snapped). */
 	UPROPERTY(BlueprintAssignable, Category = "Inventory UI")
@@ -533,6 +545,9 @@ private:
 	FInventoryItemHandle ChoosingFor;
 
 	FInventoryContainerHandle TransferContainer;
+
+	/** Who the interaction is for, from Begin Interaction to End Interaction. */
+	TWeakObjectPtr<const UObject> InteractionUser;
 
 	/** Only listens while holding, to drop the hold when the item goes away. */
 	FInventoryRegistryListener RegistryListener;

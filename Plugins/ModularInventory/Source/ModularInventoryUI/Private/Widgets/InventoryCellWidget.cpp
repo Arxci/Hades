@@ -510,6 +510,13 @@ bool UInventoryCellWidget::IsAimedByFocus() const
 // its own focus events. Only the cell focus is on works anything out, so the rest of a grid costs nothing as the pointer and the input change.
 void UInventoryCellWidget::RefreshHighlight(bool bByPlayer)
 {
+	// What was lit as its screen closed stays lit for as long as the close shows. And the cell says no more of where the highlight is, as another
+	// screen may have it by then.
+	if (ModularUI::FindClosingMenu(*this))
+	{
+		return;
+	}
+
 	UInventoryUISubsystem* Interaction = GetInteraction();
 	const bool bHolding = Interaction && Interaction->IsHolding();
 	const bool bAlwaysShowHighlight = GetDefault<UModularUISettings>()->bAlwaysShowHighlight;

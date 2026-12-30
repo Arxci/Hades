@@ -12,6 +12,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "Input/CommonUIActionRouterBase.h"
+#include "Input/CommonUIInputSettings.h"
 #include "InputCoreTypes.h"
 #include "Layout/WidgetPath.h"
 #include "Widgets/SViewport.h"
@@ -19,6 +20,7 @@
 #include "ModularActivatableWidget.h"
 #include "ModularUI.h"
 #include "ModularUIFocus.h"
+#include "ModularUISettings.h"
 
 namespace
 {
@@ -335,12 +337,38 @@ void UModularUICursorSubsystem::HandleWheel(const FPointerEvent& WheelEvent)
 
 void UModularUICursorSubsystem::HandleInputMethodChanged(ECommonInputType InputType)
 {
-	if (InputType == ECommonInputType::Gamepad)
+	bInputMethodChanged = true;
+	if (InputType != ECommonInputType::Gamepad)
 	{
-		const EModularNavigationInput Previous = State.GetInput();
-		State.OnGamepadInputMethod();
-		FinishInputChange(Previous);
+		return;
 	}
+
+	// Whether the player saw a highlight, asked before stepping shows it: the press that switches never presses one it only brings up.
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	const TSharedPtr<SWidget> Focused = SlateUser ? SlateUser->GetFocusedWidget() : TSharedPtr<SWidget>();
+	const bool bHighlightShown = ModularUI::ShouldShowHighlight(Focused.IsValid(), State.IsStepping(), Focused && Focused->IsHovered(),
+		GetDefault<UModularUISettings>()->bAlwaysShowHighlight);
+
+	const EModularNavigationInput Previous = State.GetInput();
+	State.OnGamepadInputMethod();
+	FinishInputChange(Previous);
+
+	TSharedPtr<SWidget> Target;
+	FVector2D Center = FVector2D::ZeroVector;
+	if (bHighlightShown && IsMenuInput() && IsGameInput() && UCommonUIInputSettings::Get().ShouldLinkCursorToGamepadFocus()
+		&& ModularUI::FindCursorTarget(LocalPlayer, Target, Center))
+	{
+		SlateUser->SetCursorPosition(Center);
+		State.RestCursorAt(Center);
+	}
+}
+
+bool UModularUICursorSubsystem::HasInputMethodJustChanged() const
+{
+	// Common UI can hear of a change before this does, so the method in use is compared too.
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetLocalPlayer());
+	return bInputMethodChanged || (Input && LastTickInputType.IsSet() && LastTickInputType.GetValue() != Input->GetCurrentInputType());
 }
 
 void UModularUICursorSubsystem::FinishInputChange(EModularNavigationInput Previous)
@@ -384,6 +412,11 @@ void UModularUICursorSubsystem::TickCursor(FSlateApplication& SlateApp)
 	ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
 	const TSharedPtr<SViewport> Viewport = LocalPlayer && LocalPlayer->ViewportClient ? LocalPlayer->ViewportClient->GetGameViewportWidget() : TSharedPtr<SViewport>();
+	if (const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(LocalPlayer))
+	{
+		LastTickInputType = Input->GetCurrentInputType();
+	}
+	bInputMethodChanged = false;
 
 	// With the keyboard in another window, such as another application's, no menu shows the highlight, as Is Highlight Shown says, and it
 	// shows again as the game's window is the active one again: widgets showing it are told to look again.
@@ -445,21 +478,14 @@ void UModularUICursorSubsystem::TickCursor(FSlateApplication& SlateApp)
 	}
 
 	// Onto the middle of the focused widget, whenever focus moves or what has it moves, as Common UI's analog cursor does with a gamepad.
-	const TSharedPtr<SWidget> Focused = SlateUser->GetFocusedWidget();
-	FWidgetPath Path;
-	if (Focused && Focused != Viewport && SlateApp.FindPathToWidget(Focused.ToSharedRef(), Path) && Path.Widgets.Num() > 0)
+	TSharedPtr<SWidget> Target;
+	FVector2D Center = FVector2D::ZeroVector;
+	if (ModularUI::FindCursorTarget(LocalPlayer, Target, Center) && (Target != CursorTarget.Pin() || !Center.Equals(CursorTargetCenter, 0.5)))
 	{
-		const FGeometry& Geometry = Path.Widgets.Last().Geometry;
-		const FVector2D Size(Geometry.GetLocalSize());
-		const FVector2D Center(Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5)));
-		const bool bMoved = Focused != CursorTarget.Pin() || !Center.Equals(CursorTargetCenter, 0.5);
-		if (bMoved && Size.X > UE_SMALL_NUMBER && Size.Y > UE_SMALL_NUMBER)
-		{
-			SlateUser->SetCursorPosition(Center);
-			CursorTarget = Focused;
-			CursorTargetCenter = Center;
-			State.RestCursorAt(Center);
-		}
+		SlateUser->SetCursorPosition(Center);
+		CursorTarget = Target;
+		CursorTargetCenter = Center;
+		State.RestCursorAt(Center);
 	}
 
 	// As Common UI hides it with a gamepad. It shows it again each frame while the mouse and keyboard are in use, so this follows it.

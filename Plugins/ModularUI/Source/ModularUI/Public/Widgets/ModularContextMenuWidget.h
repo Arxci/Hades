@@ -182,6 +182,10 @@ public:
 	virtual void PostLoad() override;
 	//~ End UObject Interface
 
+	//~ Begin UModularActivatableWidget Interface
+	virtual UWidget* FindFocusTarget() const override;
+	//~ End UModularActivatableWidget Interface
+
 #if WITH_EDITOR
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
@@ -238,7 +242,7 @@ public:
 	void SetHighlightedEntry(UCommonButtonBase* Entry, bool bFocus = true);
 
 	// Closing
-	/** Closes the menu after its close transition and Close Animation. Use it instead of Deactivate Widget so they play. */
+	/** Closes the menu, with its close transition and Close Animation. Use it instead of Deactivate Widget so they play. */
 	UFUNCTION(BlueprintCallable, Category = "Context Menu")
 	void CloseMenu();
 
@@ -286,12 +290,12 @@ protected:
 	//~ Begin UCommonActivatableWidget Interface
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual bool NativeOnHandleBackAction() override;
 	//~ End UCommonActivatableWidget Interface
 
 	//~ Begin UModularActivatableWidget Interface
 	virtual void NativeOnCloseStarted() override;
+	virtual void NativeOnClosed() override;
 	virtual void RegisterConfirmAction() override;
 	virtual void AddRevealParts(FModularUIReveal& InReveal) override;
 	virtual FText GetDescriptionOf(const UWidget& Widget) const override;
@@ -336,7 +340,7 @@ protected:
 	 */
 	void PlaceMenu();
 
-	/** Gives Get Desired Focus Target focus once it's drawn, such as once entries that just showed are laid out. */
+	/** Gives Find Focus Target focus once it's drawn, such as once entries that just showed are laid out. */
 	void FocusDesiredTarget();
 
 	/**

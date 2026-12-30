@@ -36,7 +36,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FModularGameWindowActiveChangedNativeSignatu
  *   and the game viewport has focus, so keys in play, and in the editor's panels while the game plays in the editor, never count. The cursor
  *   goes onto the focused widget and hides there, so the highlight is the one thing lit.
  * - Gamepad: Common Input switching to a gamepad, or a gamepad direction. Common UI moves the cursor onto focus and hides it. A keyboard key
- *   after it keeps the player stepping, with the keys, and the cursor stays hidden.
+ *   after it keeps the player stepping, with the keys, and the cursor stays hidden. As the player switches from the mouse, the cursor goes
+ *   onto the highlight at once, so the very press that switches counts: Accept presses what's lit.
  * - Pointer: the mouse moving 2 pixels from where the cursor rests, a mouse press that isn't a gamepad's, or the wheel. The cursor shows where
  *   it is, and the widget the pointer moves onto takes focus (see Modular Activatable Widget). Once a menu or dialog over a menu closes, the
  *   widget under the still pointer takes it too, without a sound, with either Always Show Highlight setting: see Move Highlight To Still
@@ -103,6 +104,13 @@ public:
 	bool IsOwnInput(const FInputEvent& InputEvent) const;
 
 	/**
+	 * Whether the player has changed input method in this frame, such as from the mouse to a gamepad, or changed it and back. Common UI asks
+	 * the menu that takes input where its focus belongs at each change, as if the menu had just opened: Modular Activatable Widgets answer
+	 * with what has focus already, so what's lit stays lit.
+	 */
+	bool HasInputMethodJustChanged() const;
+
+	/**
 	 * Whether the hover or pointer move being handled now comes from the player moving the mouse: a move of the player's own, to somewhere
 	 * new, while the player points with the mouse and keyboard in use. False outside a move, and for the moves Slate and Modular UI make where
 	 * the cursor already is, as what's under a still pointer changes. Ask it from a widget's hover or mouse move events, such as to play a
@@ -118,8 +126,8 @@ public:
 	 * Slate sends of its own: in a game those come on most frames, as Slate.AllowSlateToSleep is off there by default, and none come while
 	 * Slate sleeps, which the editor lets it do, so what looks hovered can then wait for the player's own next move. It moves neither the
 	 * cursor nor the highlight: the highlight moves with the player moving the pointer, and as Move Highlight To Still Pointer says. Modular
-	 * Activatable Widgets call it as they open, close and start to close; call it after changing what's under the cursor some other way, such
-	 * as showing or hiding part of a widget.
+	 * Activatable Widgets call it as they open and close; call it after changing what's under the cursor some other way, such as showing or
+	 * hiding part of a widget.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Navigation")
 	void RefreshHoverUnderCursor();
@@ -197,7 +205,11 @@ private:
 	/** A mouse button came up. True to keep it from Slate, so it doesn't end the drag as a drop: see Drag Presses. */
 	bool HandleReleaseDuringDrag(const FPointerEvent& PointerEvent);
 
-	/** Common Input switched input method: a switch to a gamepad steps with it. */
+	/**
+	 * Common Input switched input method: a switch to a gamepad steps with it, and puts the cursor onto the highlight the player sees at once.
+	 * Common Input gives a gamepad a cursor of its own, off the screen, which Common UI only puts onto focus on its next tick, while the press
+	 * that switched is still on its way, and Accept is a press at the cursor.
+	 */
 	void HandleInputMethodChanged(ECommonInputType InputType);
 
 	/**
@@ -226,6 +238,10 @@ private:
 
 	/** The player's Common Input subsystem, whose switches to a gamepad are watched. */
 	TWeakObjectPtr<UCommonInputSubsystem> WatchedInput;
+
+	/** The input method in use on the last tick, and whether it has changed since. See Has Input Method Just Changed. */
+	TOptional<ECommonInputType> LastTickInputType;
+	bool bInputMethodChanged = false;
 
 	FModularNavigationState State;
 

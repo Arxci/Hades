@@ -111,8 +111,8 @@ public:
 
 	/**
 	 * Opens Menu Class beside the item, unless the menu has nothing for it, such as no action that can run. The screen opens Item Menu
-	 * Class this way; an item action can open another, such as a menu to pick a shortcut slot. The menu it opened last goes at once if it's
-	 * still closing, such as the one whose action opens this one.
+	 * Class this way; an item action can open another, such as a menu to pick a shortcut slot. The menu it opened last goes at once if its
+	 * close still shows, such as the one whose action opens this one. Nothing opens while the screen itself closes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Screen")
 	UInventoryItemMenuWidget* OpenItemMenu(FInventoryItemHandle Item, TSubclassOf<UInventoryItemMenuWidget> MenuClass);
@@ -200,6 +200,9 @@ public:
 	 */
 	virtual UWidget* GetPageFocusTarget(const UWidget& Page) const override;
 
+	/** Where the highlight is, or comes back to, while the items are shown, unless the Blueprint says otherwise. Other pages as any widget's. */
+	virtual UWidget* FindFocusTarget() const override;
+
 	/** Runs an item action for an item on this screen if it can run, such as from a button of your own. It doesn't prompt. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Screen")
 	bool RunAction(UInventoryItemAction* Action, FInventoryItemHandle Item, int32 Count = 0);
@@ -230,11 +233,11 @@ protected:
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 	virtual bool NativeOnHandleBackAction() override;
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	//~ End UCommonActivatableWidget Interface
 
 	//~ Begin UModularActivatableWidget Interface
 	virtual void NativeOnCloseStarted() override;
+	virtual void NativeOnClosed() override;
 	virtual void RegisterConfirmAction() override;
 	virtual FText GetHint() const override;
 
@@ -273,8 +276,9 @@ protected:
 	//~ End UModularActivatableWidget Interface
 
 	/**
-	 * Binds the actions as Action Availability says, and none while the screen closes. Override to bind your own with Set Action Bound,
-	 * after calling Super.
+	 * Binds the actions as Action Availability says. Called as the screen opens, and as what the player can do changes, never while it closes:
+	 * nothing on a closed screen works, and what's left to see of its close keeps its action bar as it was. Override to bind your own with Set
+	 * Action Bound, after calling Super.
 	 */
 	virtual void RefreshActions();
 
@@ -585,6 +589,12 @@ private:
 	void HandleInputMethodChanged(ECommonInputType InputType);
 
 	/**
+	 * Ends the close of the item menu opened last, should it still show, so what the menu kept for once it had closed runs now, such as an
+	 * action that picks its item up.
+	 */
+	void FinishItemMenu();
+
+	/**
 	 * An item menu the screen opened closed: focus comes back to its item's cell, or to the cell aimed at last if the item went, for every
 	 * input, once the screen takes input again (Get Focus Return Target). Its item stays selected until the highlight shows again, with Always
 	 * Show Highlight on, while the player steps, or while the pointer rests on the item, and is otherwise let go at once. Not for one another
@@ -719,7 +729,7 @@ private:
 	/** The page the screen opens on next, from Set Start Page, or -1 for Opening Page. */
 	int32 StartPage = INDEX_NONE;
 
-	/** The menu Open Item Menu opened last, wherever Push Item Menu put it, to close at once if it's still closing as another opens. */
+	/** The menu Open Item Menu opened last, wherever Push Item Menu put it. See Finish Item Menu. */
 	TWeakObjectPtr<UInventoryItemMenuWidget> OpenedMenu;
 
 	FUIActionBindingHandle ConfirmHandle;

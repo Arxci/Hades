@@ -462,6 +462,12 @@ void UModularButton::HandleGameWindowActiveChanged(bool bActive)
 
 void UModularButton::RefreshHighlight()
 {
+	// What was lit as its menu closed stays lit for as long as the close shows, though the focus and the pointer have moved on.
+	if (ModularUI::FindClosingMenu(*this))
+	{
+		return;
+	}
+
 	// Focus counts only while the game's window is the active one: with the keyboard in another window, no menu shows the highlight.
 	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
 	const UModularUICursorSubsystem* CursorSubsystem = !IsDesignTime() && CanBeHighlighted() ? UModularUICursorSubsystem::Get(LocalPlayer) : nullptr;

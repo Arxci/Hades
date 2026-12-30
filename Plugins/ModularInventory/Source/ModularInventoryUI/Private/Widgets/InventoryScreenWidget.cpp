@@ -443,19 +443,14 @@ UInventoryItemMenuWidget* UInventoryScreenWidget::OpenItemMenu(FInventoryItemHan
 
 UInventoryItemMenuWidget* UInventoryScreenWidget::OpenItemMenuWith(FInventoryItemHandle Item, TSubclassOf<UInventoryItemMenuWidget> MenuClass, TFunctionRef<void(UInventoryItemMenuWidget&)> InitMenu)
 {
+	// The last menu, if its close still shows, such as the one whose action opens this one, goes at once, so two never show. First of all, as
+	// an action it kept for once it had closed runs now, and may change what can open.
+	FinishItemMenu();
+
 	const UInventoryItemMenuWidget* MenuDefaults = MenuClass ? GetDefault<UInventoryItemMenuWidget>(MenuClass) : nullptr;
-	if (!MenuDefaults || !Item.IsSet() || !IsInventoryShown() || !MenuDefaults->CanOpenFor(MakeActionContext(Item)))
+	if (!MenuDefaults || !Item.IsSet() || IsClosing() || !IsInventoryShown() || !MenuDefaults->CanOpenFor(MakeActionContext(Item)))
 	{
 		return nullptr;
-	}
-
-	// The last menu, if it's still closing, such as the one whose action opens this one, goes at once. Covered by the new one in its stack,
-	// it would only be put aside, and come back as the new one closes. Its closing isn't the end of the menus, so focus doesn't come back for it.
-	UInventoryItemMenuWidget* Previous = OpenedMenu.Get();
-	if (Previous && Previous->IsClosing())
-	{
-		Previous->OnDeactivated().RemoveAll(this);
-		Previous->CloseMenuNow();
 	}
 
 	UInventoryItemMenuWidget* Opened = PushItemMenu(MenuClass, [this, Item, &InitMenu](UInventoryItemMenuWidget& Menu)
@@ -474,6 +469,17 @@ UInventoryItemMenuWidget* UInventoryScreenWidget::OpenItemMenuWith(FInventoryIte
 	}
 	OpenedMenu = Opened;
 	return Opened;
+}
+
+void UInventoryScreenWidget::FinishItemMenu()
+{
+	// Its closing isn't the end of the menus, so focus doesn't come back for it.
+	UInventoryItemMenuWidget* Closing = OpenedMenu.Get();
+	if (Closing && Closing->IsClosing())
+	{
+		Closing->OnDeactivated().RemoveAll(this);
+		Closing->CloseMenuNow();
+	}
 }
 
 void UInventoryScreenWidget::HandleItemMenuDeactivated(TWeakObjectPtr<UInventoryItemMenuWidget> Menu)
@@ -1021,6 +1027,8 @@ void UInventoryScreenWidget::NativeOnActivated()
 
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
+		// The interaction is this screen's from here, whatever another screen, whose close may still show, had highlighted or chosen.
+		Interaction->BeginInteraction(*this);
 		PreviousStyle = Interaction->GetStyle();
 		Interaction->SetStyle(InteractionStyle);
 		Interaction->SetTransferContainer(TransferContainer);
@@ -1086,6 +1094,9 @@ void UInventoryScreenWidget::NativeOnActivated()
 
 void UInventoryScreenWidget::NativeOnDeactivated()
 {
+	// Closed at once, or covered: an action an item menu kept for once it had closed still belongs to this screen, so it runs before anything ends.
+	FinishItemMenu();
+
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
 		Interaction->OnItemMenuRequested.RemoveDynamic(this, &ThisClass::HandleItemMenuRequested);
@@ -1103,7 +1114,13 @@ void UInventoryScreenWidget::NativeOnDeactivated()
 		{
 			KeepPageHighlight();
 		}
-		Interaction->ClearInteraction();
+
+		// What's left to see of its close keeps the item the highlight was on, and what a details panel says of it, until that's over (Native On
+		// Closed). Put aside under another widget, or closed at once, they go now.
+		if (!IsClosing())
+		{
+			Interaction->EndInteraction(*this);
+		}
 		Interaction->SetStyle(PreviousStyle);
 		Interaction->SetTransferContainer(FInventoryContainerHandle());
 	}
@@ -1156,22 +1173,31 @@ void UInventoryScreenWidget::NativeOnCloseStarted()
 	Super::NativeOnCloseStarted();
 
 	// Closing cancels a move: the held item goes back as the close starts, with Put Back, as Back would put it, so nothing follows the pointer
-	// while the screen goes.
+	// while the screen goes. Even one that an item menu only picks up once it has closed.
+	FinishItemMenu();
 	if (UInventoryUISubsystem* Interaction = GetInteraction())
 	{
 		Interaction->CancelHold();
 	}
-
-	// Nothing on the screen works while it goes, its action bar included.
-	RefreshActions();
 }
 
-UWidget* UInventoryScreenWidget::NativeGetDesiredFocusTarget() const
+void UInventoryScreenWidget::NativeOnClosed()
+{
+	// Nothing of it shows any more, so its interaction goes, unless another screen has begun its own meanwhile.
+	if (UInventoryUISubsystem* Interaction = GetInteraction())
+	{
+		Interaction->EndInteraction(*this);
+	}
+
+	Super::NativeOnClosed();
+}
+
+UWidget* UInventoryScreenWidget::FindFocusTarget() const
 {
 	// Pages without items start, and come back to where focus was on them, as any widget does.
 	if (!IsInventoryShown())
 	{
-		return Super::NativeGetDesiredFocusTarget();
+		return Super::FindFocusTarget();
 	}
 
 	// What the Blueprint says, then where the highlight is, or comes back to, so the focus Common UI gives as the screen opens or shows again,
@@ -1263,11 +1289,17 @@ void UInventoryScreenWidget::HandleItemMenuRequested(FInventoryItemHandle Item)
 // Actions
 void UInventoryScreenWidget::RefreshActions()
 {
+	// Nothing on a closed screen works, whatever is bound, and what's left to see of its close keeps its action bar as it was.
+	if (IsClosing())
+	{
+		return;
+	}
+
 	// By Item, each item action follows the item the highlight is on, or the one held. By Mode, what's bound changes only as the player starts or
 	// stops holding or choosing an item, so action bars, which rebuild each time it changes, stay still as the highlight moves, and an action
 	// pressed where it doesn't apply answers with Can't Place. By Target, no longer offered, is By Item.
 	const UInventoryUISubsystem* Interaction = GetInteraction();
-	const bool bUsable = Interaction && IsInventoryShown() && !IsClosing();
+	const bool bUsable = Interaction && IsInventoryShown();
 	const bool bHolding = bUsable && Interaction->IsHolding();
 	const bool bBrowsing = bUsable && !bHolding && !Interaction->IsChoosingItem();
 	const bool bFollowsAim = ActionAvailability != EInventoryActionAvailability::ByMode;
@@ -1323,14 +1355,13 @@ void UInventoryScreenWidget::RefreshActions()
 	SetActionBound(SortHandle, SortInputAction, bBrowsing && GetSortContainer().IsSet(), FSimpleDelegate::CreateUObject(this, &ThisClass::HandleSortAction));
 
 	// While an item is held, the tab keys turn it instead of changing pages, whichever item it is, so they never change pages mid-move. Next
-	// Tab's key shows as Rotate while the held item can turn, unless Rotate Input Action's own prompt shows already. Neither works while the
-	// screen closes.
+	// Tab's key shows as Rotate while the held item can turn, unless Rotate Input Action's own prompt shows already.
 	if (TabList)
 	{
 		const bool bTurnHeld = bTabKeysRotateHeldItem && bHolding;
 		const bool bShowTabRotate = bTurnHeld && Interaction->CanEverRotateHeld() && !RotateHandle.IsValid();
 		const FSimpleDelegate Rotate = FSimpleDelegate::CreateUObject(this, &ThisClass::HandleRotateAction);
-		TabList->SetListeningForInput(!bTurnHeld && !IsClosing());
+		TabList->SetListeningForInput(!bTurnHeld);
 		SetActionBound(PreviousTabRotateHandle, TabList->GetPreviousTabEnhancedInputAction(), bTurnHeld, Rotate, /*bShouldDisplayInActionBar*/ false);
 		SetActionBound(NextTabRotateHandle, TabList->GetNextTabEnhancedInputAction(), bTurnHeld, Rotate, bShowTabRotate, LOCTEXT("TabKeysRotate", "Rotate"));
 	}

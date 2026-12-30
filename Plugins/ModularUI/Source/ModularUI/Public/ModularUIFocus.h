@@ -9,6 +9,7 @@
 #include "ModularUIFocus.generated.h"
 
 class FWidgetPath;
+class SWidget;
 class ULocalPlayer;
 class UModularActivatableWidget;
 class UObject;
@@ -118,6 +119,13 @@ namespace ModularUI
 	MODULARUI_API UModularActivatableWidget* FindDescriptionOwner(const UWidget& Widget);
 
 	/**
+	 * The Modular Activatable Widget that Widget is on, at any depth, that has closed and still shows, such as while it fades, or null for none.
+	 * The focus and the pointer are on what's under that already, and what's left to see of it stays as it was: a widget that shows the
+	 * highlight neither lights up nor goes out then.
+	 */
+	MODULARUI_API UModularActivatableWidget* FindClosingMenu(const UWidget& Widget);
+
+	/**
 	 * The Modular Activatable Widgets under Pointer Event's position, found as Slate finds what's under the pointer, that are open, not
 	 * closing, and taking input, the innermost first, such as a page inside a screen, then the screen. Nothing under a menu or dialog drawn
 	 * over them counts. Empty when there's none.
@@ -154,6 +162,13 @@ namespace ModularUI
 	 */
 	MODULARUI_API EFocusPlace GetFocusPlace(const UWidget& Widget, const ULocalPlayer* LocalPlayer, const FWidgetPath& FocusPath);
 
+	/**
+	 * Where the cursor belongs while LocalPlayer steps with the keys or a gamepad: the middle, as it's drawn now, of the widget with focus, or
+	 * in a list that has the focus itself, of its first selected row, as for Common UI's analog cursor. Out Widget is that widget. False while
+	 * nothing but the game viewport has focus.
+	 */
+	MODULARUI_API bool FindCursorTarget(const ULocalPlayer* LocalPlayer, TSharedPtr<SWidget>& OutWidget, FVector2D& OutCenter);
+
 	/** Whether the game's window is the active one, so the player is playing rather than using another window, such as the editor's. */
 	MODULARUI_API bool IsGameWindowActive(const ULocalPlayer* LocalPlayer);
 
@@ -175,9 +190,10 @@ namespace ModularUI
 	/**
 	 * Whether a widget keeps its highlight through a focus change, rather than putting it out and lighting it again: it has focus, bFocused,
 	 * the change takes focus off it, so not bStaysInFocusPath, and its menu takes focus back from where the change puts it,
-	 * bMenuTakesFocusBack, such as from the game viewport after a press on a tab, which takes no focus. See FModularHighlightHold.
+	 * bMenuTakesFocusBack, such as from the game viewport after a press on a tab, which takes no focus. Or its menu has closed, bMenuClosing:
+	 * focus goes to what's under it then, and what was lit stays lit on what still shows of it. See FModularHighlightHold.
 	 */
-	MODULARUI_API bool ShouldHoldHighlight(bool bFocused, bool bStaysInFocusPath, bool bMenuTakesFocusBack);
+	MODULARUI_API bool ShouldHoldHighlight(bool bFocused, bool bStaysInFocusPath, bool bMenuTakesFocusBack, bool bMenuClosing);
 
 	/**
 	 * Whether a widget keeping its highlight through a focus change lets it go, as focus hasn't come back: it's no longer drawn; or its menu
@@ -185,14 +201,6 @@ namespace ModularUI
 	 * closing gives no focus back, and the highlight stays lit as the menu goes.
 	 */
 	MODULARUI_API bool ShouldReleaseHeldHighlight(bool bWidgetDrawn, bool bMenuOpen, bool bMenuClosing, bool bMenuReturningFocus);
-
-	/**
-	 * Whether a menu keeps its focus now, for one of two askers. bMenuKeepsFocus is everything but closing: the menu keeps its focus, with
-	 * Keep Focus or Always Show Highlight, and is open and taking input. Focus the menu has lost comes back only while it isn't closing, as a
-	 * closing menu gives no focus back. A mouse press the menu answers, bThroughPress, leaves focus where it is while the menu closes too, the
-	 * press that starts the close included, so what was lit stays lit as the menu goes, as it does when a key closes the menu.
-	 */
-	MODULARUI_API bool ShouldMenuKeepFocus(bool bMenuKeepsFocus, bool bMenuClosing, bool bThroughPress);
 
 	/**
 	 * The navigation a widget answers for a press of an arrow key, Tab, Shift+Tab or a gamepad direction that would take focus out of it, as

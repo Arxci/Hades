@@ -389,25 +389,30 @@ void FModularUIInputSpec::Define()
 	{
 		It("is kept from what's on it while it's the second click of the click that opened it", [this]()
 		{
-			TestTrue(TEXT("At once"), ModularUI::ShouldKeepDoubleClick(0.0, /*bLeftButton*/ true, /*bClosing*/ false));
-			TestTrue(TEXT("Just before half a second"), ModularUI::ShouldKeepDoubleClick(0.49, true, false));
+			TestTrue(TEXT("At once"), ModularUI::ShouldKeepDoubleClick(0.0, /*bLeftButton*/ true));
+			TestTrue(TEXT("Just before half a second"), ModularUI::ShouldKeepDoubleClick(0.49, true));
 		});
 
 		It("reaches what's on it from half a second after it opened", [this]()
 		{
-			TestFalse(TEXT("Half a second"), ModularUI::ShouldKeepDoubleClick(ModularUI::OpeningDoubleClickTime, true, false));
-			TestFalse(TEXT("A second"), ModularUI::ShouldKeepDoubleClick(1.0, true, false));
+			TestFalse(TEXT("Half a second"), ModularUI::ShouldKeepDoubleClick(ModularUI::OpeningDoubleClickTime, true));
+			TestFalse(TEXT("A second"), ModularUI::ShouldKeepDoubleClick(1.0, true));
 		});
 
 		It("lets a quick second press of another mouse button through, such as an Extra Back Key going Back again", [this]()
 		{
-			TestFalse(TEXT("Not the left button"), ModularUI::ShouldKeepDoubleClick(0.1, /*bLeftButton*/ false, false));
+			TestFalse(TEXT("Not the left button"), ModularUI::ShouldKeepDoubleClick(0.1, /*bLeftButton*/ false));
 		});
+	});
 
-		It("is kept, whatever the button and the time, while the widget closes", [this]()
+	Describe("A menu that has just opened", [this]()
+	{
+		It("waits for the input for a few frames at most, so a press meanwhile never reaches what's under it", [this]()
 		{
-			TestTrue(TEXT("Left, long after it opened"), ModularUI::ShouldKeepDoubleClick(10.0, true, /*bClosing*/ true));
-			TestTrue(TEXT("Another button"), ModularUI::ShouldKeepDoubleClick(10.0, false, true));
+			TestTrue(TEXT("In the frame it opened in"), ModularUI::ShouldMenuAwaitInput(/*bTakingInput*/ false, /*FramesOpen*/ 0));
+			TestTrue(TEXT("Five frames later"), ModularUI::ShouldMenuAwaitInput(false, 5));
+			TestFalse(TEXT("Six frames later, such as when it opened under another menu"), ModularUI::ShouldMenuAwaitInput(false, 6));
+			TestFalse(TEXT("As soon as it has the input"), ModularUI::ShouldMenuAwaitInput(true, 1));
 		});
 	});
 

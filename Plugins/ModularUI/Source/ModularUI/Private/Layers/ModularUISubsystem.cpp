@@ -265,6 +265,13 @@ void UModularUISubsystem::RemoveWidgetFromLayers(UCommonActivatableWidget* Widge
 			Container->RemoveWidget(*Widget);
 		}
 	}
+
+	// One that has closed has left its layer already, though its close may still show.
+	UModularActivatableWidget* Modular = Cast<UModularActivatableWidget>(Widget);
+	if (Modular && Modular->IsClosing())
+	{
+		Modular->CloseWidgetNow();
+	}
 }
 
 FName UModularUISubsystem::SuspendInput(FName Reason)

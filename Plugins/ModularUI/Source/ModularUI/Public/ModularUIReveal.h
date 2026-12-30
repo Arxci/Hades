@@ -53,7 +53,10 @@ struct MODULARUI_API FModularUIReveal
 
 	void Reset();
 
-	/** Every part comes in, each once its delay has passed. */
+	/**
+	 * Every part comes in, each once its delay has passed. One still on its way out turns round instead: it comes in from however it looks now,
+	 * without its delay.
+	 */
 	void PlayIn();
 
 	/** Every part goes back the way it came, all at once, from wherever it got to. */

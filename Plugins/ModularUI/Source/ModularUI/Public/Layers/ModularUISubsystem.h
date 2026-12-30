@@ -98,7 +98,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Layers", meta = (DisplayName = "Push Streamed Widget To Layer"))
 	void K2_PushStreamedWidgetToLayer(UPARAM(meta = (Categories = "UI.Layer")) FGameplayTag LayerTag, TSoftClassPtr<UCommonActivatableWidget> WidgetClass);
 
-	/** Removes the widget from whichever layer has it, at once. Prefer its own Close Widget, so its close plays. */
+	/** Removes the widget from whichever layer has it, at once, and what still shows of its close. Prefer its own Close Widget, so its close plays. */
 	UFUNCTION(BlueprintCallable, Category = "Modular UI|Layers")
 	void RemoveWidgetFromLayers(UCommonActivatableWidget* Widget);
 

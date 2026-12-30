@@ -531,10 +531,17 @@ namespace ModularUI
 		return FBindUIActionArgs(ICommonInputModule::GetSettings().GetDefaultClickAction(), bShouldDisplayInActionBar, OnExecuteAction);
 	}
 
-	bool ShouldKeepDoubleClick(double SecondsSinceOpened, bool bLeftButton, bool bClosing)
+	bool ShouldKeepDoubleClick(double SecondsSinceOpened, bool bLeftButton)
 	{
 		// Only the left button presses buttons, so a quick second press of another, such as an Extra Back Key going Back again, still counts.
-		return bClosing || (bLeftButton && SecondsSinceOpened >= 0.0 && SecondsSinceOpened < OpeningDoubleClickTime);
+		return bLeftButton && SecondsSinceOpened >= 0.0 && SecondsSinceOpened < OpeningDoubleClickTime;
+	}
+
+	bool ShouldMenuAwaitInput(bool bTakingInput, uint64 FramesOpen)
+	{
+		// Common UI gives it the input at the end of the frame it's first drawn in, which is the one it opened in or the next.
+		constexpr uint64 MostFrames = 5;
+		return !bTakingInput && FramesOpen <= MostFrames;
 	}
 
 	bool HasActionBarSettled(double Now, double FirstChangeTime, double LastChangeTime, float SettleTime)

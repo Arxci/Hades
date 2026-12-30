@@ -197,12 +197,18 @@ UInventoryScreenWidget* UInventoryItemMenuWidget::GetScreen() const
 	return Screen.Get();
 }
 
+void UInventoryItemMenuWidget::StopFollowingScreen()
+{
+	// It stays the menu's screen, but no longer closes it.
+	if (UInventoryScreenWidget* Followed = Screen.Get())
+	{
+		Followed->OnDeactivated().RemoveAll(this);
+	}
+}
+
 void UInventoryItemMenuWidget::BindScreen(UInventoryScreenWidget* NewScreen)
 {
-	if (UInventoryScreenWidget* Previous = Screen.Get())
-	{
-		Previous->OnDeactivated().RemoveAll(this);
-	}
+	StopFollowingScreen();
 	Screen = NewScreen;
 	if (NewScreen && IsActivated())
 	{
@@ -212,7 +218,8 @@ void UInventoryItemMenuWidget::BindScreen(UInventoryScreenWidget* NewScreen)
 
 void UInventoryItemMenuWidget::HandleScreenDeactivated()
 {
-	// The game closed the screen under the menu, such as for a cutscene.
+	// The game closed the screen under the menu, such as for a cutscene, or the player closed it while the menu's own close still showed: nothing
+	// of the menu outlives its screen.
 	CloseMenuNow();
 }
 
@@ -240,10 +247,10 @@ void UInventoryItemMenuWidget::NativeOnDeactivated()
 	FTSTicker::GetCoreTicker().RemoveTicker(HoldCheckHandle);
 	HoldCheckHandle = FTSTicker::FDelegateHandle();
 
-	// It stays the menu's screen, should the menu show again from under another, but no longer closes it.
-	if (UInventoryScreenWidget* ClosedOn = Screen.Get())
+	// Put aside under another menu, it follows its screen again should it show again. Closing, it does until its close is over.
+	if (!IsClosing())
 	{
-		ClosedOn->OnDeactivated().RemoveAll(this);
+		StopFollowingScreen();
 	}
 
 	// Choosing keeps the item selected while another one is picked for it. While the screen hears of this menu closing, it lets the item go
@@ -257,6 +264,13 @@ void UInventoryItemMenuWidget::NativeOnDeactivated()
 	}
 
 	Super::NativeOnDeactivated();
+}
+
+void UInventoryItemMenuWidget::NativeOnClosed()
+{
+	StopFollowingScreen();
+
+	Super::NativeOnClosed();
 }
 
 UInventoryUISubsystem* UInventoryItemMenuWidget::GetInteraction() const
@@ -399,7 +413,7 @@ void UInventoryItemMenuWidget::RefreshActions()
 	// Listed again while open: the first entry on screen, not the first listed, is highlighted again. Opening does this itself.
 	if (IsActivated() && !IsClosing())
 	{
-		HighlightEntry(Cast<UCommonButtonBase>(GetDesiredFocusTarget()), /*bFocus*/ false);
+		HighlightEntry(Cast<UCommonButtonBase>(FindFocusTarget()), /*bFocus*/ false);
 		FocusDesiredTarget();
 	}
 }
@@ -569,10 +583,10 @@ void UInventoryItemMenuWidget::RunAction(UInventoryItemAction* Action, int32 Cou
 
 	// The menu starts to close first, so it takes no more input and the screen's description is back, and a menu the action opens, such as
 	// Assign Shortcut's, replaces it at once. Only that menu's Open Sound plays then, so this one's Close Sound waits until the action has run,
-	// and plays only if the menu is still closing by itself.
+	// and plays only if the menu's own close still shows.
 	CloseWidgetThen(TFunction<void()>(), /*bPlayCloseSound*/ false);
 	Run();
-	if (IsActivated() && IsClosing() && CloseSound)
+	if (IsClosing() && CloseSound)
 	{
 		UGameplayStatics::PlaySound2D(this, CloseSound);
 	}

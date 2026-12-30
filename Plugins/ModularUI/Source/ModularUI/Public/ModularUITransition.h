@@ -179,6 +179,9 @@ struct MODULARUI_API FModularUITransitionPlayer
 	/** Whether a transition is still playing, so Advance has more to do. */
 	bool IsPlaying() const { return Rate != 0.0f; }
 
+	/** Whether it's on its way to hidden now, with Play Out or Reverse In. */
+	bool IsGoingOut() const { return IsPlaying() && (bOut || Rate < 0.0f); }
+
 	/** Moves the transition on by Delta Time, in seconds. True while it's still playing. */
 	bool Advance(float DeltaTime);
 

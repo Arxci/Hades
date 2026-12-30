@@ -1,6 +1,7 @@
 ﻿#include "Widgets/ModularPageSwitcher.h"
 
 #include "Components/Widget.h"
+#include "Widgets/Layout/SSpacer.h"
 
 #include "ModularUICursorSubsystem.h"
 
@@ -89,11 +90,12 @@ void UModularPageSwitcher::StartPageTransition(UWidget& Page, int32 Direction)
 	const FVector2D Along = PageOrder == Orient_Vertical ? FVector2D(0.0, 1.0) : FVector2D(1.0, 0.0);
 	const FVector2D Away = Direction == 0 ? FVector2D(0.0, -1.0) : -Along * static_cast<double>(Direction);
 
+	// The guard over the pages that Common UI's switcher puts up for its own transitions, rather than a page that can't be hit: Slate finds the
+	// next widget for a key or a gamepad's direction among those that can be hit, whatever lies over them.
 	ShowingPage = &Page;
-	ShowingPageVisibility = Page.GetVisibility();
-	if (bBlockInputWhileShowing)
+	if (bBlockInputWhileShowing && MyInputGuard)
 	{
-		Page.SetVisibility(ESlateVisibility::HitTestInvisible);
+		MyInputGuard->SetVisibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateUObject(this, &ThisClass::GetPageGuardVisibility)));
 	}
 
 	// Adds to the page's own render opacity and transform, which it always has back by now.
@@ -139,10 +141,10 @@ void UModularPageSwitcher::FinishPageTransition(bool bNotify)
 	}
 
 	Player.Finish();
-	if (bBlockInputWhileShowing)
+	if (bBlockInputWhileShowing && MyInputGuard)
 	{
 		// The page takes the pointer again, so what's under a still pointer on it looks hovered as it is.
-		Page->SetVisibility(ShowingPageVisibility);
+		MyInputGuard->SetVisibility(EVisibility::Collapsed);
 		if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
 		{
 			CursorSubsystem->RefreshHoverUnderCursor();
@@ -152,4 +154,10 @@ void UModularPageSwitcher::FinishPageTransition(bool bNotify)
 	{
 		OnPageShown.Broadcast(GetChildIndex(Page), Page);
 	}
+}
+
+EVisibility UModularPageSwitcher::GetPageGuardVisibility() const
+{
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	return !CursorSubsystem || CursorSubsystem->IsPointing() ? EVisibility::Visible : EVisibility::Collapsed;
 }

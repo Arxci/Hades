@@ -14,6 +14,7 @@
 
 #include "ModularActivatableWidget.generated.h"
 
+class FModularUIClosingPicture;
 class FModularUIInputGuard;
 class FWeakWidgetPath;
 class FWidgetPath;
@@ -50,12 +51,15 @@ enum class EModularUIInputMode : uint8
  * The base for screens, menus and popups: an activatable widget that sets the input mode while it's active, comes in and goes with
  * transitions, and can pause the game while it's open.
  * As it opens, Open Reveal brings its parts in one after another, such as a panel, then its title, then its text, and an animation named
- * OpenAnimation plays. Close Widget sends the parts back out and plays CloseAnimation, or OpenAnimation backwards, and deactivates it once
- * they end. Back, and Close Input Actions, close it the same way. Use Close Widget rather than Deactivate Widget, so the close plays.
+ * OpenAnimation plays. Close Widget sends the parts back out and plays CloseAnimation, or OpenAnimation backwards. Back, and Close Input
+ * Actions, close it the same way. Use Close Widget rather than Deactivate Widget, so the close plays.
+ * That close is only a picture: as it starts, the widget is deactivated, so the world goes on, and the input, the focus and the pointer go to
+ * what's under it at once, and no press waits for a fade. What still shows keeps its highlight and its description, and takes nothing. On
+ * Closed says that nothing of it shows any more. Opened again before that, it turns round and comes back in.
  * Every key it binds is an Enhanced Input action players can rebind (see ModularUIInput.h). Accept stays Common UI's: Confirm Display Name
  * only says what it does here. On a widget that handles Back, the project's Extra Back Keys go Back too.
  * Transitions are for motion that depends on where and how the widget opened, or that many widgets share; widget animations are for
- * anything else, such as colors, materials and glows. Both play together, and a close waits for whichever ends last.
+ * anything else, such as colors, materials and glows. Both play together, and a close shows until the later one ends.
  * Description Text, the line along the bottom of a console menu, says what the player can do now: what the highlighted option of a menu
  * open over this one does, what to do in a mode the widget is in, such as "Select an item to combine with.", or what the highlighted
  * button does. It never says what a thing is: that belongs in a details panel. With nothing to say, it's empty.
@@ -65,8 +69,8 @@ enum class EModularUIInputMode : uint8
  * While the player points, what the still pointer is on, as Find Pointer Target finds it, then takes focus from there, without a sound, with
  * either Always Show Highlight setting.
  * Covered on its own layer, it's only put aside, not closed: it keeps the world paused, plays no sound, and comes back without its opening.
- * As it opens and while it closes, the second click of a double-click never presses anything on it, and while it closes nothing on it
- * reacts to the pointer, the keys or a gamepad.
+ * As a menu opens, no press reaches what's under it any more, even before Common UI gives the menu the input, a frame or two later. And the
+ * second click of a double-click never presses anything on it as it opens, nor on what's under it as it closes.
  */
 UCLASS(Abstract, Blueprintable)
 class MODULARUI_API UModularActivatableWidget : public UCommonActivatableWidget
@@ -89,22 +93,26 @@ public:
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 
-	/** Closes it once its close transition and animation end. It takes no clicks or keys meanwhile. */
+	/**
+	 * Closes it, with its close transition and animation. What's under it has the input at once, while they play. On Closed says when they have
+	 * ended.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Modular UI")
 	void CloseWidget();
 
 	/**
-	 * Close Widget, then After Close once it has closed. Nothing runs if it's closed some other way first, such as with Close Widget Now. With
-	 * bPlayCloseSound false, Close Sound doesn't play as the close starts, such as for a menu another menu may replace at once, whose Open Sound
-	 * is the only sound then: play Close Sound yourself should nothing replace it.
+	 * Close Widget, then After Close once nothing of it shows any more: as its close transition and animation end, or sooner should the close be
+	 * cut short, such as with Close Widget Now, or as it opens again. Nothing runs unless it's open, nor should its level go first, such as as
+	 * another one loads. With bPlayCloseSound false, Close Sound doesn't play, such as for a menu another menu may replace at once, whose Open
+	 * Sound is the only sound then: play Close Sound yourself should nothing replace it.
 	 */
 	void CloseWidgetThen(TFunction<void()>&& AfterClose, bool bPlayCloseSound = true);
 
-	/** Closes it at once, without its close transition or animation, or cuts a close short. */
+	/** Closes it at once, without its close transition or animation, or takes away what still shows of a close. */
 	UFUNCTION(BlueprintCallable, Category = "Modular UI")
 	void CloseWidgetNow();
 
-	/** Its close transition or animation is playing, and it closes once they end. */
+	/** It has closed, and its close transition or animation still shows. It isn't activated any more, and takes no input. */
 	UFUNCTION(BlueprintPure, Category = "Modular UI")
 	bool IsClosing() const { return bClosing; }
 
@@ -124,9 +132,8 @@ public:
 
 	/**
 	 * Whether it takes back focus it loses now: Keep Focus is on, or Always Show Highlight is (Project Settings > Plugins > Modular UI >
-	 * Highlight); its Input Config is Menu or Default; it's open, not closing and taking input; only the UI takes input; and no open Modular
-	 * Activatable Widget around it takes input, which keeps focus for both. While it closes it takes no focus back, but a mouse press it
-	 * answers still leaves focus where it is: see Keep Focus Through Press.
+	 * Highlight); its Input Config is Menu or Default; it's open and taking input; only the UI takes input; and no open Modular Activatable
+	 * Widget around it takes input, which keeps focus for both.
 	 */
 	bool ShouldKeepFocusNow() const;
 
@@ -143,6 +150,12 @@ public:
 	 * highlight after it, is still waiting to run. All three run from the core ticker, and none waits longer than Page Drawn Timeout.
 	 */
 	bool IsReturningFocus() const;
+
+	/**
+	 * Takes back focus it has lost now, rather than at the end of the frame, if it keeps its focus, such as before a key is pressed for the
+	 * player on what's highlighted, right after a click that took focus off it. False when it had nothing to take back.
+	 */
+	bool TakeFocusBackNow() const;
 
 	/**
 	 * Whether it takes input now, as Common UI routes it: one of the bindings it made is among its player's active ones, so nothing modal is
@@ -168,6 +181,15 @@ public:
 	EModularNavigationEdge GetNavigationEdge() const { return NavigationEdge; }
 
 	/**
+	 * Where focus goes on this widget as it takes input: to the widget on it that had focus last, while that can still take it and focus is
+	 * somewhere else, such as as a dialog over this widget closes; otherwise where its Blueprint starts it, as Get Blueprint Focus Target says.
+	 * So focus comes back to where it was rather than to the start: Common UI's own focus lands there, and nothing else is lit first. Asked
+	 * while focus is on this widget already, it answers with the Blueprint's start, such as for a Blueprint that refreshes focus as it changes
+	 * what it shows. A widget with a start of its own overrides it, and asks Get Blueprint Focus Target first for what the Blueprint says.
+	 */
+	virtual UWidget* FindFocusTarget() const;
+
+	/**
 	 * Where focus goes as Page shows, a page of a Modular Tab List on this widget. By default nothing, which leaves it to the tab list: back
 	 * where focus was on the page, or the tab's Focus Widget. Override it for a widget that keeps where it was on a page itself, such as an
 	 * inventory screen's highlighted cell, so the tab list and the widget give focus back to the same place.
@@ -186,8 +208,8 @@ public:
 	/**
 	 * A mouse press during a drag and drop with the mouse, of a button other than the drag's own, at a position on this widget: whether it
 	 * used it. Slate passes no press to any widget during a drag, so the Modular UI Cursor Subsystem offers each to the Modular Activatable
-	 * Widgets under the pointer that take input, the innermost first, until one uses it. Only while it's open, not closing and taking input;
-	 * then Native On Press During Drag answers.
+	 * Widgets under the pointer that take input, the innermost first, until one uses it. Only while it's open and taking input; then Native On
+	 * Press During Drag answers.
 	 */
 	bool HandlePressDuringDrag(const FPointerEvent& Press);
 
@@ -269,24 +291,29 @@ protected:
 	virtual bool NativeOnHandleBackAction() override;
 
 	/**
-	 * Where Common UI gives focus, as it asks with Get Desired Focus Target: the widget on this one that had focus last, while it can still
-	 * take it and focus is somewhere else, such as as a dialog over this widget closes and it takes input again; otherwise where its
-	 * Blueprint starts it, as Get Blueprint Focus Target says. So focus comes back to where it was rather than to the start: Common UI's own
-	 * focus lands there, and nothing else is lit first. Asked while focus is on this widget already, it answers with the Blueprint's start, such
-	 * as for a Blueprint that refreshes focus as it changes what it shows. A subclass with a start of its own overrides it, and asks Get
-	 * Blueprint Focus Target, rather than this, for what the Blueprint says.
+	 * What Common UI is told as it asks with Get Desired Focus Target where to give focus: Find Focus Target, which is the one to override. As
+	 * the player changes input method, such as as they pick up a gamepad, Common UI asks as if the widget had just opened: then what has focus
+	 * keeps it, so what's lit stays lit.
 	 */
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
+	virtual UWidget* NativeGetDesiredFocusTarget() const override final;
 	//~ End UCommonActivatableWidget Interface
 
 	/**
 	 * Where its Blueprint starts focus, with the Get Desired Focus Target function, or null when the Blueprint doesn't say. Never where focus
-	 * was last, which Native Get Desired Focus Target puts first.
+	 * was last, which Find Focus Target puts first.
 	 */
 	UWidget* GetBlueprintFocusTarget() const;
 
-	/** Before On Close Started, for C++ subclasses, such as to unbind actions that shouldn't work while it goes. */
+	/** Before On Close Started, for C++ subclasses, such as to stop saying something on another screen. It's still open. */
 	virtual void NativeOnCloseStarted() {}
+
+	/**
+	 * Before On Closed, for C++ subclasses: nothing of it shows any more, so what shows on it can be put back to how it starts. Once for each
+	 * close, however it closed: as its close transition and animation end, at once when it closed without them, or as it opens again before they
+	 * end. A page of a screen that closes shows for as long as the screen does, so it comes just before the screen's. Not as a widget pushed
+	 * over it on its layer covers it. What doesn't show, such as the listeners it unbinds, belongs in Native On Deactivated, as the close starts.
+	 */
+	virtual void NativeOnClosed() {}
 
 	/**
 	 * Binds Accept, only to show Confirm Display Name beside Accept's key in action bars: Accept itself still goes to the focused button.
@@ -319,15 +346,19 @@ protected:
 	/** Where the reveal's transitions coming From Origin come from, such as away from what a menu opened beside. See the reveal's Set Origin. */
 	void SetTransitionOrigin(const FVector2D& Away, const FVector2D& Corner);
 
-	/**
-	 * Calls Callback once Target is drawn, while this is still open and not closing, giving up after Timeout seconds. A new call replaces
-	 * the last.
-	 */
+	/** Calls Callback once Target is drawn, while this is still open, giving up after Timeout seconds. A new call replaces the last. */
 	void CallWhenDrawn(UWidget* Target, TFunction<void(UWidget&)>&& Callback, float Timeout = 1.0f);
 
-	/** Close Widget was called: the close transition and animation have started, and it closes once they end. */
+	/** Close Widget was called: the close transition and animation start. It's still open here, and is deactivated right after. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Modular UI")
 	void OnCloseStarted();
+
+	/**
+	 * Nothing of it shows any more, once for each close, however it closed. Put what shows on it back to how it starts here, rather than in On
+	 * Deactivated, which comes as the close starts, while the widget still shows. Not as a widget pushed over it on its layer covers it.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Modular UI")
+	void OnClosed();
 
 	/**
 	 * What a highlighted widget does, for Description Text: a Modular Button's Description. Override it for widgets of your own, such as a
@@ -369,9 +400,9 @@ protected:
 	/**
 	 * Where focus goes back to: as a dialog over this widget closes, as a widget pushed over it on its layer goes, when it takes back focus it
 	 * lost, and for a press while focus is on the widget itself. By default the widget on it that had focus last, while it's still drawn,
-	 * shown and enabled; else Get Desired Focus Target; else, for a widget whose Input Config is Menu, its first button in designer order,
-	 * looking inside the user widgets on it too. Override it for a widget that keeps where it was some other way, such as a grid's highlighted
-	 * cell. Common UI's own focus, as this widget takes input again, goes to the same place, as Native Get Desired Focus Target says.
+	 * shown and enabled; else Find Focus Target; else, for a widget whose Input Config is Menu, its first button in designer order, looking
+	 * inside the user widgets on it too. Override it for a widget that keeps where it was some other way, such as a grid's highlighted cell.
+	 * Common UI's own focus, as this widget takes input again, goes to the same place, as Find Focus Target says.
 	 */
 	virtual UWidget* GetFocusReturnTarget() const;
 
@@ -383,8 +414,8 @@ protected:
 	virtual void NativeOnOpeningDoubleClick(const FPointerEvent& MouseEvent) {}
 
 	/**
-	 * Whether a mouse press, or double-click, at Mouse Event's position is kept from what's on this widget now, as every press is while it
-	 * closes. Override it to keep presses from a part of it for a while, such as a prompt's answers until the pointer moves. False by default.
+	 * Whether a mouse press, or double-click, at Mouse Event's position is kept from what's on this widget now. Override it to keep presses from a
+	 * part of it for a while, such as a prompt's answers until the pointer moves. False by default.
 	 */
 	virtual bool KeepsPressFromContent(const FPointerEvent& MouseEvent) const { return false; }
 
@@ -395,18 +426,16 @@ protected:
 	 * player's press, answered without setting or clearing focus, while focus is on something on this widget, focus is kept when Slate would
 	 * give it to this widget itself or to something outside it; one inside it that takes focus, such as a focusable list or scroll box, still
 	 * takes it. The reply keeping focus is handled, as Slate reads a focus request only from the reply that ends a press. Native On Mouse
-	 * Button Down uses it; call it in a subclass that answers presses itself.
-	 * A press that starts the widget's close, such as a right-click going Back or a click off a menu, keeps focus where it is too, and so
-	 * does a press while it closes, so what was lit stays lit until the widget has gone, as it does when a key closes it: call this after
-	 * the close has started. A widget that closed at once is no longer open, and keeps nothing.
+	 * Button Down uses it; call it in a subclass that answers presses itself, once it has. A press that closed the widget leaves focus where it
+	 * is too, until Common UI gives it to what's under the widget, at the end of the frame, so nothing else lights up in between.
 	 */
 	FReply KeepFocusThroughPress(const FReply& Reply, const FPointerEvent& Press) const;
 
 	/**
 	 * A mouse press during a drag and drop with the mouse, of a button other than the drag's own, offered by Handle Press During Drag while
-	 * it's open, not closing and taking input: true when it used it, and the press goes no further. The press's release doesn't end the drag
-	 * either way. By default, one of the project's Extra Back Keys goes Back, as it would without a drag, if this widget handles Back. Override
-	 * it to give other buttons a use during a drag, such as putting what's dragged back; call the base's for Extra Back Keys.
+	 * it's open and taking input: true when it used it, and the press goes no further. The press's release doesn't end the drag either way. By
+	 * default, one of the project's Extra Back Keys goes Back, as it would without a drag, if this widget handles Back. Override it to give
+	 * other buttons a use during a drag, such as putting what's dragged back; call the base's for Extra Back Keys.
 	 */
 	virtual bool NativeOnPressDuringDrag(const FPointerEvent& Press);
 
@@ -499,7 +528,7 @@ protected:
 	FBindUIActionArgs MakeConfirmBindArgs(bool bShouldDisplayInActionBar, const FSimpleDelegate& OnExecuteAction) const;
 
 	// Pause
-	/** The world stops while this is open. It starts again as the close begins, so the world comes back while this goes. */
+	/** The world stops while this is open. It starts again as this closes, while the close still shows. */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Pause")
 	bool bPauseGame = false;
 
@@ -639,22 +668,27 @@ private:
 	void ReturnFocusIfLost();
 
 	/**
-	 * Gives Get Focus Return Target focus once it's drawn, while it's a menu that's open, not closing and taking input, and no open Modular
-	 * Activatable Widget around it takes input. With bOnlyIfLost, only if focus has been lost by then, as Has Lost Focus says. Without it, as
-	 * a menu or dialog over it closed, Move Highlight To Still Pointer When Drawn follows.
+	 * Gives Get Focus Return Target focus once it's drawn, while it's a menu that's open and taking input, and no open Modular Activatable
+	 * Widget around it takes input. With bOnlyIfLost, only if focus has been lost by then, as Has Lost Focus says. Without it, as a menu or
+	 * dialog over it closed, Move Highlight To Still Pointer When Drawn follows.
 	 */
 	void ReturnFocusWhenDrawn(bool bOnlyIfLost);
 
 	/**
 	 * While the player points, with either Always Show Highlight setting: once a frame has been drawn since, and focus has come back, has the
 	 * Modular UI Cursor Subsystem give the highlight to what's under the still pointer (Move Highlight To Still Pointer), if it's still a menu
-	 * that's open, not closing and taking input, and no open Modular Activatable Widget around it takes input. Gives up after Page Drawn
-	 * Timeout.
+	 * that's open and taking input, and no open Modular Activatable Widget around it takes input. Gives up after Page Drawn Timeout.
 	 */
 	void MoveHighlightToStillPointerWhenDrawn();
 
 	/** Gives Target focus: the very Slate widget that had it last when Target is the widget remembered, such as a slider in a row, else Target. */
-	void GiveFocusTo(UWidget& Target);
+	void GiveFocusTo(UWidget& Target) const;
+
+	/**
+	 * What has focus, in the frame the player changed input method in, on this widget or on the screen it's a page of. Null for something that
+	 * isn't a user widget that takes focus, such as a slider: Common UI leaves focus on it when told of nothing else. Unset at any other time.
+	 */
+	TOptional<UWidget*> GetFocusKeptThroughInputChange() const;
 
 	/** Whether focus has been lost to nothing, the game viewport, this widget itself or a widget under it, so it should come back. */
 	bool HasLostFocus() const;
@@ -671,38 +705,40 @@ private:
 	/** Whether an open Modular Activatable Widget around this one, such as the screen a page is on, takes input, and so returns focus for both. */
 	bool LeavesFocusToEnclosing() const;
 
-	/**
-	 * Everything Should Keep Focus Now asks but whether it's closing: Keep Focus or Always Show Highlight is on, it's open, a menu now and
-	 * taking input, and no open Modular Activatable Widget around it takes input. Keep Focus Through Press asks it too, for a press that
-	 * closes the widget or comes while it closes.
-	 */
-	bool KeepsFocusWhileOpen() const;
-
 	// Input: the player's bound actions are watched while it's open, so focus comes back where it was as it takes input again, such as once a
 	// dialog over it closes.
 	void StartWatchingBoundActions();
 	void StopWatchingBoundActions();
 	void HandleBoundActionsUpdated();
 
+	/** Plays the reveal and Open Animation: from the start, or from where a close of it that still plays has got to. */
+	void PlayOpening();
+
 	/**
-	 * Moves the reveal on, and watches the close animation, from the core ticker, so both play with the game paused too. A close finishes
-	 * once neither has anything left.
+	 * Moves the reveal on, and watches the close animation, from the core ticker, so both play with the game paused too. A close ends once
+	 * neither has anything left.
 	 */
 	void StartTicker();
-	void FinishClosingWhenDone();
-	void FinishClosing();
+
+	/** Stops the reveal, and the close animation, where they are. */
+	void StopPlaying();
+
+	/** Whether the reveal, or the animation a close shows, still plays. */
+	bool IsPlaying() const;
+
+	/** Whether it's a menu of its own now, rather than a page placed on one: its Input Config is Menu, or Default over another menu. */
+	bool IsMenuOfItsOwn() const;
 
 	/**
-	 * Sets whether it's closing. While it is, nothing on it reacts to the pointer, as its content is hit-test invisible while it still keeps
-	 * the pointer from whatever is under it; its preview keeps presses and keys from everything on it; and the input guard keeps double-clicks,
-	 * the stick and the wheel from it.
+	 * Ends a close, if it still shows: takes what's drawn of it away, says so with On Closed, and runs what was to happen after. As it opens
+	 * again, bOpensAgain, it keeps the look it had, and what draws it, so its opening turns round from there.
 	 */
-	void SetClosing(bool bInClosing);
+	void FinishClosing(bool bOpensAgain);
 
-	/**
-	 * The input guard keeps double-clicks, the stick and the wheel from it, as Slate gives them no preview: registered with Slate while it's
-	 * open and on screen.
-	 */
+	/** Ends being covered, for a widget that never shows again from under what covered it, such as one taken off its layer: it closes. */
+	void CloseWhileCovered();
+
+	/** The input guard keeps double-clicks from it, as Slate gives them no preview: registered with Slate while it's open and on screen. */
 	void AddInputGuard();
 	void RemoveInputGuard();
 
@@ -741,7 +777,7 @@ private:
 	/** A subclass let go of the hidden Accept with Set Presence Binding Bound, to bind Accept itself. */
 	bool bPresenceLetGo = false;
 
-	/** Keeps double-clicks, the stick and the wheel from it while it closes, and the second click of the click that opened it. */
+	/** Keeps the second click of the click that opened it from it, and the double-clicks it keeps from its content itself. */
 	TSharedPtr<FModularUIInputGuard> InputGuard;
 
 	/** When it last opened, or showed again after being covered, in FPlatformTime seconds, as the game may be paused. */
@@ -756,15 +792,17 @@ private:
 	/** A widget pushed over it on its own layer covers it. See Is Covered. */
 	bool bCovered = false;
 
-	/** Its own visibility and its content's as the close started, given back as it ends, unless something else changed them meanwhile. */
-	TOptional<ESlateVisibility> VisibilityBeforeClosing;
-	TOptional<ESlateVisibility> ContentVisibilityBeforeClosing;
+	/** What still shows of its close, while its close transition or animation plays. */
+	TSharedPtr<FModularUIClosingPicture> ClosingPicture;
 
-	/** The animation a close waits for. */
+	/** The animation a close shows until the end of. */
 	TWeakObjectPtr<const UWidgetAnimation> AwaitedAnimation;
 
-	/** What happens once a close started with Close Widget Then has finished. */
+	/** What Close Widget Then runs once the close is over. */
 	TFunction<void()> AfterClosing;
+
+	/** The pages on it that closed with it, whose closes end with its own. */
+	TArray<TWeakObjectPtr<UModularActivatableWidget>> ClosingPages;
 
 	/** Something said in Description Text on a source's behalf, with Show Description From. */
 	struct FSaidDescription
@@ -780,6 +818,7 @@ private:
 	TWeakObjectPtr<const UObject> HighlightedSource;
 	FText ShownDescription;
 
+	/** It's closing, or has closed and its close still shows. See Is Closing. */
 	bool bClosing = false;
 	bool bPauseRequested = false;
 

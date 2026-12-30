@@ -32,9 +32,11 @@ public:
 	{
 		Window->SlatePrepass(Scale);
 
+		// The window's own grid of what can be hit, where Slate looks for what the arrow keys go to.
 		const FVector2D Size = GetSize();
-		FHittestGrid HittestGrid;
+		FHittestGrid& HittestGrid = Window->GetHittestGrid();
 		HittestGrid.SetHittestArea(FVector2D::ZeroVector, Size);
+		HittestGrid.Clear();
 		const FPaintArgs PaintArgs(nullptr, HittestGrid, FVector2D::ZeroVector, FPlatformTime::Seconds(), Seconds);
 		FSlateWindowElementList Elements(Window);
 		const FSlateRect ScreenRect(0.0f, 0.0f, static_cast<float>(Size.X), static_cast<float>(Size.Y));

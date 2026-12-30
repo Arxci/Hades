@@ -47,6 +47,7 @@ struct FModularBoundActionPreviewEntry
  * routes a screen's input once the screen is activated and has been drawn, so until it lists the screen's actions itself, the bar reads
  * them from the screen and the widgets in its designer. And as the input device changes, the bar changes in the same call as the key
  * icons, so an action without a key on the new device goes with its icon, and what the change makes screens bind anew shows in that frame.
+ * On a Modular Activatable Widget that has closed, it keeps the actions it showed for as long as the close still shows.
  * Actions keep the order they were shown in; new ones go after them, earlier only for a lower Nav Bar Priority, as Common UI sorts them.
  * Its buttons never take gamepad focus: a gamepad presses the key a button shows. With Clickable Buttons off, they don't take the mouse
  * either.

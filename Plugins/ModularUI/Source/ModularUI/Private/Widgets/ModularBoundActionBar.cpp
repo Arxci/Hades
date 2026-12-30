@@ -21,6 +21,7 @@
 #include "Input/UIActionBinding.h"
 #include "InputAction.h"
 
+#include "ModularActivatableWidget.h"
 #include "ModularUI.h"
 #include "ModularUIFocus.h"
 #include "ModularUIInput.h"
@@ -330,6 +331,15 @@ void UModularBoundActionBar::RefreshActionsFor(const ECommonInputType* InputType
 
 	// Cleared first, as showing the actions can run Blueprint that changes what's bound again, queuing a refresh of its own.
 	CancelQueuedRefresh();
+
+	// What still shows of a screen that closed keeps the actions it had: Common UI lists those of what's under it by then. Opened again, the
+	// screen has Common UI list its own, which says so.
+	const UModularActivatableWidget* Screen = Cast<UModularActivatableWidget>(FindScreenOf(*this));
+	if (Screen && Screen->IsClosing())
+	{
+		return;
+	}
+
 	TGuardValue<bool> ShowingGuard(bShowingActions, true);
 	ShowActions(GatherWantedActions(InputType));
 }

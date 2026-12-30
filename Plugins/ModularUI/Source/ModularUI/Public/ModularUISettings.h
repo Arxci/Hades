@@ -8,6 +8,7 @@
 
 #include "ModularUISettings.generated.h"
 
+class UInputAction;
 class UModularRootLayout;
 
 
@@ -118,6 +119,16 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Input")
 	TArray<FKey> BackIconKeys;
+
+	/**
+	 * What goes on in the game when its key was held all through a menu: the Input Actions of whatever the player does for as long as they
+	 * hold a key, such as walking, running and aiming. As the last menu closes, their keys count as pressed again. Every other key still down
+	 * then does nothing in the game until it's let go and pressed again, so the key that closed a menu, held a moment too long, never makes the
+	 * player duck or fire. That goes for these actions' keys too, when they closed the menu. A key pressed once the menu has closed always
+	 * counts, and sticks go on by themselves. Empty: every key waits.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Input")
+	TArray<TSoftObjectPtr<UInputAction>> ActionsHeldThroughMenus;
 
 	// Pause
 	/**

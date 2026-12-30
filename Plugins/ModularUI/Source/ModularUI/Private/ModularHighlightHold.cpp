@@ -55,7 +55,7 @@ void FModularHighlightHold::PrepareForFocusChange(const UWidget& Widget, bool bF
 	for (UModularActivatableWidget* Enclosing = ModularUI::FindEnclosing<UModularActivatableWidget>(Widget); Enclosing;
 		Enclosing = ModularUI::FindEnclosing<UModularActivatableWidget>(*Enclosing))
 	{
-		if (ModularUI::ShouldHoldHighlight(bFocused, bStaysInFocusPath, Enclosing->TakesFocusBackFrom(NewFocusPath)))
+		if (ModularUI::ShouldHoldHighlight(bFocused, bStaysInFocusPath, Enclosing->TakesFocusBackFrom(NewFocusPath), Enclosing->IsClosing()))
 		{
 			PreparedMenu = Enclosing;
 			return;
@@ -139,8 +139,9 @@ void FModularHighlightHold::HandleSlateFocusChanging(const FFocusEvent& FocusEve
 		return;
 	}
 
-	// Somewhere the menu takes focus back from again, such as the game viewport after a second press on a tab: still on its way back.
-	if (HeldMenu->TakesFocusBackFrom(NewFocusedWidgetPath))
+	// Somewhere the menu takes focus back from again, such as the game viewport after a second press on a tab: still on its way back. And while
+	// the menu's close shows, focus is on what's under it, and says nothing of what was lit on the menu.
+	if (HeldMenu->IsClosing() || HeldMenu->TakesFocusBackFrom(NewFocusedWidgetPath))
 	{
 		return;
 	}

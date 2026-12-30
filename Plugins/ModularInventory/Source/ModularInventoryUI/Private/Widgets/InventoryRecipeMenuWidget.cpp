@@ -449,7 +449,7 @@ void UInventoryRecipeMenuWidget::RefreshRecipes()
 	if (IsActivated() && !IsClosing())
 	{
 		PlaceMenu();
-		HighlightEntry(Cast<UCommonButtonBase>(GetDesiredFocusTarget()), /*bFocus*/ false);
+		HighlightEntry(Cast<UCommonButtonBase>(FindFocusTarget()), /*bFocus*/ false);
 		FocusDesiredTarget();
 	}
 }

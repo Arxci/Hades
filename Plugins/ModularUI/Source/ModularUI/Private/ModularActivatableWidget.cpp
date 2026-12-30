@@ -8,6 +8,7 @@
 #include "CoreGlobals.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
@@ -30,8 +31,10 @@
 #endif
 
 #include "ModularUI.h"
+#include "ModularUIClosingPicture.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
+#include "ModularUIHoldSubsystem.h"
 #include "ModularUIInput.h"
 #include "ModularUIPauseSubsystem.h"
 #include "ModularUISettings.h"
@@ -39,19 +42,26 @@
 
 #define LOCTEXT_NAMESPACE "ModularActivatableWidget"
 
+namespace
+{
+	/** Whether a widget's level is going, such as as another one loads, so nothing should happen in it any more. */
+	bool IsLevelGoing(const UWidget& Widget)
+	{
+		const UWorld* World = Widget.GetWorld();
+		return World && World->bIsTearingDown;
+	}
+}
+
 /**
- * Keeps from an open widget, and from everything on it, the input Slate gives no preview of, as the widget's previews keep every other press
- * and key from them while it closes:
- * - While it closes, double-clicks, the stick and the wheel, so nothing on it reacts.
+ * Keeps double-clicks from an open widget, and from everything on it, as Slate gives no preview of them, which the widget keeps other presses
+ * with:
  * - In the half second after it opened, a left double-click: the second click of the click that opened it. Slate sends the second of two
  *   quick presses as a double-click, which goes straight to what's under the cursor and bubbles up from there, and a button takes it as a
- *   press, such as a dialog's answer that opened under the cursor. The widget's Native On Opening Double Click gets it first. In the frame
- *   the widget opened in, it isn't drawn yet, and what opened it is still under the cursor and would open it again, so that double-click is
- *   kept wherever it is.
- * - Double-clicks the widget keeps from its content itself, as Keeps Press From Content says, such as on a prompt's answers until the pointer
- *   moves.
- * Apart from that one, only input Slate would send into the widget is kept from it: input on something drawn over it, or under it past its
- * empty space, goes where it would anyway.
+ *   press, such as a dialog's answer that opened under the cursor. The widget's Native On Opening Double Click gets it first.
+ * - Any it keeps from its content itself, as Keeps Press From Content says, such as on a prompt's answers until the pointer moves.
+ * Only one Slate would send into the widget: one on something drawn over it, or under it past its empty space, goes where it would anyway.
+ * But in the frame the widget opened in, it isn't drawn yet, and what opened it is still under the cursor and would open it again; and until
+ * Common UI gives a menu the input, no press reaches what's under it (see UModularUIHoldSubsystem). So till then it's kept wherever it is.
  */
 class FModularUIInputGuard final : public IInputProcessor
 {
@@ -74,16 +84,15 @@ public:
 		}
 
 		// Decided before the widgets under the cursor are found, as most double-clicks aren't kept.
-		const bool bClosing = Guarded->IsClosing();
 		const bool bLeftButton = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
-		const bool bKept = ModularUI::ShouldKeepDoubleClick(FPlatformTime::Seconds() - Guarded->OpenedTime, bLeftButton, bClosing);
-		if (!bKept && !Guarded->KeepsPressFromContent(MouseEvent))
+		const bool bOpening = ModularUI::ShouldKeepDoubleClick(FPlatformTime::Seconds() - Guarded->OpenedTime, bLeftButton);
+		const bool bAwaitsInput = AwaitsInput(*Guarded, MouseEvent);
+		if (!bOpening && !bAwaitsInput && !Guarded->KeepsPressFromContent(MouseEvent))
 		{
 			return false;
 		}
-		const bool bOpening = bKept && !bClosing;
-		const bool bDrawn = Guarded->OpenedFrame != GFrameCounter;
-		if ((!bOpening || bDrawn) && !IsOnPointerPath(SlateApp, MouseEvent, *Guarded))
+		const bool bAnywhere = bAwaitsInput || (bOpening && Guarded->OpenedFrame == GFrameCounter);
+		if (!bAnywhere && !IsOnPointerPath(SlateApp, MouseEvent, *Guarded))
 		{
 			return false;
 		}
@@ -96,32 +105,18 @@ public:
 		return true;
 	}
 
-	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
-	{
-		// The stick moves focus from the focused widget with no preview, so while it closes, it's kept from the widget it's on.
-		const UModularActivatableWidget* Guarded = Widget.Get();
-		if (!Guarded || !Guarded->IsClosing())
-		{
-			return false;
-		}
-		ULocalPlayer* LocalPlayer = Guarded->GetOwningLocalPlayer();
-		const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
-		const TSharedPtr<SWidget> SlateWidget = Guarded->GetCachedWidget();
-		return SlateUser && SlateWidget && SlateUser->GetUserIndex() == static_cast<int32>(InAnalogInputEvent.GetUserIndex())
-			&& SlateUser->IsWidgetInFocusPath(SlateWidget);
-	}
-
-	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override
-	{
-		// The wheel scrolls what's under the cursor with no preview, so while it closes, it's kept from the widget it's over.
-		const UModularActivatableWidget* Guarded = Widget.Get();
-		return Guarded && Guarded->IsClosing() && IsOnPointerPath(SlateApp, InWheelEvent, *Guarded);
-	}
-
 	virtual const TCHAR* GetDebugName() const override { return TEXT("ModularUIInputGuard"); }
 	//~ End IInputProcessor Interface
 
 private:
+	/** Whether the widget is a menu that still waits for the input, and the press is its own player's. */
+	static bool AwaitsInput(const UModularActivatableWidget& Guarded, const FPointerEvent& MouseEvent)
+	{
+		const UModularUIHoldSubsystem* Holds = UModularUIHoldSubsystem::Get(Guarded);
+		const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(Guarded.GetOwningLocalPlayer());
+		return Holds && Holds->IsMenuOpening(Guarded) && CursorSubsystem && CursorSubsystem->IsOwnInput(MouseEvent);
+	}
+
 	/** Whether the widget is among those a pointer event would go to, found as Slate finds them. */
 	static bool IsOnPointerPath(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent, const UModularActivatableWidget& Guarded)
 	{
@@ -301,7 +296,7 @@ void UModularActivatableWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	// Back on screen while it's open, such as after being taken off it partway through a close: its input is guarded again.
+	// Back on screen while it's open: its input is guarded again.
 	if (IsActivated())
 	{
 		AddInputGuard();
@@ -310,21 +305,23 @@ void UModularActivatableWidget::NativeConstruct()
 
 void UModularActivatableWidget::NativeDestruct()
 {
-	// Off screen, there's nothing to guard.
+	// Off screen, there's nothing to guard, and nothing left to show of a close.
 	RemoveInputGuard();
 	StopWatchingNavigationInput();
-
-	// Taken off its layer while covered, such as with the layer cleared, it never shows again from under the widget over it: it's closed, so
-	// it stops asking for the pause, and its next opening starts afresh.
-	if (bCovered)
+	CloseWhileCovered();
+	if (bClosing)
 	{
-		bCovered = false;
-		SetPauseRequested(false);
-		ForgetFocus();
-		SaidDescriptions.Reset();
-		HighlightedDescription = FText::GetEmpty();
-		HighlightedSource.Reset();
-		RefreshDescription();
+		// The close ends with the next tick: whoever is told can open this again, and Slate is still taking it apart. With its level going, there's
+		// no next tick for it, and it ends now.
+		StopPlaying();
+		if (IsLevelGoing(*this))
+		{
+			FinishClosing(/*bOpensAgain*/ false);
+		}
+		else
+		{
+			StartTicker();
+		}
 	}
 
 	Super::NativeDestruct();
@@ -362,14 +359,11 @@ void UModularActivatableWidget::SetPresenceBindingBound(bool bBound)
 
 void UModularActivatableWidget::SetPushedLayer(UCommonActivatableWidgetContainerBase* Layer)
 {
-	// Pushed afresh, such as a widget its layer reuses: whatever it was covered under before is over, and this opening starts afresh.
+	// Pushed afresh, such as a widget its layer reuses: whatever it was covered under before is over, and so is a close that still shows.
 	PushedLayer = Layer;
-	if (bCovered)
-	{
-		bCovered = false;
-		SetPauseRequested(false);
-		ForgetFocus();
-	}
+	const bool bWasCovered = bCovered;
+	CloseWhileCovered();
+	FinishClosing(/*bOpensAgain*/ !bWasCovered);
 }
 
 bool UModularActivatableWidget::IsCoveredOnLayer() const
@@ -425,15 +419,20 @@ void UModularActivatableWidget::RegisterConfirmAction()
 
 void UModularActivatableWidget::NativeOnActivated()
 {
+	// Opened again while its close still showed: that close is over, and what shows of it comes back in from there. Unless whoever was told of
+	// it closed this again.
+	FinishClosing(/*bOpensAgain*/ true);
+	if (!IsActivated())
+	{
+		return;
+	}
+
 	Super::NativeOnActivated();
 
 	// Shown again as the widget pushed over it on its layer went: it was only put aside, so it comes back as it was, without its opening.
 	const bool bUncovered = bCovered;
 	bCovered = false;
 
-	SetClosing(false);
-	AwaitedAnimation.Reset();
-	AfterClosing = TFunction<void()>();
 	SetPauseRequested(bPauseGame);
 	OpenedTime = FPlatformTime::Seconds();
 	OpenedFrame = GFrameCounter;
@@ -443,12 +442,13 @@ void UModularActivatableWidget::NativeOnActivated()
 		{
 			UGameplayStatics::PlaySound2D(this, OpenSound);
 		}
+		PlayOpening();
 
-		// From the start, as Common UI reuses widgets from however they last closed.
-		Reveal.PlayIn();
-		if (OpenAnimation)
+		// From here until Common UI gives it the input, no press reaches what's under it.
+		UModularUIHoldSubsystem* Holds = IsMenuOfItsOwn() ? UModularUIHoldSubsystem::Get(*this) : nullptr;
+		if (Holds)
 		{
-			PlayAnimation(OpenAnimation);
+			Holds->NoteMenuOpened(*this);
 		}
 	}
 	StartTicker();
@@ -461,14 +461,14 @@ void UModularActivatableWidget::NativeOnActivated()
 	// Covered, it took no input, so taking it again brings focus back too, should Common UI route input to it only later.
 	bLostInput = bUncovered;
 
-	// Back where focus was before it was covered, once that's drawn: Common UI gives focus there too, as Native Get Desired Focus Target
-	// answers with it, but before it may be drawn. Opening afresh, a menu without a Desired Focus Target starts on its first button, unless
-	// something has focus on it by then.
+	// Back where focus was before it was covered, once that's drawn: Common UI gives focus there too, as Find Focus Target answers with it,
+	// but before it may be drawn. Opening afresh, a menu without a Desired Focus Target starts on its first button, unless something has focus
+	// on it by then.
 	if (bUncovered)
 	{
 		ReturnFocusWhenDrawn(/*bOnlyIfLost*/ false);
 	}
-	else if (!GetDesiredFocusTarget())
+	else if (!FindFocusTarget())
 	{
 		ReturnFocusWhenDrawn(/*bOnlyIfLost*/ true);
 	}
@@ -579,7 +579,7 @@ UWidget* UModularActivatableWidget::GetFocusReturnTarget() const
 	{
 		return Remembered;
 	}
-	if (UWidget* Target = GetDesiredFocusTarget())
+	if (UWidget* Target = FindFocusTarget())
 	{
 		return Target;
 	}
@@ -600,6 +600,12 @@ UWidget* UModularActivatableWidget::GetRememberedFocusTarget() const
 
 UWidget* UModularActivatableWidget::NativeGetDesiredFocusTarget() const
 {
+	const TOptional<UWidget*> Kept = GetFocusKeptThroughInputChange();
+	return Kept.IsSet() ? Kept.GetValue() : FindFocusTarget();
+}
+
+UWidget* UModularActivatableWidget::FindFocusTarget() const
+{
 	// Common UI asks as this widget takes input again, such as once a dialog over it closes, and gives focus to the answer. That focus lands
 	// on this widget while it takes input, so it's remembered in turn: answered with the Blueprint's start, the start would replace where
 	// focus was, and focus would come back to the start. Focus is somewhere else then, on the dialog still or on nothing. Asked while focus
@@ -610,6 +616,38 @@ UWidget* UModularActivatableWidget::NativeGetDesiredFocusTarget() const
 		return Remembered;
 	}
 	return GetBlueprintFocusTarget();
+}
+
+TOptional<UWidget*> UModularActivatableWidget::GetFocusKeptThroughInputChange() const
+{
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer);
+	if (!CursorSubsystem || !CursorSubsystem->HasInputMethodJustChanged())
+	{
+		return TOptional<UWidget*>();
+	}
+
+	// Common UI asks only the innermost widget that's open, such as a page, while what's lit can be beside it, on the screen it's on.
+	const UModularActivatableWidget* Screen = this;
+	while (const UModularActivatableWidget* Enclosing = ModularUI::FindEnclosing<UModularActivatableWidget>(*Screen))
+	{
+		Screen = Enclosing;
+	}
+	if (ModularUI::GetFocusPlace(*Screen, LocalPlayer) != ModularUI::EFocusPlace::InsideWidget)
+	{
+		return TOptional<UWidget*>();
+	}
+
+	// Not on a page that the same press leaves for this one: what was lit there goes out of sight with it, or has already.
+	UWidget* Focused = ModularUI::FindFocusedWidgetIn(*Screen, LocalPlayer);
+	const UCommonActivatableWidget* FocusedPage = Focused ? ModularUI::FindEnclosing<UCommonActivatableWidget>(*Focused) : nullptr;
+	if (!Focused || (FocusedPage && !FocusedPage->IsActivated()))
+	{
+		return TOptional<UWidget*>();
+	}
+	const TSharedPtr<SWidget> FocusedSlate = Focused->GetCachedWidget();
+	const bool bTakesFocus = Focused != Screen && FocusedSlate && FocusedSlate->SupportsKeyboardFocus();
+	return TOptional<UWidget*>(bTakesFocus ? Focused : nullptr);
 }
 
 UWidget* UModularActivatableWidget::GetBlueprintFocusTarget() const
@@ -626,65 +664,61 @@ bool UModularActivatableWidget::IsHighlightShownOn(const UWidget& Widget) const
 void UModularActivatableWidget::NativeOnDeactivated()
 {
 	// Deactivated as a widget is pushed over it on its own layer, rather than closed: it's only put aside, so it keeps its pause request, where
-	// focus was and what it says, plays no sound, and comes back as it was. One that was closing as it was covered is closed.
-	const bool bWasClosing = bClosing;
-	bCovered = !bWasClosing && IsCoveredOnLayer();
+	// focus was and what it says, plays no sound, and comes back as it was.
+	bCovered = !bClosing && IsCoveredOnLayer();
 
 	StopKeepingFocus();
 	StopWatchingNavigationInput();
 	StopWatchingBoundActions();
 	RemoveInputGuard();
-
-	// The reveal stops where it got to: hidden after a close, and cut short by anything else, but shown in full while it's covered, as it
-	// comes back without its opening. The next opening starts it afresh.
-	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
-	TickHandle = FTSTicker::FDelegateHandle();
 	ModularUI::CancelCallWhenDrawn(DrawnHandle);
+
+	// Closed without Close Widget, such as with Close Widget Now: it goes at once.
+	const bool bAtOnce = !bCovered && !bClosing;
 	if (bCovered)
 	{
+		// Shown in full, as it comes back without its opening.
+		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+		TickHandle = FTSTicker::FDelegateHandle();
 		Reveal.Finish();
+		RefreshDescription();
 	}
 	else
 	{
-		Reveal.Stop();
-	}
-	if (const UWidgetAnimation* Awaited = AwaitedAnimation.Get())
-	{
-		StopAnimation(Awaited);
-	}
-	AwaitedAnimation.Reset();
-
-	// Closed some other way while closing, such as at once: what was to happen after the close doesn't.
-	SetClosing(false);
-	AfterClosing = TFunction<void()>();
-	if (!bCovered)
-	{
+		bClosing = true;
 		SetPauseRequested(false);
+		ForgetFocus();
+		UModularUIHoldSubsystem* Holds = IsMenuOfItsOwn() ? UModularUIHoldSubsystem::Get(*this) : nullptr;
+		if (Holds)
+		{
+			Holds->NoteMenuClosed();
+		}
 	}
-
-	// A close that played made its sound as it started.
-	if (!bWasClosing && !bCovered && CloseSound)
+	if (bAtOnce && CloseSound)
 	{
 		UGameplayStatics::PlaySound2D(this, CloseSound);
 	}
 
-	// Common UI reuses widgets, so what was said, highlighted and focused doesn't carry over to the next opening.
-	if (!bCovered)
-	{
-		SaidDescriptions.Reset();
-		HighlightedDescription = FText::GetEmpty();
-		HighlightedSource.Reset();
-		ForgetFocus();
-	}
-	RefreshDescription();
-
-	// What it uncovers under a still pointer looks hovered as it is.
+	// What it uncovers under a still pointer looks hovered as it is, and nothing on it does any more.
 	if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
 	{
 		CursorSubsystem->RefreshHoverUnderCursor();
 	}
 
 	Super::NativeOnDeactivated();
+
+	// Unless whoever was told opened it again. A page closes with its screen, and shows for as long as that does.
+	if (bAtOnce && !IsActivated())
+	{
+		if (UModularActivatableWidget* Screen = ModularUI::FindClosingMenu(*this))
+		{
+			Screen->ClosingPages.Add(this);
+		}
+		else
+		{
+			FinishClosing(/*bOpensAgain*/ false);
+		}
+	}
 }
 
 bool UModularActivatableWidget::NativeOnHandleBackAction()
@@ -694,7 +728,7 @@ bool UModularActivatableWidget::NativeOnHandleBackAction()
 		return Super::NativeOnHandleBackAction();
 	}
 
-	// Back closes it as the base class does, but once its close transition and animation end.
+	// Back closes it as the base class does, but with its close transition and animation.
 	if (!bClosing && !BP_OnHandleBackAction())
 	{
 		CloseWidget();
@@ -713,10 +747,13 @@ void UModularActivatableWidget::CloseWidgetThen(TFunction<void()>&& AfterClose, 
 	{
 		return;
 	}
-
-	// From here it takes no more input, and the world starts again, so it comes back while this goes.
-	SetClosing(true);
+	bClosing = true;
 	AfterClosing = MoveTemp(AfterClose);
+
+	// Where it's drawn is found while it still is, on its layer.
+	const TSharedRef<FModularUIClosingPicture> Picture = MakeShared<FModularUIClosingPicture>(*this);
+
+	// The world starts again, so it comes back while this goes.
 	ModularUI::CancelCallWhenDrawn(DrawnHandle);
 	SetPauseRequested(false);
 	if (CloseSound && bPlayCloseSound)
@@ -733,37 +770,40 @@ void UModularActivatableWidget::CloseWidgetThen(TFunction<void()>&& AfterClose, 
 		Reveal.PlayOut(CloseTransition);
 	}
 
-	// Close Animation, or else Open Animation going back from wherever it got to.
-	if (CloseAnimation)
+	// Close Animation, or else Open Animation going back. Either turns round where it is, should it still play from the opening.
+	UWidgetAnimation* Closing = CloseAnimation ? CloseAnimation.Get() : bCloseReversesOpen ? OpenAnimation.Get() : nullptr;
+	AwaitedAnimation = Closing;
+	if (Closing && IsAnimationPlaying(Closing))
 	{
-		AwaitedAnimation = CloseAnimation.Get();
+		ReverseAnimation(Closing);
+	}
+	else if (CloseAnimation)
+	{
 		PlayAnimation(CloseAnimation);
 	}
-	else if (OpenAnimation && bCloseReversesOpen)
+	else if (Closing)
 	{
-		AwaitedAnimation = OpenAnimation.Get();
-		if (IsAnimationPlaying(OpenAnimation))
-		{
-			ReverseAnimation(OpenAnimation);
-		}
-		else
-		{
-			PlayAnimationReverse(OpenAnimation);
-		}
+		PlayAnimationReverse(Closing);
 	}
 
 	NativeOnCloseStarted();
 	OnCloseStarted();
 
-	// Nothing on it takes the pointer any more, so what was hovered under a still pointer stops looking it.
-	if (UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer()))
+	// Closed for everything but the eye: from here on, what's under it has the input, the focus and the pointer, and only the rest of the close
+	// still shows. Unless whoever was told opened it again, or closed it at once.
+	DeactivateWidget();
+	if (bClosing && !IsActivated() && !ClosingPicture)
 	{
-		CursorSubsystem->RefreshHoverUnderCursor();
+		if (IsPlaying() && Picture->Show())
+		{
+			ClosingPicture = Picture;
+			StartTicker();
+		}
+		else
+		{
+			FinishClosing(/*bOpensAgain*/ false);
+		}
 	}
-
-	// At once, when there's nothing to play.
-	StartTicker();
-	FinishClosingWhenDone();
 }
 
 void UModularActivatableWidget::CloseWidgetNow()
@@ -772,6 +812,7 @@ void UModularActivatableWidget::CloseWidgetNow()
 	{
 		DeactivateWidget();
 	}
+	FinishClosing(/*bOpensAgain*/ false);
 }
 
 void UModularActivatableWidget::FocusWhenDrawn(UWidget* Target)
@@ -959,7 +1000,7 @@ void UModularActivatableWidget::MoveHighlightToStillPointerWhenDrawn()
 	}));
 }
 
-void UModularActivatableWidget::GiveFocusTo(UWidget& Target)
+void UModularActivatableWidget::GiveFocusTo(UWidget& Target) const
 {
 	// The very Slate widget that had focus inside the remembered widget, such as a slider inside a row, while it's still drawn inside it.
 	const TSharedPtr<SWidget> Exact = &Target == RememberedFocus.Get() ? RememberedFocusSlate.Pin() : TSharedPtr<SWidget>();
@@ -978,17 +1019,11 @@ void UModularActivatableWidget::GiveFocusTo(UWidget& Target)
 
 bool UModularActivatableWidget::ShouldKeepFocusNow() const
 {
-	// A closing widget takes no focus back.
-	return ModularUI::ShouldMenuKeepFocus(KeepsFocusWhileOpen(), bClosing, /*bThroughPress*/ false);
-}
-
-bool UModularActivatableWidget::KeepsFocusWhileOpen() const
-{
 	// With Always Show Highlight on, every menu keeps its focus, so one highlight always shows, whatever Keep Focus says. Never while the game
 	// takes input too, so focus isn't taken from the game viewport during play. Only while this takes input, so a widget under a dialog leaves
 	// focus to the dialog, and only for the outermost of widgets placed one inside another, which keeps it for both.
 	const bool bKeeps = bKeepFocus || GetDefault<UModularUISettings>()->bAlwaysShowHighlight;
-	return bKeeps && IsActivated() && IsMenuNow() && IsTakingInput() && !LeavesFocusToEnclosing();
+	return bKeeps && IsActivated() && !bClosing && IsMenuNow() && IsTakingInput() && !LeavesFocusToEnclosing();
 }
 
 bool UModularActivatableWidget::LeavesFocusToEnclosing() const
@@ -1045,6 +1080,17 @@ bool UModularActivatableWidget::TakesFocusBackFrom(const FWidgetPath& NewFocusPa
 bool UModularActivatableWidget::IsReturningFocus() const
 {
 	return FocusCheckHandle.IsValid() || FocusReturnHandle.IsValid() || StillPointerHandle.IsValid();
+}
+
+bool UModularActivatableWidget::TakeFocusBackNow() const
+{
+	UWidget* Target = ShouldKeepFocusNow() && HasLostFocus() ? GetFocusReturnTarget() : nullptr;
+	if (!Target || Target == this || !ModularUI::IsWidgetDrawn(*Target))
+	{
+		return false;
+	}
+	GiveFocusTo(*Target);
+	return true;
 }
 
 // Input: Common UI routes input only to the widgets under nothing modal, and says when that changes. As this widget takes input again, such as
@@ -1204,6 +1250,12 @@ FText UModularActivatableWidget::GetDescriptionOf(const UWidget& Widget) const
 
 void UModularActivatableWidget::RefreshDescription()
 {
+	// What still shows of a close goes on saying what it said.
+	if (bClosing)
+	{
+		return;
+	}
+
 	// What's said on a source's behalf, the newest first, while its source is still there; then what this widget asks of the player; then
 	// what's highlighted, while it's still there; then the default.
 	SaidDescriptions.RemoveAll([](const FSaidDescription& Said) { return !Said.Source.IsValid(); });
@@ -1243,93 +1295,132 @@ void UModularActivatableWidget::SetTransitionOrigin(const FVector2D& Away, const
 	Reveal.SetOrigin(Away, Corner);
 }
 
+void UModularActivatableWidget::PlayOpening()
+{
+	// From the start, as Common UI reuses widgets from however they last closed; or from how it looks now, should its close still play.
+	Reveal.PlayIn();
+
+	const UWidgetAnimation* Closing = AwaitedAnimation.Get();
+	AwaitedAnimation.Reset();
+	if (Closing && IsAnimationPlaying(Closing))
+	{
+		ReverseAnimation(Closing);
+	}
+	else if (OpenAnimation)
+	{
+		PlayAnimation(OpenAnimation);
+	}
+}
+
 void UModularActivatableWidget::StartTicker()
 {
-	if (TickHandle.IsValid() || (!Reveal.IsPlaying() && !AwaitedAnimation.IsValid()))
+	if (TickHandle.IsValid() || (!IsPlaying() && !bClosing))
 	{
 		return;
 	}
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
 	{
-		const bool bRevealing = Reveal.Advance(DeltaTime);
+		Reveal.Advance(DeltaTime);
 		const UWidgetAnimation* Awaited = AwaitedAnimation.Get();
 		if (Awaited && !IsAnimationPlaying(Awaited))
 		{
 			AwaitedAnimation.Reset();
 		}
-		if (bRevealing || AwaitedAnimation.IsValid())
+		if (IsPlaying())
 		{
 			return true;
 		}
 
-		// Cleared before the close finishes, as finishing it can open this again, with a ticker of its own.
+		// Cleared before the close ends, as its end can open this again, with a ticker of its own.
 		TickHandle = FTSTicker::FDelegateHandle();
-		FinishClosingWhenDone();
+		FinishClosing(/*bOpensAgain*/ false);
 		return false;
 	}));
 }
 
-void UModularActivatableWidget::FinishClosingWhenDone()
+void UModularActivatableWidget::StopPlaying()
 {
-	if (bClosing && !Reveal.IsPlaying() && !AwaitedAnimation.IsValid())
+	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
+	TickHandle = FTSTicker::FDelegateHandle();
+	Reveal.Stop();
+	if (const UWidgetAnimation* Awaited = AwaitedAnimation.Get())
 	{
-		FinishClosing();
+		StopAnimation(Awaited);
 	}
+	AwaitedAnimation.Reset();
 }
 
-void UModularActivatableWidget::FinishClosing()
+bool UModularActivatableWidget::IsPlaying() const
 {
-	// Deactivating forgets what was to happen after, so it's taken first.
-	TFunction<void()> AfterClose = MoveTemp(AfterClosing);
+	return Reveal.IsPlaying() || AwaitedAnimation.IsValid();
+}
+
+void UModularActivatableWidget::FinishClosing(bool bOpensAgain)
+{
+	if (!bClosing)
+	{
+		return;
+	}
+	bClosing = false;
+	if (!bOpensAgain)
+	{
+		StopPlaying();
+	}
+
+	// What draws it goes once this is over, unless Common UI is about to draw it again: then it lasts until that has it.
+	const TSharedPtr<FModularUIClosingPicture> Picture = MoveTemp(ClosingPicture);
+	ClosingPicture.Reset();
+	const TSharedPtr<SWidget> Drawn = Picture ? Picture->Remove() : TSharedPtr<SWidget>();
+	if (bOpensAgain && Drawn)
+	{
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Kept = Drawn](float) mutable
+		{
+			Kept.Reset();
+			return false;
+		}));
+	}
+
+	// Common UI reuses widgets, so what was said on it doesn't carry over to the next opening. Neither does what was highlighted, unless it
+	// opens again while that still shows: what was lit stays lit until focus lands on it again, so it stays described too.
+	SaidDescriptions.Reset();
+	if (!bOpensAgain)
+	{
+		HighlightedDescription = FText::GetEmpty();
+		HighlightedSource.Reset();
+	}
+	RefreshDescription();
+
+	// Last, as what's told, or what was to happen after, can open it again: first its pages, which closed with it. A close cut short still does
+	// what was to happen after it, unless its level is going.
+	const TFunction<void()> AfterClose = MoveTemp(AfterClosing);
 	AfterClosing = TFunction<void()>();
-	DeactivateWidget();
-	if (AfterClose)
+	const TArray<TWeakObjectPtr<UModularActivatableWidget>> Pages = MoveTemp(ClosingPages);
+	ClosingPages.Reset();
+	for (const TWeakObjectPtr<UModularActivatableWidget>& Page : Pages)
+	{
+		if (UModularActivatableWidget* Closed = Page.Get())
+		{
+			Closed->FinishClosing(bOpensAgain);
+		}
+	}
+	NativeOnClosed();
+	OnClosed();
+	if (AfterClose && !IsLevelGoing(*this))
 	{
 		AfterClose();
 	}
 }
 
-void UModularActivatableWidget::SetClosing(bool bInClosing)
+void UModularActivatableWidget::CloseWhileCovered()
 {
-	if (bClosing == bInClosing)
+	if (bCovered)
 	{
-		return;
+		bCovered = false;
+		bClosing = true;
+		SetPauseRequested(false);
+		ForgetFocus();
 	}
-	bClosing = bInClosing;
-
-	// While it closes, nothing on it takes the pointer, so nothing under the cursor lights or sounds, while the widget itself still keeps the
-	// pointer from whatever is under it. Presses still find it on their way, so its preview keeps them from everything on it.
-	UWidget* Content = WidgetTree ? WidgetTree->RootWidget.Get() : nullptr;
-	if (bClosing)
-	{
-		// Only while it's shown: a widget something hid or collapsed stays out of sight as it closes.
-		const ESlateVisibility OwnVisibility = GetVisibility();
-		if (OwnVisibility == ESlateVisibility::SelfHitTestInvisible || OwnVisibility == ESlateVisibility::HitTestInvisible)
-		{
-			VisibilityBeforeClosing = OwnVisibility;
-			SetVisibility(ESlateVisibility::Visible);
-		}
-		const bool bContentHitTestable = Content && (Content->GetVisibility() == ESlateVisibility::Visible || Content->GetVisibility() == ESlateVisibility::SelfHitTestInvisible);
-		if (bContentHitTestable)
-		{
-			ContentVisibilityBeforeClosing = Content->GetVisibility();
-			Content->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-		return;
-	}
-
-	// As it was, unless something else changed it meanwhile, such as On Close Started.
-	if (VisibilityBeforeClosing.IsSet() && GetVisibility() == ESlateVisibility::Visible)
-	{
-		SetVisibility(VisibilityBeforeClosing.GetValue());
-	}
-	if (ContentVisibilityBeforeClosing.IsSet() && Content && Content->GetVisibility() == ESlateVisibility::HitTestInvisible)
-	{
-		Content->SetVisibility(ContentVisibilityBeforeClosing.GetValue());
-	}
-	VisibilityBeforeClosing.Reset();
-	ContentVisibilityBeforeClosing.Reset();
 }
 
 void UModularActivatableWidget::AddInputGuard()
@@ -1376,14 +1467,10 @@ void UModularActivatableWidget::SetPauseRequested(bool bRequested)
 
 FReply UModularActivatableWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	// It sees a press before anything on it does, so while it's closing, nothing on it can be pressed, nor anything it keeps presses from now.
-	// Double-clicks have no preview: the input guard keeps those from it.
-	if (bClosing)
-	{
-		// The press moves no focus either, so what was lit stays lit until the widget has gone.
-		return KeepFocusThroughPress(FReply::Handled(), InMouseEvent);
-	}
-	if (KeepsPressFromContent(InMouseEvent))
+	// It sees a press before anything on it does, so nothing it keeps presses from now can be pressed, nor anything on it in the rest of the
+	// frame it closed in, while what's under the cursor is still found from the last one drawn. Double-clicks have no preview: the input guard
+	// keeps those from it.
+	if (bClosing || KeepsPressFromContent(InMouseEvent))
 	{
 		return FReply::Handled();
 	}
@@ -1392,7 +1479,8 @@ FReply UModularActivatableWidget::NativeOnPreviewMouseButtonDown(const FGeometry
 
 FReply UModularActivatableWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	// It sees a key before anything on it does, so Accept can be kept from a button that isn't the highlight.
+	// It sees a key before anything on it does, so Accept can be kept from a button that isn't the highlight. And focus is still on it in the
+	// rest of the frame it closed in.
 	if (bClosing || IsAcceptWithoutHighlight(InKeyEvent))
 	{
 		return FReply::Handled();
@@ -1470,6 +1558,11 @@ void UModularActivatableWidget::MoveHighlightToPointer(const FPointerEvent& Mous
 bool UModularActivatableWidget::TakesPointerFocus() const
 {
 	return IsMenuNow();
+}
+
+bool UModularActivatableWidget::IsMenuOfItsOwn() const
+{
+	return InputConfig == EModularUIInputMode::Menu || (IsMenuNow() && !ModularUI::FindEnclosing<UModularActivatableWidget>(*this));
 }
 
 bool UModularActivatableWidget::IsMenuNow() const
@@ -1556,8 +1649,8 @@ void UModularActivatableWidget::HandleGameWindowActiveChanged(bool bActive)
 
 // Extra Back Keys: a press reaches here, after whatever is under the cursor or has focus, only when nothing on this widget used it, so a
 // widget's own use of the key, such as a quick slot clearing on a right-click, wins, and only a press nothing used goes Back. A press that
-// stays here keeps focus where it is, as Keep Focus would give it back anyway, and so does one that goes Back and starts the widget's close,
-// so what was lit stays lit as the widget goes.
+// stays here keeps focus where it is, as Keep Focus would give it back anyway, and so does one that goes Back and closes the widget, so what
+// was lit stays lit as the widget goes.
 FReply UModularActivatableWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	const FReply Reply = GoBackForUnusedPress(Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent), InMouseEvent.GetEffectingButton());
@@ -1588,11 +1681,10 @@ FReply UModularActivatableWidget::GoBackForUnusedPress(const FReply& Reply, cons
 
 FReply UModularActivatableWidget::KeepFocusThroughPress(const FReply& Reply, const FPointerEvent& Press) const
 {
-	// A press that gives focus to something, such as a text box, moves it there, and one that clears focus clears it. While the widget
-	// closes, the press that closes it included, focus stays where it is, as it does when a key closes the widget; once it has closed, as it
-	// has after a close with nothing to play, it's no longer open and nothing is kept.
-	if (Reply.GetUserFocusRecepient().IsValid() || Reply.ShouldReleaseUserFocus()
-		|| !ModularUI::ShouldMenuKeepFocus(KeepsFocusWhileOpen(), bClosing, /*bThroughPress*/ true))
+	// A press that gives focus to something, such as a text box, moves it there, and one that clears focus clears it. One that closed the
+	// widget leaves focus where it is, as a key that closes it does, until Common UI gives it to what's under the widget, at the end of this
+	// frame: given to what's under the cursor now, that would light up for the one frame. A widget that closed at once keeps nothing.
+	if (Reply.GetUserFocusRecepient().IsValid() || Reply.ShouldReleaseUserFocus() || (!bClosing && !ShouldKeepFocusNow()))
 	{
 		return Reply;
 	}

@@ -476,6 +476,32 @@ void FModularUIRevealSpec::Define()
 		TestFalse(TEXT("Everything is back a frame later"), Step());
 		TestEqual(TEXT("The panel is hidden again"), Panel->GetRenderOpacity(), 0.0f, 0.01f);
 	});
+
+	It("turns every part round at once when it plays in again on the way back", [this]()
+	{
+		Reveal.PlayIn();
+		while (Step())
+		{
+		}
+		Reveal.ReverseIn();
+		Step();
+		Step();
+		TestEqual(TEXT("The panel is on its way back"), Panel->GetRenderOpacity(), 0.6f, 0.01f);
+		TestEqual(TEXT("So is the title"), Title->GetRenderOpacity(), 0.6f, 0.01f);
+
+		Reveal.PlayIn();
+		TestEqual(TEXT("The panel stays as it looks"), Panel->GetRenderOpacity(), 0.6f, 0.01f);
+		TestEqual(TEXT("So does the title"), Title->GetRenderOpacity(), 0.6f, 0.01f);
+		Step();
+		TestTrue(TEXT("The panel comes in from there"), Panel->GetRenderOpacity() > 0.61f);
+		TestTrue(TEXT("So does the title, without its delay"), Title->GetRenderOpacity() > 0.61f);
+
+		while (Step())
+		{
+		}
+		TestEqual(TEXT("The panel ends shown"), Panel->GetRenderOpacity(), 1.0f, 0.01f);
+		TestEqual(TEXT("The title ends shown"), Title->GetRenderOpacity(), 1.0f, 0.01f);
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

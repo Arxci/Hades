@@ -420,7 +420,7 @@ void UInventoryShortcutMenuWidget::HandleSlotKey(int32 SlotIndex)
 	}
 }
 
-UWidget* UInventoryShortcutMenuWidget::NativeGetDesiredFocusTarget() const
+UWidget* UInventoryShortcutMenuWidget::FindFocusTarget() const
 {
 	// Until the player moves the highlight, and unless a prompt asks or Blueprint says otherwise: the slot the item is on, or the first.
 	UCommonButtonBase* Highlighted = GetHighlightedEntry();
@@ -442,7 +442,7 @@ UWidget* UInventoryShortcutMenuWidget::NativeGetDesiredFocusTarget() const
 			}
 		}
 	}
-	return Super::NativeGetDesiredFocusTarget();
+	return Super::FindFocusTarget();
 }
 
 UInventoryShortcutMenuEntry* UInventoryShortcutMenuWidget::GetSlotEntry(int32 SlotIndex) const

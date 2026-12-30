@@ -33,7 +33,8 @@ enum class EInventoryMenuActionTiming : uint8
 	AsMenuCloses,
 	/**
 	 * Once the menu has closed, after its close transition and Close Animation, so nothing the action shows overlaps the menu. The longer
-	 * the close, the later the action.
+	 * the close, the later the action. It runs sooner when the close is cut short, such as by the player closing the screen, or opening the
+	 * menu of another item, before that.
 	 */
 	AfterMenuCloses
 };
@@ -118,6 +119,7 @@ protected:
 	//~ End UCommonActivatableWidget Interface
 
 	//~ Begin UModularActivatableWidget Interface
+	virtual void NativeOnClosed() override;
 	virtual void NativeOnOpeningDoubleClick(const FPointerEvent& MouseEvent) override;
 	//~ End UModularActivatableWidget Interface
 
@@ -203,8 +205,9 @@ private:
 	/** Closes the menu once its item is gone, such as used up, or destroyed by a game that keeps running behind the menu. */
 	void HandleRegistryChanged(const FInventoryChangeSet& Changes);
 
-	/** Follows the screen, so the menu closes with it. Only while the menu is open. */
+	/** Follows the screen, so the menu closes with it. Only while the menu is open, or its close still shows. */
 	void BindScreen(UInventoryScreenWidget* NewScreen);
+	void StopFollowingScreen();
 	void HandleScreenDeactivated();
 
 	// Actions

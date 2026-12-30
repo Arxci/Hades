@@ -238,7 +238,8 @@ void UModularTabListWidget::HandleTabSelected(FName TabId)
 		{
 			return;
 		}
-		if (UWidget* Target = bFocusPages ? FindFocusTarget(TabId, Shown) : nullptr)
+		// On a screen that has closed meanwhile, the page is only drawn for as long as the close shows. Focus stays with what's under the screen.
+		if (UWidget* Target = bFocusPages && !ModularUI::FindClosingMenu(*this) ? FindFocusTarget(TabId, Shown) : nullptr)
 		{
 			Target->SetFocus();
 		}
@@ -271,6 +272,11 @@ UWidget* UModularTabListWidget::FindFocusTarget(FName TabId, UWidget& Page) cons
 		return Named;
 	}
 
+	// A Modular Activatable Widget says itself where it starts: Get Desired Focus Target can be what's lit beside it, as Common UI asks.
+	if (const UModularActivatableWidget* ModularPage = Cast<UModularActivatableWidget>(&Page))
+	{
+		return ModularPage->FindFocusTarget();
+	}
 	const UCommonActivatableWidget* ActivatablePage = Cast<UCommonActivatableWidget>(&Page);
 	return ActivatablePage ? ActivatablePage->GetDesiredFocusTarget() : nullptr;
 }

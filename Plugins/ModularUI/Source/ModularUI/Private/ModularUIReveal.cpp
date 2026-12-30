@@ -69,7 +69,7 @@ void FModularUIReveal::PlayIn()
 {
 	for (FPart& Part : Parts)
 	{
-		Part.Player.PlayIn(Part.Transition);
+		Part.Player.PlayIn(Part.Transition, /*bFromHere*/ Part.Player.IsGoingOut());
 	}
 }
 

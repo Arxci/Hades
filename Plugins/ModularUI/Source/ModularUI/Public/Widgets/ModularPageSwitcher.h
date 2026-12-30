@@ -17,8 +17,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FModularPageChangingSignature, UWidget* /*L
 /**
  * The pages of a screen, such as the pages of a tab list: it changes page at once, and brings the new page in with Page Transition, a quick
  * fade and a short slide from the side it comes from, as console games turn the pages of their menus. The transition plays in real time,
- * from the core ticker, so it plays while the game is paused, and the page coming in takes no clicks or hover until it's in, so nothing it
- * slides under a still cursor lights up on the way.
+ * from the core ticker, so it plays while the game is paused, and the page coming in takes no clicks or hover from the mouse until it's in,
+ * so nothing it slides under a still cursor lights up on the way. The keys and a gamepad reach it at once.
  * It's a Common Activatable Widget Switcher, so pages that are activatable widgets are activated as they show, and it links to a tab list as
  * any Common Animated Switcher does. Without a Page Transition, it changes pages with the switcher transition under Transition instead.
  */
@@ -74,7 +74,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Page Transition")
 	TEnumAsByte<EOrientation> PageOrder = Orient_Horizontal;
 
-	/** The page coming in takes no clicks or hover until its transition ends, so the cursor doesn't light up what slides under it. */
+	/**
+	 * The page coming in takes no clicks or hover from the mouse until its transition ends, so the cursor doesn't light up what slides under
+	 * it. The keys and a gamepad reach the page at once, either way.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Page Transition")
 	bool bBlockInputWhileShowing = true;
 
@@ -87,17 +90,22 @@ private:
 
 	void StartPageTransition(UWidget& Page, int32 Direction);
 
-	/** Ends a transition still playing where it ends, and gives the page its input back. With bNotify, On Page Shown says so. */
+	/** Ends a transition still playing where it ends, and lets the mouse reach the page. With bNotify, On Page Shown says so. */
 	void FinishPageTransition(bool bNotify);
+
+	/**
+	 * While a page comes in, the visibility of the switcher's input guard, which lies over the pages and takes the mouse's clicks and hover:
+	 * there while the player points. While they step, the hidden cursor is on the highlight, where a gamepad's Accept presses.
+	 */
+	EVisibility GetPageGuardVisibility() const;
 
 	bool UsesPageTransition() const { return PageTransition.HasEffect(); }
 
 	FModularUITransitionPlayer Player;
 	FTSTicker::FDelegateHandle TickHandle;
 
-	/** The page coming in, and its visibility, which it gets back once it's in. */
+	/** The page coming in. */
 	TWeakObjectPtr<UWidget> ShowingPage;
-	ESlateVisibility ShowingPageVisibility = ESlateVisibility::SelfHitTestInvisible;
 
 	/** The page index shown, once it has changed. Until then, the switcher's own. */
 	int32 ShownIndex = INDEX_NONE;

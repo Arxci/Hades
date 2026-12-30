@@ -358,7 +358,7 @@ UCommonButtonBase* UModularContextMenuWidget::AddEntry(const FModularMenuEntry& 
 		PlaceMenu();
 		if (!HighlightedEntry.IsValid())
 		{
-			HighlightEntry(Cast<UCommonButtonBase>(GetDesiredFocusTarget()), /*bFocus*/ false);
+			HighlightEntry(Cast<UCommonButtonBase>(FindFocusTarget()), /*bFocus*/ false);
 			FocusDesiredTarget();
 		}
 	}
@@ -418,7 +418,7 @@ void UModularContextMenuWidget::HandleMadeEntryClicked(int32 Index)
 
 void UModularContextMenuWidget::ChooseEntry(FName EntryId, int32 Count, bool bKeepsMenuOpen)
 {
-	// The menu starts to close first, so it takes no more input, and a menu opened for the entry in the same stack replaces it at once.
+	// The menu closes first, so it takes no more input, and a menu opened for the entry has it at once, over what still shows of this one.
 	if (!bKeepsMenuOpen)
 	{
 		CloseMenu();
@@ -462,7 +462,7 @@ void UModularContextMenuWidget::NativeOnActivated()
 	// The first entry is highlighted at once, and takes focus once the menu is laid out: Common UI focuses it as the menu activates, but
 	// that can be before the menu was ever drawn, when it can't take focus yet. A menu shown again from under another keeps its entry,
 	// highlighted afresh so its description shows again.
-	UCommonButtonBase* Entry = Cast<UCommonButtonBase>(GetDesiredFocusTarget());
+	UCommonButtonBase* Entry = Cast<UCommonButtonBase>(FindFocusTarget());
 	FocusedEntry = Cast<UCommonButtonBase>(ModularUI::FindFocusedWidgetIn(*this, GetOwningLocalPlayer()));
 	ClearHighlight();
 	HighlightEntry(Entry, /*bFocus*/ false);
@@ -488,7 +488,6 @@ void UModularContextMenuWidget::NativeOnDeactivated()
 		Dialog->CloseWidgetNow();
 	}
 	bPrompting = false;
-	HidePrompt();
 
 	// Anchored afresh the next time it opens, and highlighted afresh on its first entry, as Common UI may reuse this widget for the next menu
 	// of its class, unless a widget pushed over it on its layer only covers it, as it shows again where it was, on the entry it had. The base
@@ -497,13 +496,27 @@ void UModularContextMenuWidget::NativeOnDeactivated()
 	{
 		bHasAnchor = false;
 		AnchorWidget.Reset();
+		PromptEntry.Reset();
 		ClearHighlight();
+	}
+	else
+	{
+		// Back on its entries as it shows again.
+		HidePrompt();
 	}
 
 	Super::NativeOnDeactivated();
 }
 
-UWidget* UModularContextMenuWidget::NativeGetDesiredFocusTarget() const
+void UModularContextMenuWidget::NativeOnClosed()
+{
+	// Its entries take their place again only now, so a menu that closed for a prompt's answer goes with the question.
+	HidePrompt();
+
+	Super::NativeOnClosed();
+}
+
+UWidget* UModularContextMenuWidget::FindFocusTarget() const
 {
 	// What the Blueprint says, then the menu's own start. The menu keeps where its highlight was itself, below, so it doesn't ask the base
 	// class, which would answer with the widget that had focus last.
@@ -552,7 +565,7 @@ bool UModularContextMenuWidget::NativeOnHandleBackAction()
 		return Super::NativeOnHandleBackAction();
 	}
 
-	// Back answers a prompt first, then closes the menu, as the base does, after its close transition and Close Animation.
+	// Back answers a prompt first, then closes the menu, as the base does, with its close transition and Close Animation.
 	if (!IsClosing() && bPrompting)
 	{
 		CancelPrompt();
@@ -830,7 +843,7 @@ void UModularContextMenuWidget::FocusDesiredTarget()
 	// Chosen once it's drawn rather than now, as what shows can still change this frame, such as entries listed again.
 	CallWhenDrawn(MenuPanel.Get(), [this](UWidget&)
 	{
-		if (UWidget* Target = GetDesiredFocusTarget())
+		if (UWidget* Target = FindFocusTarget())
 		{
 			Target->SetFocus();
 		}
@@ -1017,7 +1030,7 @@ void UModularContextMenuWidget::HandleConfirmAction()
 	{
 		return;
 	}
-	if (UWidget* Target = GetDesiredFocusTarget())
+	if (UWidget* Target = FindFocusTarget())
 	{
 		Target->SetFocus();
 	}
@@ -1131,7 +1144,7 @@ void UModularContextMenuWidget::ShowPromptHere(const FModularPromptRequest& Requ
 
 	// Where the prompt starts is highlighted at once, as the menu's first entry is as it opens, and takes focus once it's laid out. The entry
 	// just picked was under the cursor as its panel went, so it's told it no longer is.
-	HighlightEntry(Cast<UCommonButtonBase>(GetDesiredFocusTarget()), /*bFocus*/ false);
+	HighlightEntry(Cast<UCommonButtonBase>(FindFocusTarget()), /*bFocus*/ false);
 	FocusDesiredTarget();
 	RefreshHoverUnderCursor(GetOwningLocalPlayer());
 
@@ -1190,7 +1203,7 @@ void UModularContextMenuWidget::RestoreHighlightAfterPrompt()
 	else if (!HighlightedEntry.IsValid() || IsPromptButton(HighlightedEntry.Get()))
 	{
 		ClearHighlight();
-		HighlightEntry(Cast<UCommonButtonBase>(GetDesiredFocusTarget()), /*bFocus*/ false);
+		HighlightEntry(Cast<UCommonButtonBase>(FindFocusTarget()), /*bFocus*/ false);
 	}
 }
 

@@ -191,6 +191,10 @@ class MODULARINVENTORYUI_API UInventoryShortcutMenuWidget : public UInventoryIte
 	GENERATED_BODY()
 
 public:
+	//~ Begin UModularActivatableWidget Interface
+	virtual UWidget* FindFocusTarget() const override;
+	//~ End UModularActivatableWidget Interface
+
 	/** Whether a shortcut slot takes the item, or it's on one already, or it has an action to list. */
 	virtual bool CanOpenFor(const FInventoryItemActionContext& Context) const override;
 
@@ -212,7 +216,6 @@ protected:
 
 	//~ Begin UCommonActivatableWidget Interface
 	virtual void NativeOnActivated() override;
-	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	//~ End UCommonActivatableWidget Interface
 
 	//~ Begin UModularContextMenuWidget Interface

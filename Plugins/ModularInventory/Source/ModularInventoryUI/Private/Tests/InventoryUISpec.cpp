@@ -4,8 +4,12 @@
 
 #include "Components/Image.h"
 #include "Engine/DataTable.h"
+#include "Engine/Engine.h"
+#include "Engine/LocalPlayer.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
+
+#include "InventoryUISubsystem.h"
 
 BEGIN_DEFINE_SPEC(FInventoryUISpec, "ModularInventory.UI", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	/** Compares cells by their text, so a failure says which cell it got. */
@@ -42,6 +46,12 @@ BEGIN_DEFINE_SPEC(FInventoryUISpec, "ModularInventory.UI", EAutomationTestFlags:
 	static UObject& MakeSpot()
 	{
 		return *NewObject<UImage>(GetTransientPackage());
+	}
+
+	/** The interaction of a player with no inventory. A spot can stand for a screen that uses it, as only which one it is counts there too. */
+	static UInventoryUISubsystem& MakeInteraction()
+	{
+		return *NewObject<UInventoryUISubsystem>(NewObject<ULocalPlayer>(GEngine));
 	}
 
 	/**
@@ -1048,6 +1058,55 @@ void FInventoryUISpec::Define()
 			TestStep(TEXT("Down, Stop"), Grid, FIntPoint(1, 1), EUINavigation::Down, EInventoryHeldItemStep::Stop);
 			Grid.Edge = EModelEdge::Leave;
 			TestStep(TEXT("Right, Leave"), Grid, FIntPoint(1, 1), EUINavigation::Right, EInventoryHeldItemStep::Leave);
+		});
+	});
+
+	Describe("The interaction inventory screens share, such as the selected item", [this]()
+	{
+		It("is dropped once the screen that has it is done with it", [this]()
+		{
+			UInventoryUISubsystem& Interaction = MakeInteraction();
+			const UObject& Bag = MakeSpot();
+			Interaction.SetSelectedItem(FInventoryItemHandle(1, 1));
+			Interaction.BeginInteraction(Bag);
+			TestTrue(TEXT("As the bag opens, what the game selected before stays"), Interaction.GetSelectedItem() == FInventoryItemHandle(1, 1));
+			Interaction.EndInteraction(Bag);
+			TestFalse(TEXT("Once the bag is gone, an item is selected"), Interaction.GetSelectedItem().IsSet());
+		});
+
+		It("goes to a screen that opens while the one before it still shows, empty, and stays with it as that one goes", [this]()
+		{
+			UInventoryUISubsystem& Interaction = MakeInteraction();
+			const UObject& Bag = MakeSpot();
+			const UObject& Box = MakeSpot();
+			Interaction.BeginInteraction(Bag);
+			Interaction.SetSelectedItem(FInventoryItemHandle(1, 1));
+			Interaction.BeginInteraction(Box);
+			TestFalse(TEXT("As the box opens, the bag's item is still selected"), Interaction.GetSelectedItem().IsSet());
+			Interaction.SetSelectedItem(FInventoryItemHandle(2, 1));
+			Interaction.EndInteraction(Bag);
+			TestTrue(TEXT("Once the bag is gone, the box's item stays selected"), Interaction.GetSelectedItem() == FInventoryItemHandle(2, 1));
+		});
+
+		It("stays as it is for a screen that has it already", [this]()
+		{
+			UInventoryUISubsystem& Interaction = MakeInteraction();
+			const UObject& Bag = MakeSpot();
+			Interaction.BeginInteraction(Bag);
+			Interaction.SetSelectedItem(FInventoryItemHandle(1, 1));
+			Interaction.BeginInteraction(Bag);
+			TestTrue(TEXT("Its item stays selected"), Interaction.GetSelectedItem() == FInventoryItemHandle(1, 1));
+		});
+
+		It("is over again as a screen that had it last goes, such as after an action on it that ended late and chose an item", [this]()
+		{
+			UInventoryUISubsystem& Interaction = MakeInteraction();
+			const UObject& Bag = MakeSpot();
+			Interaction.BeginInteraction(Bag);
+			Interaction.EndInteraction(Bag);
+			Interaction.SetSelectedItem(FInventoryItemHandle(1, 1));
+			Interaction.EndInteraction(Bag);
+			TestFalse(TEXT("The item is still selected"), Interaction.GetSelectedItem().IsSet());
 		});
 	});
 

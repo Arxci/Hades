@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "Framework/Views/TableViewMetadata.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Input/CommonUIActionRouterBase.h"
@@ -23,6 +24,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Views/ITableRow.h"
 
 #include "ModularActivatableWidget.h"
 #include "ModularUI.h"
@@ -586,6 +588,41 @@ ModularUI::EFocusPlace ModularUI::GetFocusPlace(const UWidget& Widget, const ULo
 	return GetFocusPlaceOutside(FocusPath);
 }
 
+bool ModularUI::FindCursorTarget(const ULocalPlayer* LocalPlayer, TSharedPtr<SWidget>& OutWidget, FVector2D& OutCenter)
+{
+	ULocalPlayer* MutablePlayer = const_cast<ULocalPlayer*>(LocalPlayer);
+	const TSharedPtr<FSlateUser> SlateUser = MutablePlayer && FSlateApplication::IsInitialized() ? MutablePlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	TSharedPtr<SWidget> Target = SlateUser ? SlateUser->GetFocusedWidget() : TSharedPtr<SWidget>();
+	const TSharedPtr<SViewport> Viewport = LocalPlayer && LocalPlayer->ViewportClient ? LocalPlayer->ViewportClient->GetGameViewportWidget() : TSharedPtr<SViewport>();
+	if (!Target || Target == Viewport)
+	{
+		return false;
+	}
+	if (const TSharedPtr<ITableViewMetadata> List = Target->GetMetaData<ITableViewMetadata>())
+	{
+		const TArray<TSharedPtr<ITableRow>> SelectedRows = List->GatherSelectedRows();
+		if (!SelectedRows.IsEmpty() && SelectedRows[0])
+		{
+			Target = SelectedRows[0]->AsWidget();
+		}
+	}
+
+	FWidgetPath Path;
+	if (!FSlateApplication::Get().FindPathToWidget(Target.ToSharedRef(), Path) || Path.Widgets.Num() == 0)
+	{
+		return false;
+	}
+	const FGeometry& Geometry = Path.Widgets.Last().Geometry;
+	const FVector2D Size(Geometry.GetLocalSize());
+	if (Size.X <= UE_SMALL_NUMBER || Size.Y <= UE_SMALL_NUMBER)
+	{
+		return false;
+	}
+	OutWidget = Target;
+	OutCenter = FVector2D(Geometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5)));
+	return true;
+}
+
 bool ModularUI::IsGameWindowActive(const ULocalPlayer* LocalPlayer)
 {
 	if (!LocalPlayer || !LocalPlayer->ViewportClient || !FSlateApplication::IsInitialized() || !FSlateApplication::Get().IsActive())
@@ -621,9 +658,9 @@ bool ModularUI::DoesFocusComeBackToRemembered(bool bRememberedUsable, EFocusPlac
 	return bRememberedUsable && Place != EFocusPlace::InsideWidget;
 }
 
-bool ModularUI::ShouldHoldHighlight(bool bFocused, bool bStaysInFocusPath, bool bMenuTakesFocusBack)
+bool ModularUI::ShouldHoldHighlight(bool bFocused, bool bStaysInFocusPath, bool bMenuTakesFocusBack, bool bMenuClosing)
 {
-	return bFocused && !bStaysInFocusPath && bMenuTakesFocusBack;
+	return bFocused && !bStaysInFocusPath && (bMenuTakesFocusBack || bMenuClosing);
 }
 
 bool ModularUI::ShouldReleaseHeldHighlight(bool bWidgetDrawn, bool bMenuOpen, bool bMenuClosing, bool bMenuReturningFocus)
@@ -638,13 +675,6 @@ bool ModularUI::ShouldReleaseHeldHighlight(bool bWidgetDrawn, bool bMenuOpen, bo
 		return false;
 	}
 	return !bMenuOpen || !bMenuReturningFocus;
-}
-
-bool ModularUI::ShouldMenuKeepFocus(bool bMenuKeepsFocus, bool bMenuClosing, bool bThroughPress)
-{
-	// Slate gives a press's focus to whatever takes focus under the pointer, so a press on a closing menu, the press that closes it included,
-	// would put out what was lit before the menu has gone. Focus lost some other way while it closes stays lost: the menu is about to go.
-	return bMenuKeepsFocus && (bThroughPress || !bMenuClosing);
 }
 
 FNavigationReply ModularUI::MakeEdgeReply(EModularNavigationEdge Edge, EUINavigation Direction, const FNavigationReply& DefaultReply)
@@ -691,6 +721,16 @@ UModularActivatableWidget* ModularUI::FindDescriptionOwner(const UWidget& Widget
 		}
 	}
 	return Nearest;
+}
+
+UModularActivatableWidget* ModularUI::FindClosingMenu(const UWidget& Widget)
+{
+	UModularActivatableWidget* Menu = FindEnclosing<UModularActivatableWidget>(Widget);
+	while (Menu && !Menu->IsClosing())
+	{
+		Menu = FindEnclosing<UModularActivatableWidget>(*Menu);
+	}
+	return Menu;
 }
 
 TArray<UModularActivatableWidget*> ModularUI::FindMenusUnderPointer(const FPointerEvent& PointerEvent)

@@ -169,7 +169,7 @@ void UModularPromptWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
-UWidget* UModularPromptWidget::NativeGetDesiredFocusTarget() const
+UWidget* UModularPromptWidget::FindFocusTarget() const
 {
 	// What the Blueprint says, then the prompt's own start, each time it's asked: a prompt always starts on the answer below, so it doesn't
 	// ask the base class, which would answer with the widget that had focus last.
@@ -308,11 +308,12 @@ void UModularPromptWidget::Answer(bool bConfirmed, bool bClose)
 		return;
 	}
 
-	// Answered once: the callback is taken first, as closing can reuse the dialog for another question.
+	// Answered once: who's told is noted first, as an answer can lead to another question on this same dialog, which someone else waits for.
 	bAnswered = true;
 	const int32 Count = bConfirmed ? View.GetCount() : 0;
 	TFunction<void(bool, int32)> Callback = MoveTemp(OnAnsweredNative);
 	OnAnsweredNative = TFunction<void(bool, int32)>();
+	const FModularPromptAnsweredSignature Answered = OnAnswered;
 	if (bClose && !IsClosing())
 	{
 		CloseWidget();
@@ -322,7 +323,7 @@ void UModularPromptWidget::Answer(bool bConfirmed, bool bClose)
 	{
 		Callback(bConfirmed, Count);
 	}
-	OnAnswered.Broadcast(bConfirmed, Count);
+	Answered.Broadcast(bConfirmed, Count);
 }
 
 #undef LOCTEXT_NAMESPACE

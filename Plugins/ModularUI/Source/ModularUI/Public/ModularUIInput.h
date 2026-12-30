@@ -140,11 +140,17 @@ namespace ModularUI
 	inline constexpr double OpeningDoubleClickTime = 0.5;
 
 	/**
-	 * Whether a Modular Activatable Widget keeps a double-click on it from everything on it: while it closes, any button's; otherwise a left
-	 * double-click less than Opening Double Click Time after it opened, the second click of the click that opened it, which would otherwise
-	 * press whatever opened under the cursor. Seconds Since Opened is how long ago it opened.
+	 * Whether a Modular Activatable Widget keeps a double-click on it from everything on it: a left double-click less than Opening Double Click
+	 * Time after it opened, the second click of the click that opened it, which would otherwise press whatever opened under the cursor. Seconds
+	 * Since Opened is how long ago it opened.
 	 */
-	MODULARUI_API bool ShouldKeepDoubleClick(double SecondsSinceOpened, bool bLeftButton, bool bClosing);
+	MODULARUI_API bool ShouldKeepDoubleClick(double SecondsSinceOpened, bool bLeftButton);
+
+	/**
+	 * Whether a menu that opened Frames Open frames ago still waits for Common UI to give it the input, so presses are kept from what's under it:
+	 * until it takes input, and for a few frames at most, as a menu opened under another gets none while that one is open.
+	 */
+	MODULARUI_API bool ShouldMenuAwaitInput(bool bTakingInput, uint64 FramesOpen);
 
 	/**
 	 * Whether an action bar shows what's bound now, having waited on changes to it: once nothing has changed for Settle Time, and at the

@@ -1129,3 +1129,24 @@ void UInventoryUISubsystem::ClearInteraction()
 	SetHoveredItem(FInventoryItemHandle());
 	SetSelectedItem(FInventoryItemHandle());
 }
+
+void UInventoryUISubsystem::BeginInteraction(const UObject& User)
+{
+	// A user that went without ending it left it too.
+	const bool bLeftByAnother = !InteractionUser.IsExplicitlyNull() && InteractionUser.Get() != &User;
+	InteractionUser = &User;
+	if (bLeftByAnother)
+	{
+		ClearInteraction();
+	}
+}
+
+void UInventoryUISubsystem::EndInteraction(const UObject& User)
+{
+	// With no other user since, whatever was chosen meanwhile is left over from this one too.
+	if (!InteractionUser.IsValid() || InteractionUser.Get() == &User)
+	{
+		InteractionUser.Reset();
+		ClearInteraction();
+	}
+}
