@@ -8,7 +8,7 @@
 
 
 /**
- * Register Shortcut, opened by the item menu's Assign Shortcut action to put a weapon on a quick slot: the plugin's shortcut menu, laid out
+ * The quick slot menu, opened by the item menu's Assign Quick Slot to put a weapon on a quick slot: the plugin's shortcut menu, laid out
  * over the whole inventory rather than beside the item. It stays where it's designed and fades in whole: put a cover behind Menu Panel that
  * darkens the inventory, and in Menu Panel an Entry Panel, which lists the quick slots, and a Text named DescriptionText under it, which says
  * what picking the highlighted slot does.

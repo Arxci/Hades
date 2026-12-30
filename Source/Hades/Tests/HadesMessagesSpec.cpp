@@ -15,6 +15,8 @@
 #include "Hades/Player/HadesObjectiveComponent.h"
 #include "Hades/Tests/HadesTestHero.h"
 #include "Hades/Tests/HadesTestPlayer.h"
+#include "Hades/Tests/HadesTestTypes.h"
+#include "Hades/UI/Inventory/HadesQuickSlotMenu.h"
 
 #include "Data/InventoryItemUse.h"
 #include "Hints/ModularHint.h"
@@ -186,6 +188,21 @@ void FHadesMessagesSpec::Define()
 
 		AHadesPlayerController::ShowNoticeTo(Nobodys, INVTEXT("Not enough space."));
 		TestEqual(TEXT("What shows after one for a hero nobody plays"), Shown->GetText().ToString(), TEXT("It's locked."));
+	});
+
+	It("says why a quick slot refuses an item in the same words on the HUD and in the quick slot menu", [this]()
+	{
+		AddFeed(ModularUIGameplayTags::UI_Message_Notice, TEXT("MessageText"));
+		Player->Controller->Possess(Player->GetWorld().SpawnActor<AHadesCharacterBase>());
+		UHadesTestQuickSlot* Slot = NewObject<UHadesTestQuickSlot>(&Player->GetWorld());
+		Slot->SetPlayerContext(FLocalPlayerContext(Player->Controller));
+
+		Slot->Refuse();
+		const FText& Hint = FindFProperty<FTextProperty>(UHadesQuickSlotMenu::StaticClass(), TEXT("RefusedHint"))
+			->GetPropertyValue_InContainer(GetDefault<UHadesQuickSlotMenu>());
+		TestFalse(TEXT("The menu says nothing"), Hint.IsEmpty());
+		// The same text for the translator as well, not only the same letters.
+		TestTrue(TEXT("The HUD says what the menu says"), Shown->GetText().IdenticalTo(Hint));
 	});
 
 	It("keeps messages for as long as the player's Message Time says", [this]()

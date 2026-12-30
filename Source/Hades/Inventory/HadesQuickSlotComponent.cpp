@@ -77,6 +77,11 @@ bool UHadesQuickSlotComponent::AcceptsItem_Implementation(int32 SlotIndex, FInve
 	return HadesInventory && HadesInventory->CanDraw(Item);
 }
 
+FText UHadesQuickSlotComponent::GetRefusedText()
+{
+	return LOCTEXT("Refused", "Only weapons go in quick slots.");
+}
+
 int32 UHadesQuickSlotComponent::GetSlotInHand() const
 {
 	const UHadesInventoryComponent* HadesInventory = GetHadesInventory();

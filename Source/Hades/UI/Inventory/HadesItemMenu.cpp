@@ -21,11 +21,11 @@ UHadesItemMenu::UHadesItemMenu(const FObjectInitializer& ObjectInitializer) : Su
 	};
 
 	// The subobject names stay as they were when these were Hades actions, so menus that changed them keep their changes.
-	// Register Shortcut opens its Menu Class, the quick slots, to put a weapon on one. Only listed for what a quick slot takes: weapons.
-	UInventoryItemAction_AssignShortcut* RegisterShortcut = CreateDefaultSubobject<UInventoryItemAction_AssignShortcut>(TEXT("AssignQuickSlot"));
-	RegisterShortcut->DisplayName = LOCTEXT("RegisterShortcutName", "Register Shortcut");
-	RegisterShortcut->Description = LOCTEXT("RegisterShortcutDescription", "Put the weapon on a quick slot.");
-	AddAction(RegisterShortcut, TEXT("QuickSlotButton"));
+	// Assign Quick Slot opens its Menu Class, the quick slots, to put a weapon on one. Only listed for what a quick slot takes: weapons.
+	UInventoryItemAction_AssignShortcut* AssignQuickSlot = CreateDefaultSubobject<UInventoryItemAction_AssignShortcut>(TEXT("AssignQuickSlot"));
+	AssignQuickSlot->DisplayName = LOCTEXT("AssignQuickSlotName", "Assign Quick Slot");
+	AssignQuickSlot->Description = LOCTEXT("AssignQuickSlotDescription", "Put the weapon on a quick slot.");
+	AddAction(AssignQuickSlot, TEXT("QuickSlotButton"));
 	AddAction(CreateDefaultSubobject<UInventoryItemAction_Use>(TEXT("Use")), TEXT("UseButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Equip>(TEXT("Equip")), TEXT("EquipButton"));
 	AddAction(CreateDefaultSubobject<UHadesItemAction_Unequip>(TEXT("Unequip")), TEXT("UnequipButton"));

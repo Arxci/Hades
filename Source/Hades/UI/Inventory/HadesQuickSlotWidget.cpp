@@ -8,6 +8,7 @@
 #endif
 
 #include "Hades/Inventory/HadesInventoryComponent.h"
+#include "Hades/Inventory/HadesQuickSlotComponent.h"
 #include "Hades/Player/HadesPlayerController.h"
 
 #include "Shortcuts/InventoryShortcutComponent.h"
@@ -95,7 +96,7 @@ void UHadesQuickSlotWidget::NativeOnAssignRefused(FInventoryItemHandle Item)
 {
 	Super::NativeOnAssignRefused(Item);
 
-	AHadesPlayerController::ShowNoticeTo(GetOwningPlayerPawn(), LOCTEXT("CantAssign", "Only weapons go in quick slots."));
+	AHadesPlayerController::ShowNoticeTo(GetOwningPlayerPawn(), UHadesQuickSlotComponent::GetRefusedText());
 }
 
 #undef LOCTEXT_NAMESPACE

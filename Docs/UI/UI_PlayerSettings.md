@@ -26,7 +26,7 @@ A number in brackets, such as [3] or [P3], is a source in section 12. **My pick*
 |---|---|
 | Settings that work today | Eleven, and Hold or Toggle for Aim, Run and Crouch. Until there is a menu, console commands change them (section 7). |
 | Saving | Works. Every change is saved by itself, one second after the last one. In the editor the file is `Saved/SaveGames/PlayerSettings.sav`, beside the `.uproject`, and what you set in one test is still set in the next. `Hades.ResetSettings` brings every default back. |
-| The settings menu | The next job, with a picture first. Started: `Content/_/UI/Options` has tabs (`W_OptionsTabs`) and the list of keys (`W_KeyBindings` and its parts). This guide was written without looking inside them. |
+| The settings menu | The next job, with a picture first. Started: the Controls screen, `W_KeyBindings` in `Content/_/UI/Screens`, with tabs and the list of keys. Its parts are in `Content/_/UI/Options`. This guide was written without looking inside them. |
 | Everything marked New or Later in section 7 | A proposal. You decide which ones the game gets. |
 
 ## 2. What the menu has

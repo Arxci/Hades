@@ -19,7 +19,7 @@ All sizes are pixels on a 1920 x 1080 screen. All colours are the six characters
 | Inventory screen: panel, tabs, grid, item details, condition, footer | Designed and built. You reported the steps done. |
 | Item menu, with its shadow | Designed and built. You reported the steps done. |
 | Text styles and button styles in sections 6 and 9 | Built. You deleted the old ones. |
-| Low health, the quick slots, the shortcut menu, the pause menu, the question, and the frame and the objective that the inventory shares with the pause menu | Designed anew (section 10). You approved the page on 2026-12-26. The code, the textures, the sounds and every step in the editor were tried in a copy of your project in Unreal 5.7.4 on 2026-12-27. Not confirmed in your project. |
+| Low health, the quick slots, the quick slot menu, the pause menu, the question, and the frame and the objective that the inventory shares with the pause menu | Designed anew (section 10). You approved the page on 2026-12-26. The code, the textures, the sounds and every step in the editor were tried in a copy of your project in Unreal 5.7.4 on 2026-12-27. Not confirmed in your project. |
 | Input icons, second set: keyboard, mouse, Xbox, PlayStation, Switch | Drawn and delivered: 191 textures, one for every keyboard, mouse and gamepad key the engine has. Not confirmed in the engine. |
 | Item descriptions | Eight written to the rule in section 10, five of them from your own text. Not confirmed in the engine. |
 | Crosshairs, the ammo counter, and how they come and go | Designed and built (section 10). Your assets have them (read on 2026-12-26). |
@@ -74,7 +74,7 @@ You decided on 2026-12-22: the inventory screen is the style point. Every other 
 |---|---|---|---|---|
 | Black | `000000` | panel, footer strip, text on a lit row or tile | | |
 | Plate | `121212` | the plate of an empty cell | | |
-| Band | `000000` | the band behind every message, the ammo counter, the quick slots, and the objective in a menu, at 78 percent (`000000C7`). As the cover, it lies over the whole game behind the pause menu, the shortcut menu and a question | | |
+| Band | `000000` | the band behind every message, the ammo counter, the quick slots, and the objective in a menu, at 78 percent (`000000C7`). As the cover, it lies over the whole game behind the pause menu, the quick slot menu and a question | | |
 | Tile | `1E1E1E` | filled tile, key and button face of input icons | | |
 | Line | `3D3D3D` | 1 pixel lines: panel edges, tab rule, strip line, rules between blocks | 1.9 | 1.5 |
 | Line strong | `5F5F5F` | outline of input icons; text of a disabled button; the line in the ammo counter | 3.3 | 2.6 |
@@ -97,7 +97,7 @@ Rules:
 - Text uses Text dim or brighter. Line and Line strong are for lines and for disabled text only.
 - A state colour never stands alone: the status also shows its word, and a low count is a small number. The one exception is the green of a full gun and of a full stack: nothing else says that they are full. The number still says how many there are, so a player who cannot see the green misses nothing they need.
 - Brush Tint stays `FFFFFF` on textures that carry their own colour.
-- Dims over the game: the cover is black at 78 percent, like the band, behind the pause menu, the shortcut menu and a question. The inventory has none, so the game stays in sight beside its panel. The panel and the footer strip are black at 90 percent.
+- Dims over the game: the cover is black at 78 percent, like the band, behind the pause menu, the quick slot menu and a question. The inventory has none, so the game stays in sight beside its panel. The panel and the footer strip are black at 90 percent.
 
 ## 6. Typography
 
@@ -170,7 +170,7 @@ A label that sits straight on the game picture, with no dark band behind it, may
 | Quick slots on the HUD | a row for each weapon on a slot, 100 from the left edge, 120 from the bottom, level with the ammo counter. The band reaches 60 past the rows on the left, 72 on the right, and 6 above and below |
 | Ammo counter on the HUD | 193 x 50, 100 from the right edge, 120 from the bottom |
 | Messages | in section 11 |
-| Shortcut menu | its middle is 665 from the left edge and 460 from the top, half way between the edge and the inventory's panel. The weapon's picture, 15, its caption and name; 30; the four rows; 30; the sentence. The cover stops 102 above the bottom, so the footer stays bright |
+| Quick slot menu | its middle is 665 from the left edge and 460 from the top, half way between the edge and the inventory's panel. The weapon's picture, 15, its caption and name; 30; the four rows; 30; the sentence. The cover stops 102 above the bottom, so the footer stays bright |
 | Question | 740 wide, and as high as its words: 300 with a title, one line and two answers. Inner padding 48, 42, 48, 40. 8 between the title and the sentence, 30 between the sentence and the answers. An answer is 644 wide and 54 high. The four lines go on for 1200 to the sides, and for 700 up and down |
 
 Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 48, 64, and for messages 36, 56 and 88. Pick from these before adding another.
@@ -180,15 +180,15 @@ Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 
 | Texture | Size | Draw As | Margin | Image Size | Used by |
 |---|---|---|---|---|---|
 | `T_UI_CellFilled` | 64 x 64 | Box | 0.25 | | background of a filled tile |
-| `T_UI_CellHighlight` | 64 x 64 | Box | L 0.0625, T 0.3125, R 0.0625, B 0.3125 | 16, 16 | white tile inside `W_TileHighlight`, slot padding 1 |
-| `T_UI_CellGlow` | 160 x 160 | Box | 0.4375 | 16, 16 | glow inside `W_TileHighlight`, slot padding -22 |
+| `T_UI_CellHighlight` | 64 x 64 | Box | L 0.0625, T 0.3125, R 0.0625, B 0.3125 | 16, 16 | white tile, Fill Brush of `W_TileHighlight` |
+| `T_UI_CellGlow` | 160 x 160 | Box | 0.4375 | 16, 16 | its glow, Glow Brush of `W_TileHighlight` |
 | `T_UI_CellEmpty` | 192 x 192 | Image | | 96, 96 | empty cell; highlighted with Tint `D3D3D3` |
 | `T_UI_CellLocked` | 192 x 192 | Image | | 96, 96 | locked cell |
 | `T_UI_MenuPanel` | 16 x 16 | Box | 0.25 | | item menu background with its 1 pixel border |
 | `T_UI_MenuShadow` | 176 x 176 | Box | 0.4545 | | shadow around the item menu, slot padding -40, -28, -40, -52 |
 | `Icons/T_UI_ItemAction_*` | 32 x 32 | Image | | 28, 28 | the icons of the item menu, and the mark on the tile of the weapon in hand. White, with a black border of 0.5 and a small soft shadow in black, blur 0.5. Exported from Figma at 1x, not at double size: the game leaves out lines this thin when it draws a texture at less than half its size |
-| `T_UI_RowHighlight` | 8 x 40 | Image | | 8, 40; in `W_RowHighlight` 16, 16 | lit row of a menu; white inside `W_RowHighlight`, slot padding 1 |
-| `T_UI_RowGlow` | 112 x 96 | Box | 0.4375 | 16, 16 | glow inside `W_RowHighlight`, slot padding -22 |
+| `T_UI_RowHighlight` | 8 x 40 | Image | | 8, 40; in `W_RowHighlight` 16, 16 | lit row of a menu; white row, Fill Brush of `W_RowHighlight` |
+| `T_UI_RowGlow` | 112 x 96 | Box | 0.4375 | 16, 16 | its glow, Glow Brush of `W_RowHighlight` |
 | `T_UI_LineFade` | 128 x 128 | Image | | 128, 1 or 1, 128 | the four lines of a question. It is white and fades toward all four edges; Tint `3D3D3D` |
 | `T_UI_TabGlow` | 512 x 128 | Image | | | open tab, 28 high, opacity 0.15 |
 | `T_UI_TabLine` | 512 x 4 | Image | | | open tab underline, 2 high, opacity 0.75 |
@@ -237,12 +237,12 @@ While a button is lit, its Highlight Style takes the place of its Style, sizes i
 | `W_MenuButton` by itself: the Controls screen, and the answers of `W_PromptConfirm`, whose copies have Min Height 54 | `BS_Button_Menu` | `BS_Button_Menu_Highlight` |
 | rows of `W_PauseMenu` (`W_MenuButton`) | `BS_Button_Large` | `BS_Button_Large_Highlight` |
 | rows of `W_ItemMenu` (`W_MenuButton`) | `BS_Button_ContextMenu` | `BS_Button_ContextMenu_Highlight` |
-| `W_InventoryCell` | `BS_InventoryCell` | `BS_InventoryCell_Highlight`; Holding Style `BS_InventoryCell` |
-| `W_QuickSlot`, `W_ShortcutMenuEntry` | `BS_QuickSlot` | none; the look is drawn by widgets inside the row |
+| `W_GridCell` | `BS_InventoryCell` | `BS_InventoryCell_Highlight`; Holding Style `BS_InventoryCell` |
+| `W_QuickSlot`, `W_QuickSlotMenuEntry` | `BS_QuickSlot` | none; the look is drawn by widgets inside the row |
 
 ## 10. Components
 
-### Item tile (`W_InventoryItem`)
+### Item tile (`W_GridItem`)
 
 | Part (the names the code requires) | Draws |
 |---|---|
@@ -261,23 +261,28 @@ While a button is lit, its Highlight Style takes the place of its Style, sizes i
 
 The glow is a Box brush, so it keeps its shape on items of 2 x 1 and 2 x 2 cells.
 
-### Cells (`W_InventoryCell`)
+### The light on a tile and on a row (`W_Highlight`)
+
+A white area, 1 inside the edge, with a glow around it that reaches 22 past the edge. Both pulse together. All of that is in `W_Highlight`, so tiles and rows pulse alike. Its children only pick the two pictures, Fill Brush and Glow Brush: `W_TileHighlight` for a tile of the grid, `W_RowHighlight` for the row of a weapon. What every light needs goes into `W_Highlight`, and what only tiles need goes into `W_TileHighlight`.
+
+### Cells (`W_GridCell`)
 
 Empty: outline, black ring and plate (`T_UI_CellEmpty`). Locked: `T_UI_CellLocked`. Highlighted empty: `T_UI_CellEmpty` with Tint `D3D3D3`.
 
-### Tabs
+### Tabs (`W_Tabs`)
+
+The row of tabs is the same widget in every menu, and it has no tabs of its own: each screen types them on its copy.
 
 Label in capitals with 18 either side. The open tab has a glow 28 high at 0.15 and an underline 2 high at 0.75, both reaching 12 past the button. A tab never takes the highlight.
 
-For translators: both names together may have about 19 letters, in every language. A Scale Box, `TabFit`, makes longer ones smaller, so they never lie over the arrows. That is the net, not the plan: every letter should stay as large as it was made.
+For translators: in the inventory, both names together may have about 19 letters, in every language. A Scale Box around the tabs there, `TabFit` in `W_InventoryScreen`, makes longer ones smaller, so they never lie over the arrows. That is the net, not the plan: every letter should stay as large as it was made. `W_Tabs` itself has no such box, and neither has Controls.
 
 ### Footer prompt (`W_BoundActionButton`)
 
 ```
 HorizontalBox
 ├ Overlay                 padding 0, -12, 0, -12
-│  └ SizeBox              both overrides off
-│     └ InputActionWidget the icon, and the hold ring at 54 x 54
+│  └ InputActionWidget    the icon, and the hold ring at 54 x 54
 └ Text_ActionName         9 after the icon
 ```
 
@@ -302,13 +307,13 @@ A menu puts its own parts in two places of the frame: Description, the one line 
 
 Black panel with a 1 pixel border, at least 236 wide, soft shadow around it. Rows are 40 high. The lit row is white with black text; other rows have `B4B4B4` text and icons. The icon on the lit row keeps its own colors, white with black lines. Only Store and Take turn black there: they have no border, so in white nobody would see them. It opens to the right of the item, 8 away, level with its top.
 
-### Quick slots and the shortcut menu (`W_QuickSlot`, `W_ShortcutMenu`)
+### Quick slots and the quick slot menu (`W_QuickSlot`, `W_QuickSlotMenu`)
 
 You decided on 2026-12-26: a list of names in both places, without pictures. It takes the place of the plus of four tiles, and of your decision of 2026-12-22 to leave the quick slots as they were.
 
-A row shows the key of its slot, on the device in use, then the weapon's name and the rounds in it. The lit row is `W_RowHighlight`, a child of `W_TileHighlight`: white, with the glow and the pulse of a lit tile. The name and the rounds are black on it, and the key stays as it is.
+A row shows the key of its slot, on the device in use, then the weapon's name and the rounds in it. The lit row is `W_RowHighlight`: white, with the glow and the pulse of a lit tile. The name and the rounds are black on it, and the key stays as it is.
 
-| | On the HUD | In the shortcut menu |
+| | On the HUD | In the quick slot menu |
 |---|---|---|
 | Rows | one for each weapon on a slot. Without any, nothing shows | always all four. A free one says `Empty` |
 | The lit row | the weapon in hand | the one the player points at or steps to |
@@ -317,7 +322,7 @@ A row shows the key of its slot, on the device in use, then the weapon's name an
 
 On the HUD they come when the player uses a slot, and when something on them changes: another weapon is in hand, a new one has come, or one is gone. They fade in within 0.15 seconds, stay 2, and fade out within 0.25. They lie in a box, `QuickSlotBox` in `W_HUDLayout`, which has the same three settings as the ammo counter's: Show Transition, Stay Time and Hide Transition. The player can keep them on all the time or turn them off: `UI_PlayerSettings.md`, setting Quick Slots.
 
-In the shortcut menu, the key of a slot lights its row on the keyboard. On a gamepad, up and down go one row on, as in every other list, and left and right do nothing. The rows show the D-pad there, too, because it draws the weapon later. The sentences:
+In the quick slot menu, the key of a slot lights its row on the keyboard. On a gamepad, up and down go one row on, as in every other list, and left and right do nothing. The rows show the D-pad there, too, because it draws the weapon later. The sentences:
 
 | The lit row | Sentence |
 |---|---|
@@ -621,13 +626,14 @@ The first version of the script stopped in the editor at the first icon, before 
 | Thing | Timing |
 |---|---|
 | Highlight pulse, of a tile and of a weapon's row | 1.2 seconds a cycle, so 0.83 times a second. White tile opacity 1, 0.7, 1. Glow 1, 0.3, 1, and it grows by 2 percent |
+| Two more pulses, just as fast | the glow of the open tab, `Pulse` in `W_TabButton`, and the spot where an item would land, `PlacementPreviewLoop` in `W_InventoryGrid`. Each is an animation of its own, so change all three together |
 | Page change | fade in over 0.075 seconds, with a 16 pixel slide and a scale from 97 percent |
 | Hold ring | fills while the key is held |
 | Crosshair | fades in and out within 0.18 seconds. How it closes and opens is in section 10 |
 | Ammo counter | waits 0.1 seconds, fades in within 0.25, stays 2, fades out within 0.17 |
 | Quick slots on the HUD | fade in within 0.15 seconds, stay 2, fade out within 0.25 |
 | Pause menu | fades in within 0.22 seconds. Its parts start 0.03 later and slide 16 into place: the rows and the objective from the left, the condition from the right. Fades out within 0.15 |
-| Shortcut menu | fades in within 0.12 seconds, and goes the same way |
+| Quick slot menu | fades in within 0.12 seconds, and goes the same way |
 | Question | fades in within 0.18 seconds, while its box grows from 60 percent within 0.26, with its lines and joints. Its words start 0.05 later and take 0.15. Goes the same way |
 | Low health | what comes is there within a quarter of a second, and what goes takes two. A hit's light and blood are gone after 0.95 seconds |
 | Messages | each kind has its own, in section 11 |
@@ -657,13 +663,20 @@ Motion is short and tied to an action. Nothing moves for decoration. The glow of
 | Widgets of the HUD | `/Game/_/UI/HUD`; the HUD itself is `/Game/_/UI/W_HUDLayout` |
 | Full-screen menus | `/Game/_/UI/Screens` |
 | The question | `/Game/_/UI/Prompts` |
-| What every menu shares: the frame, the menu button, the keys | `/Game/_/UI/Foundation` |
+| What different menus or folders share: the frame, the menu button, the keys, the footer prompt, the tabs, the lights, the condition, the objective in a menu, the rounds in a weapon's row | `/Game/_/UI/Foundation` |
+| What the inventory and the item box are made of | `/Game/_/UI/Inventory`, with the folders `Grid`, `List`, `Stat` and `QuickSlotMenu` |
+| What the Controls screen is made of, and later the settings menu | `/Game/_/UI/Options` |
+| What marks a thing in the world, such as one to pick up | `/Game/_/UI/WorldMarkers` |
 | Low health | the material in `/Game/_/Core/Materials/PostProcess`, the texture in `/Game/_/Core/Textures/PostProcess`, the sounds in `/Game/_/Audio/SoundWaves` |
 | Shader files | `Shaders`, beside the `.uproject` file. A material includes one as `/Project/<name>.ush` |
 | Input icons | `/Game/_/Input/Icons/<set>` |
 | Controller data | `/Game/_/Input` |
 | `InputIcons.csv` and `SetInputIcons.py` | `Tools/InputIcons`, beside the `.uproject` file. A suggestion: they are not part of the game, so any folder outside Content works |
 | This file, and reference pictures if you keep any | `Docs/UI` |
+
+What widgets of different folders use lies in `Foundation`. What only the widgets of one folder use stays in that folder. `Screens` is for the menus themselves, not for their parts: a part that different menus share, such as `W_Condition`, lies in `Foundation`, and a part of only one lies in the folder named for it, such as `Options` for Controls. The inventory and the item box count as one menu, so `W_ItemMenu` and `W_ItemDetails` stay in `Inventory`. The three lights lie together in `Foundation`, although only tiles use `W_TileHighlight`.
+
+A widget is named for where it belongs, then for what it is: `W_GridCell`, `W_GridItem`, `W_ListSlot`, `W_ItemBoxRow`.
 
 A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It never keeps the name Unreal gives it, such as `SizeBox_0`.
 
@@ -676,7 +689,7 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 5. Before deleting or changing a shared asset, open its Reference Viewer. Only what nothing uses is deleted.
 6. A new texture gets a row in section 8 with its Draw As, Margin and Image Size. A new style gets a row in section 6 or 9.
 7. Design in 1080p pixels. Box textures at 1 to 1, icons at double size. The icons of the item menu are the exception, because of their thin lines (section 8).
-8. When a widget's look changes, every other widget that shows the same thing changes with it: the row of a weapon is the same on the HUD and in the shortcut menu.
+8. When a widget's look changes, every other widget that shows the same thing changes with it: the row of a weapon is the same on the HUD and in the quick slot menu.
 9. A new input icon is a texture, a line in `InputIcons.csv` and a run of the script. Rows are not typed into the controller data by hand, so the list and the engine cannot drift apart.
 10. A line of 1 pixel is a **Modular Line** from the Palette, never an Image: a small screen can lose an Image that thin.
 11. A row or a box with text in it gets a least size (Min Desired Height), not a fixed one (Height Override), so larger text and longer words fit.
@@ -699,6 +712,7 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 | A material on an image is multiplied by the widget's colour and opacity, and mixes with the picture behind it as screen values, not as light | checked in Unreal 5.7.4 on 2026-12-24 |
 | A shader file that changed is only read again after `recompileshaders changed` in the console, or a restart | from memory |
 | An animation named `ShowAnimation` plays with every message, however long the message stays. One that ends invisible takes the text away while the message is still there | checked in the game on 2026-12-26 |
+| An animation only reaches its last key if its end lies after that key. With the red end marker right on it, some keys of a hint stayed one pixel off after their tap. So the marker goes just past the last key | checked in Unreal 5.7.4 on 2026-12-30 |
 | A picture cannot get brighter than it is: Unreal cuts its colour off at 1. That is why a pressed key gets a light behind it | checked in the code of Unreal 5.7.4 on 2026-12-26 |
 | The outline of a Rounded Box only fades along with its widget while Use Brush Transparency is on | checked in Unreal 5.7.4 on 2026-12-26 |
 
@@ -761,3 +775,4 @@ Anything fixed that you must not change:
 | 2026-12-26 | New section 11: messages. The ammo counter lies on their band, and the number of a full gun and of a full stack is `40E778`: sections 5, 6, 8 and 10. The olive band and the muted green are gone. Section 3: two exceptions. Sections 13, 14, 16 and 18: motion, names, three facts about the engine, and what is still open. The sections from Input icons on have moved up by one, so the lines above can name a number that is one too low. |
 | 2026-12-27 | Low health, quick slots, shortcut menu, pause menu and question designed anew, to match the inventory. Section 10: a part for each of them, for the frame that full-screen menus share, and for the objective in a menu. Your decision of 2026-12-22 on the quick slots no longer counts. Sections 3 to 9: the cover, the joint, three text styles, the button styles of the menus, the new sizes and textures. Section 13: their motion. Sections 3, 15 and 16: a line of 1 pixel is a Modular Line, and a row grows with its text. Section 18: three items are done, six are new. Also corrected, because the project no longer had it that way: the marks on a tile, the highlighted cell, the footer's sizes, two hints that were never made, and the button styles of the menus that were missing. |
 | 2026-12-29 | Round 2 of the UI review. Sections 7 and 10: an item description has room for six lines, so a translation fits, with new limits for its length, and the condition block stands 60 lower. The item menu grows with its text, and a click beside it closes it. How long the names of the tabs may be, and where an objective in a menu breaks. Corrected, because the game has it that way: the least height of a tab, the pulse of what is lit, and what the D-pad does in the shortcut menu. The other way round, the game now does what this file says for the page change, the shotgun's snap and `9mm Rounds x10`. Sections 5, 8 and 10, and rule 7: the icons of the item menu come from your Figma file, at 1x because of their thin lines, and on the lit row they keep their own colors. |
+| 2026-12-30 | Round 4 of the UI review: names and folders. The shortcut menu is called quick slot menu, as the player reads Quick Slot everywhere. Section 14: which folder a widget lies in, the three folders that were missing, and how a widget is named. Section 10: one light with a child for tiles and one for rows, one row of tabs for every menu, and the footer prompt without its empty box. Section 13: the two other lights that pulse as fast. Section 16: where an animation ends. |

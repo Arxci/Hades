@@ -4,7 +4,7 @@
 
 #include "Widgets/ModularVitalWidget.h"
 
-#include "HadesHealthWidget.generated.h"
+#include "HadesConditionWidget.generated.h"
 
 class APawn;
 class UHadesConditionComponent;
@@ -12,19 +12,20 @@ class UModularDrivenImage;
 
 
 /**
- * The inventory's condition panel: the hero's health as a Modular Vital Widget shows it, with the status's name, the meter and the numbers,
- * and behind them a living picture of the condition in Condition Visual: a heart monitor trace beating with the heart of the hero's Condition
- * Component, calm and even at full health, quicker and rougher as health drops, with a burst at each hit, in the status's color.
+ * The condition panel of the inventory and the pause menu: the hero's health as a Modular Vital Widget shows it, with the status's name, the
+ * meter and the numbers, and behind them a living picture of the condition in Condition Visual: a heart monitor trace beating with the heart
+ * of the hero's Condition Component, calm and even at full health, quicker and rougher as health drops, with a burst at each hit, in the
+ * status's color.
  * Set Vital to the health definition, such as DA_Vital_Health. Condition Visual's material gets three vector parameters, Heart, Look and Tint,
  * named and filled as Shaders/ConditionMonitor.ush documents them. Without a Condition Component on the pawn, the picture keeps still.
  */
 UCLASS(Abstract)
-class HADES_API UHadesHealthWidget : public UModularVitalWidget
+class HADES_API UHadesConditionWidget : public UModularVitalWidget
 {
 	GENERATED_BODY()
 
 public:
-	UHadesHealthWidget(const FObjectInitializer& ObjectInitializer);
+	UHadesConditionWidget(const FObjectInitializer& ObjectInitializer);
 
 protected:
 	//~ Begin UUserWidget Interface

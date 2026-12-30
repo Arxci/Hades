@@ -1,4 +1,4 @@
-﻿#include "HadesHealthWidget.h"
+﻿#include "HadesConditionWidget.h"
 
 #include "GameFramework/Pawn.h"
 
@@ -17,11 +17,11 @@ namespace
 	constexpr float MonitorTintEaseRate = 4.0f;
 }
 
-UHadesHealthWidget::UHadesHealthWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+UHadesConditionWidget::UHadesConditionWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 }
 
-void UHadesHealthWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+void UHadesConditionWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
@@ -42,7 +42,7 @@ void UHadesHealthWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	DriveConditionVisual(*Condition);
 }
 
-void UHadesHealthWidget::NativeOnStatusChanged(FGameplayTag NewStatus, const FModularVitalStatus* Status)
+void UHadesConditionWidget::NativeOnStatusChanged(FGameplayTag NewStatus, const FModularVitalStatus* Status)
 {
 	Super::NativeOnStatusChanged(NewStatus, Status);
 
@@ -54,7 +54,7 @@ void UHadesHealthWidget::NativeOnStatusChanged(FGameplayTag NewStatus, const FMo
 	}
 }
 
-void UHadesHealthWidget::DriveConditionVisual(const UHadesConditionComponent& Condition)
+void UHadesConditionWidget::DriveConditionVisual(const UHadesConditionComponent& Condition)
 {
 	ConditionVisual->SetColor(MonitorHeartParameter, FLinearColor(Condition.GetPhase(), Condition.GetHitAge(), Condition.GetPanelBeat(), Condition.GetFlare()), 0.0f);
 
