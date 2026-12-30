@@ -362,6 +362,8 @@ public:
 	FModularUITestEvents Events;
 
 protected:
+	virtual void NativeOnGamepadDisconnected() override { Events.Add(TEXT("NativeOnGamepadDisconnected")); }
+
 	virtual void NativeOnInitialized() override
 	{
 		// A picture over the whole screen, so a test can tell whether the menu is drawn, and over it the buttons and the line.

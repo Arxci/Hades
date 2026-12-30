@@ -8,7 +8,6 @@
 #include "Hades/Player/HadesPlayerSettings.h"
 
 #include "CommonActivatableWidget.h"
-#include "CommonUIExtensions.h"
 
 #include "EnhancedInputSubsystems.h"
 
@@ -19,6 +18,7 @@
 #include "UserSettings/EnhancedInputUserSettings.h"
 
 #include "InventoryComponent.h"
+#include "Layers/ModularUISubsystem.h"
 #include "Messages/ModularMessageSubsystem.h"
 #include "ModularUIGameplayTags.h"
 #include "ModularUIPauseSubsystem.h"
@@ -51,9 +51,11 @@ void AHadesPlayerController::ReceivedPlayer()
 		return;
 	}
 
-	if (const TSubclassOf<UCommonActivatableWidget> LayoutClass = HUDLayoutClass.LoadSynchronous())
+	const TSubclassOf<UCommonActivatableWidget> LayoutClass = HUDLayoutClass.LoadSynchronous();
+	UModularUISubsystem* UI = UModularUISubsystem::GetForPlayer(this);
+	if (LayoutClass && UI)
 	{
-		HUDLayout = UCommonUIExtensions::PushContentToLayer_ForPlayer(GetLocalPlayer(), HadesGameplayTags::UI_Layer_Game, LayoutClass);
+		HUDLayout = UI->K2_PushWidgetToLayer(HadesGameplayTags::UI_Layer_Game, LayoutClass);
 	}
 
 	if (!HUDLayout.IsValid())

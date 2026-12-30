@@ -462,6 +462,9 @@ protected:
 	 */
 	virtual void NativeOnGameWindowActiveChanged(bool bActive) {}
 
+	/** The gamepad the player uses was disconnected, while this is active, as the Modular UI Cursor Subsystem's On Gamepad Disconnected says. */
+	virtual void NativeOnGamepadDisconnected() {}
+
 	// Input
 	/** Whether input reaches the game, the UI or both while this is active. Default leaves it to whatever else is active. */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
@@ -643,12 +646,13 @@ private:
 	 */
 	bool IsAcceptWithoutHighlight(const FKeyEvent& KeyEvent) const;
 
-	// The navigation input, and whether the game's window is the active one, are watched while it's active, for Native On Navigation Input
-	// Changed and Native On Game Window Active Changed.
+	// The navigation input, whether the game's window is the active one, and the gamepad in use are watched while it's active, for Native On
+	// Navigation Input Changed, Native On Game Window Active Changed and Native On Gamepad Disconnected.
 	void StartWatchingNavigationInput();
 	void StopWatchingNavigationInput();
 	void HandleNavigationInputChanged(EModularNavigationInput NavigationInput);
 	void HandleGameWindowActiveChanged(bool bActive);
+	void HandleGamepadDisconnected();
 
 	// Focus: Slate's focus changes are watched while it's open, to remember where focus was on it, and for Keep Focus each is checked at the
 	// end of the frame, from the core ticker, once it has settled.
@@ -760,9 +764,10 @@ private:
 	TWeakObjectPtr<UWidget> RememberedFocus;
 	TWeakPtr<SWidget> RememberedFocusSlate;
 
-	// The navigation input, and whether the game's window is the active one, watched while it's active.
+	// The navigation input, whether the game's window is the active one, and the gamepad in use, watched while it's active.
 	FDelegateHandle NavigationInputHandle;
 	FDelegateHandle GameWindowHandle;
+	FDelegateHandle GamepadHandle;
 	TWeakObjectPtr<UModularUICursorSubsystem> WatchedCursor;
 
 	// The player's bound actions, watched while it's active, and whether it took input, and lost it, since it opened.

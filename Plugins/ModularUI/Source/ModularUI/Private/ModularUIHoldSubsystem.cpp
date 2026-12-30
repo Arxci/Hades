@@ -73,6 +73,16 @@ public:
 		return OpeningMenus.ContainsByPredicate([&Menu](const FOpeningMenu& Opening) { return Opening.Menu.Get() == &Menu && Opening.IsWaiting(); });
 	}
 
+	bool NoteDeviceDisconnected(FInputDeviceId Device)
+	{
+		if (!Gamepad.IsValid() || Device != Gamepad)
+		{
+			return false;
+		}
+		Gamepad = INPUTDEVICEID_NONE;
+		return true;
+	}
+
 	/** Common UI's input mode changed. In Menu, only the menus get input; in any other, the game does too. */
 	void HandleInputModeChanged(ECommonInputMode InputMode)
 	{
@@ -159,6 +169,10 @@ public:
 		{
 			Timer.Press(InKeyEvent.GetKey(), FPlatformTime::Seconds());
 			Presses.Press(InKeyEvent.GetKey(), InKeyEvent.GetInputDeviceId());
+			if (InKeyEvent.GetKey().IsGamepadKey())
+			{
+				Gamepad = InKeyEvent.GetInputDeviceId();
+			}
 		}
 		return Presses.IsHeldBack(InKeyEvent.GetKey()) || IsAnyMenuOpening();
 	}
@@ -472,6 +486,9 @@ private:
 	FModularUIPresses Presses;
 	TArray<FOpeningMenu> OpeningMenus;
 
+	/** The gamepad the player pressed something on last, until it's disconnected. */
+	FInputDeviceId Gamepad = INPUTDEVICEID_NONE;
+
 	/** The hold in progress: its binding, the keys that hold it, and what runs once it completes. */
 	FUIActionBindingHandle Binding;
 	TArray<FKey> HoldKeys;
@@ -559,4 +576,9 @@ void UModularUIHoldSubsystem::NoteMenuClosed()
 	{
 		Processor->NoteMenuClosed();
 	}
+}
+
+bool UModularUIHoldSubsystem::NoteDeviceDisconnected(FInputDeviceId Device)
+{
+	return Processor && Processor->NoteDeviceDisconnected(Device);
 }

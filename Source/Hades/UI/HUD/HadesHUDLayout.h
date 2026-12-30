@@ -14,12 +14,17 @@ class UHadesQuickSlotComponent;
 class UImage;
 class UInputAction;
 class UModularAutoHideBox;
+struct FStreamableHandle;
 
 /**
  * The player's HUD, pushed onto the Game layer by the player controller. Pause Input Action opens Pause Menu Class on the Menu layer,
  * Inventory Input Action opens Inventory Screen Class on the GameMenu layer, and Crafting Input Action opens it there on its Crafting Tab.
  * They only work while the HUD is the top of what's open, as in gameplay: each screen they open binds its own keys to close it, in its
- * Close Input Actions, and the Crafting tab's in its Shortcut Input Action.
+ * Close Input Actions, and the Crafting tab's in its Shortcut Input Action. Both classes load as the HUD appears, and stay loaded while it's
+ * there, so the first press opens them as fast as any later one.
+ * The pause menu also opens by itself, unless a menu is open already: when the gamepad the player uses is disconnected, which a notice says,
+ * and when another window takes the keyboard, such as with Alt+Tab. In the editor's own play mode, another window doesn't open it, as every
+ * click into the editor would.
  * Its input config defaults to Game and Menu: with Game alone, Common UI ignores those actions.
  * Lay a Modular Message Feed in it for each kind of message that belongs to play: hints on UI.Message.Hint, items taken on UI.Message.Pickup
  * and objectives on UI.Message.Objective. The HUD hides while menus pause the game, and those with it. Notices on UI.Message.Notice go in the
@@ -55,6 +60,12 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	//~ End UUserWidget Interface
+
+	//~ Begin UModularActivatableWidget Interface
+	virtual void NativeOnActivated() override;
+	virtual void NativeOnGameWindowActiveChanged(bool bActive) override;
+	virtual void NativeOnGamepadDisconnected() override;
+	//~ End UModularActivatableWidget Interface
 
 	/** The pause menu, which Pause Input Action opens. Give it a Close Input Action that's only the gamepad's Start, such as IA_UI_Resume. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD")
@@ -115,12 +126,24 @@ protected:
 	TObjectPtr<const UInputAction> CraftingInputAction;
 
 private:
+	/** Loads the menus the HUD opens, in the background, and keeps them loaded. */
+	void LoadMenus();
+
 	void HandlePauseAction();
 	void HandleInventoryAction();
 	void HandleCraftingAction();
 
-	/** Opens Inventory Screen Class, on the tab with the id, or on its items page for None. */
+	/** Opens Pause Menu Class, unless a menu is open, or it's opening already. Whether it does. */
+	bool OpenPauseMenu();
+
+	/** Opens Inventory Screen Class, on the tab with the id, or on its items page for None, unless a menu is open. */
 	void OpenInventory(FName TabId);
+
+	/**
+	 * Whether a menu is open. The HUD's keys ask it too: Common UI leaves the input with the HUD until the menu has been drawn, and while the game
+	 * is minimized, nothing is.
+	 */
+	bool IsMenuOpen() const;
 
 	/** The HUD is made before the pawn exists, so the quick slots are found once it's possessed. */
 	UFUNCTION()
@@ -143,6 +166,11 @@ private:
 
 	/** Takes note of what the quick slots show: the weapon on each, and the slot whose weapon is in hand. True when that changed. */
 	bool NoteQuickSlots();
+
+	TSharedPtr<FStreamableHandle> MenusHandle;
+
+	/** Pause Menu Class is still loading, to open then. */
+	bool bPauseMenuOpening = false;
 
 	TWeakObjectPtr<UHadesQuickSlotComponent> QuickSlots;
 

@@ -612,6 +612,54 @@ void FModularUIMenusSpec::Define()
 		});
 	});
 
+	Describe("The gamepad in use", [this]()
+	{
+		BeforeEach([this]()
+		{
+			Menus->GetInput().SetCurrentInputType(ECommonInputType::Gamepad);
+			Menus->TapGamepad(FInputDeviceId::CreateFromInternalId(7), EKeys::Gamepad_LeftStick_Up);
+		});
+
+		It("is missed by every open menu and the HUD when it's disconnected, once, until the player uses it again", [this]()
+		{
+			UModularUITestMenu& Open = Menus->OpenFully(UI_Layer_Menu);
+			const FInputDeviceId Gamepad = FInputDeviceId::CreateFromInternalId(7);
+			Menus->DisconnectGamepad(Gamepad);
+			TestEqual(TEXT("What the HUD hears"), Menus->HUD->Events.Take(), TEXT("NativeOnGamepadDisconnected"));
+			TestEqual(TEXT("What the menu hears"), Open.Events.Take(), TEXT("NativeOnGamepadDisconnected"));
+
+			Menus->DisconnectGamepad(Gamepad);
+			TestEqual(TEXT("When the system says so again"), Menus->HUD->Events.Take(), TEXT(""));
+			Menus->TapGamepad(Gamepad, EKeys::Gamepad_FaceButton_Bottom);
+			Menus->DisconnectGamepad(Gamepad);
+			TestEqual(TEXT("Used again since, and disconnected again"), Menus->HUD->Events.Take(), TEXT("NativeOnGamepadDisconnected"));
+		});
+
+		It("is the one that this player pressed something on last", [this]()
+		{
+			const FInputDeviceId Other = FInputDeviceId::CreateFromInternalId(8);
+			Menus->DisconnectGamepad(Other);
+			TestEqual(TEXT("When one goes that nobody has used"), Menus->HUD->Events.Take(), TEXT(""));
+
+			Menus->TapGamepad(Other, EKeys::Gamepad_FaceButton_Bottom, /*UserIndex*/ 1);
+			Menus->DisconnectGamepad(Other);
+			TestEqual(TEXT("When another player's goes"), Menus->HUD->Events.Take(), TEXT(""));
+
+			Menus->TapGamepad(Other, EKeys::Gamepad_FaceButton_Bottom);
+			Menus->DisconnectGamepad(FInputDeviceId::CreateFromInternalId(7));
+			TestEqual(TEXT("When the one goes that the player has changed for another"), Menus->HUD->Events.Take(), TEXT(""));
+			Menus->DisconnectGamepad(Other);
+			TestEqual(TEXT("When that other one goes"), Menus->HUD->Events.Take(), TEXT("NativeOnGamepadDisconnected"));
+		});
+
+		It("isn't missed by a player who uses the mouse and keyboard by then", [this]()
+		{
+			Menus->GetInput().SetCurrentInputType(ECommonInputType::MouseAndKeyboard);
+			Menus->DisconnectGamepad(FInputDeviceId::CreateFromInternalId(7));
+			TestEqual(TEXT("What the HUD hears"), Menus->HUD->Events.Take(), TEXT(""));
+		});
+	});
+
 	Describe("An action bar's button", [this]()
 	{
 		It("presses what's highlighted for an Accept that goes to the highlighted button, such as Select", [this]()

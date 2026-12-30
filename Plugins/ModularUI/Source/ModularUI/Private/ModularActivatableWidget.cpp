@@ -1621,6 +1621,7 @@ void UModularActivatableWidget::StartWatchingNavigationInput()
 	{
 		NavigationInputHandle = CursorSubsystem->OnNavigationInputChangedNative.AddUObject(this, &ThisClass::HandleNavigationInputChanged);
 		GameWindowHandle = CursorSubsystem->OnGameWindowActiveChangedNative.AddUObject(this, &ThisClass::HandleGameWindowActiveChanged);
+		GamepadHandle = CursorSubsystem->OnGamepadDisconnectedNative.AddUObject(this, &ThisClass::HandleGamepadDisconnected);
 		WatchedCursor = CursorSubsystem;
 	}
 }
@@ -1631,9 +1632,11 @@ void UModularActivatableWidget::StopWatchingNavigationInput()
 	{
 		CursorSubsystem->OnNavigationInputChangedNative.Remove(NavigationInputHandle);
 		CursorSubsystem->OnGameWindowActiveChangedNative.Remove(GameWindowHandle);
+		CursorSubsystem->OnGamepadDisconnectedNative.Remove(GamepadHandle);
 	}
 	NavigationInputHandle.Reset();
 	GameWindowHandle.Reset();
+	GamepadHandle.Reset();
 	WatchedCursor.Reset();
 }
 
@@ -1645,6 +1648,11 @@ void UModularActivatableWidget::HandleNavigationInputChanged(EModularNavigationI
 void UModularActivatableWidget::HandleGameWindowActiveChanged(bool bActive)
 {
 	NativeOnGameWindowActiveChanged(bActive);
+}
+
+void UModularActivatableWidget::HandleGamepadDisconnected()
+{
+	NativeOnGamepadDisconnected();
 }
 
 // Extra Back Keys: a press reaches here, after whatever is under the cursor or has focus, only when nothing on this widget used it, so a

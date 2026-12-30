@@ -14,8 +14,8 @@ class UWidget;
 
 
 /**
- * Sees one local player's presses before anything else does: it times the holds of Modular UI's input actions with a Hold trigger, and decides
- * which presses count as menus open and close.
+ * Sees one local player's presses before anything else does: it times the holds of Modular UI's input actions with a Hold trigger, decides
+ * which presses count as menus open and close, and knows which gamepad the player uses.
  *
  * Holds: Common UI doesn't time them for Enhanced Input actions, so input actions bound with ModularUI::RegisterInputAction hold through this.
  * A hold starts as the action's key goes down and runs the action once the key has been held for the trigger's Hold Time Threshold. Letting
@@ -65,6 +65,12 @@ public:
 
 	/** Whether Menu, which opened, still waits for Common UI to give it the input. */
 	bool IsMenuOpening(const UModularActivatableWidget& Menu) const;
+
+	/**
+	 * A device was disconnected. Whether it's the gamepad the player pressed something on last, pushing a stick included. It's forgotten with
+	 * this, so it's true once, until the player uses it again.
+	 */
+	bool NoteDeviceDisconnected(FInputDeviceId Device);
 
 private:
 	TSharedPtr<FModularUIHoldProcessor> Processor;

@@ -11,6 +11,7 @@
 #include "Framework/Application/NavigationConfig.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputSettings.h"
 #include "InputCoreTypes.h"
@@ -20,6 +21,7 @@
 #include "ModularActivatableWidget.h"
 #include "ModularUI.h"
 #include "ModularUIFocus.h"
+#include "ModularUIHoldSubsystem.h"
 #include "ModularUISettings.h"
 
 namespace
@@ -140,6 +142,7 @@ void UModularUICursorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		Input->OnInputMethodChangedNative.AddUObject(this, &ThisClass::HandleInputMethodChanged);
 		WatchedInput = Input;
 	}
+	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddUObject(this, &ThisClass::HandleDeviceConnectionChanged);
 	Super::Initialize(Collection);
 
 	if (FSlateApplication::IsInitialized())
@@ -167,6 +170,7 @@ void UModularUICursorSubsystem::Deinitialize()
 		Input->OnInputMethodChangedNative.RemoveAll(this);
 	}
 	WatchedInput.Reset();
+	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().RemoveAll(this);
 
 	Super::Deinitialize();
 }
@@ -364,6 +368,26 @@ void UModularUICursorSubsystem::HandleInputMethodChanged(ECommonInputType InputT
 	}
 }
 
+void UModularUICursorSubsystem::HandleDeviceConnectionChanged(EInputDeviceConnectionState ConnectionState, FPlatformUserId PlatformUser, FInputDeviceId Device)
+{
+	// The gamepad they put down for the mouse and keyboard isn't missed.
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UModularUIHoldSubsystem* Presses = ULocalPlayer::GetSubsystem<UModularUIHoldSubsystem>(LocalPlayer);
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(LocalPlayer);
+	const bool bWasUsed = ConnectionState == EInputDeviceConnectionState::Disconnected && Presses && Presses->NoteDeviceDisconnected(Device);
+	if (!bWasUsed || !Input || Input->GetCurrentInputType() != ECommonInputType::Gamepad)
+	{
+		return;
+	}
+
+	if (ModularUI::IsWatchingFocus())
+	{
+		UE_LOG(LogModularUI, Display, TEXT("[Modular UI] %s: the gamepad in use was disconnected."), *GetNameSafe(LocalPlayer));
+	}
+	OnGamepadDisconnectedNative.Broadcast();
+	OnGamepadDisconnected.Broadcast();
+}
+
 bool UModularUICursorSubsystem::HasInputMethodJustChanged() const
 {
 	// Common UI can hear of a change before this does, so the method in use is compared too.
@@ -405,6 +429,11 @@ void UModularUICursorSubsystem::FinishInputChange(EModularNavigationInput Previo
 	}
 	OnNavigationInputChangedNative.Broadcast(Current);
 	OnNavigationInputChanged.Broadcast(Current);
+}
+
+bool UModularUICursorSubsystem::IsGameWindowActive() const
+{
+	return ModularUI::IsGameWindowActive(GetLocalPlayer());
 }
 
 void UModularUICursorSubsystem::TickCursor(FSlateApplication& SlateApp)

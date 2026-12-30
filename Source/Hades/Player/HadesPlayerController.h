@@ -25,8 +25,9 @@ public:
 	virtual void ReceivedPlayer() override;
 
 	/**
-	 * Tells the player what came of something they did, in a sentence, such as "It's locked.": a message on UI.Message.Notice, for the message
-	 * feeds showing that channel. The same one again while it shows only keeps it there for longer.
+	 * Tells the player in a sentence what came of something they did, such as "It's locked.", or why they can't play on, such as "The controller
+	 * is disconnected.": a message on UI.Message.Notice, for the message feeds showing that channel. The same one again while it shows only keeps
+	 * it there for longer.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "UI", meta = (AutoCreateRefTerm = "Notice"))
 	void ShowNotice(const FText& Notice);

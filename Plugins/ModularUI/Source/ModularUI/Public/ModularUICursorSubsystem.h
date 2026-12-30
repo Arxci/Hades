@@ -17,6 +17,7 @@ class SWidget;
 class UCommonInputSubsystem;
 class UWidget;
 enum class ECommonInputType : uint8;
+enum class EInputDeviceConnectionState : uint8;
 struct FAnalogInputEvent;
 struct FInputEvent;
 struct FKeyEvent;
@@ -26,6 +27,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FModularNavigationInputChangedSignat
 DECLARE_MULTICAST_DELEGATE_OneParam(FModularNavigationInputChangedNativeSignature, EModularNavigationInput /*NavigationInput*/);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FModularGameWindowActiveChangedSignature, bool, bActive);
 DECLARE_MULTICAST_DELEGATE_OneParam(FModularGameWindowActiveChangedNativeSignature, bool /*bActive*/);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FModularGamepadDisconnectedSignature);
 
 
 /**
@@ -51,7 +53,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FModularGameWindowActiveChangedNativeSignatu
  *   release, which would end the drag as a drop, is kept from Slate while the drag goes on.
  * The first navigation press after pointing is the first press: First Press Shows Highlight may answer it by only showing the highlight.
  * While another window has the keyboard, such as another application's, no menu shows the highlight; it shows again as the game's window is
- * the active one again, and On Game Window Active Changed says when.
+ * the active one again, and On Game Window Active Changed says when. On Gamepad Disconnected says when the gamepad the player uses has gone.
  */
 UCLASS()
 class MODULARUI_API UModularUICursorSubsystem : public ULocalPlayerSubsystem
@@ -161,6 +163,13 @@ public:
 	FModularNavigationInputChangedNativeSignature OnNavigationInputChangedNative;
 
 	/**
+	 * Whether the player's game window is the active one now, so the keyboard is theirs. On Game Window Active Changed only tells of a change: a
+	 * HUD that pauses for another window asks this too, once, a frame after it opens, as the level can have loaded behind that window.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Modular UI|Highlight")
+	bool IsGameWindowActive() const;
+
+	/**
 	 * The player's game window became the active one again, or another window took the keyboard, such as another application's, or the
 	 * editor's while the game plays in a window of its own. No menu shows the highlight while the game's window isn't the active one, as
 	 * Modular UI's Is Highlight Shown says, and it shows again once it is: ask Is Highlight Shown again then, for widgets of your own.
@@ -170,6 +179,17 @@ public:
 
 	/** On Game Window Active Changed, for C++. */
 	FModularGameWindowActiveChangedNativeSignature OnGameWindowActiveChangedNative;
+
+	/**
+	 * The gamepad the player uses was disconnected, such as when its battery is empty or its cable is pulled, so they can do nothing until they
+	 * reach for something else: a game can pause now. It's said once, until the player uses a gamepad again, and only of the one they pressed
+	 * something on last, never while they use the mouse and keyboard.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Modular UI|Input")
+	FModularGamepadDisconnectedSignature OnGamepadDisconnected;
+
+	/** On Gamepad Disconnected, for C++. */
+	FSimpleMulticastDelegate OnGamepadDisconnectedNative;
 
 	/** Whether the keyboard steps the highlight now. */
 	UFUNCTION(BlueprintPure, Category = "Modular UI|Navigation", meta = (DeprecatedFunction, DeprecationMessage = "Use Get Navigation Input, which is Keys while the keyboard steps the highlight, or Is Stepping, which a gamepad stepping makes true too."))
@@ -211,6 +231,9 @@ private:
 	 * that switched is still on its way, and Accept is a press at the cursor.
 	 */
 	void HandleInputMethodChanged(ECommonInputType InputType);
+
+	/** Some device was connected or disconnected. One that was disconnected is no player's any more, so only the device tells whose it was. */
+	void HandleDeviceConnectionChanged(EInputDeviceConnectionState ConnectionState, FPlatformUserId PlatformUser, FInputDeviceId Device);
 
 	/**
 	 * After Common UI's analog cursor each frame: while the player steps with the mouse and keyboard in use, moves the cursor onto the

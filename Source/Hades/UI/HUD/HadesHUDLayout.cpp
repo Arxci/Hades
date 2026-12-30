@@ -2,8 +2,12 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "TimerManager.h"
+#include "Widgets/CommonActivatableWidgetContainer.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
@@ -11,11 +15,13 @@
 
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Inventory/HadesQuickSlotComponent.h"
+#include "Hades/Player/HadesPlayerController.h"
 #include "Hades/Player/HadesPlayerSettings.h"
 #include "Hades/UI/HUD/HadesAmmoCounterWidget.h"
 
 #include "InputAction.h"
 #include "Layers/ModularUISubsystem.h"
+#include "ModularUICursorSubsystem.h"
 #include "Widgets/InventoryScreenWidget.h"
 #include "Widgets/ModularAutoHideBox.h"
 
@@ -87,6 +93,8 @@ void UHadesHUDLayout::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	LoadMenus();
+
 	if (APlayerController* Player = GetOwningPlayer())
 	{
 		Player->OnPossessedPawnChanged.AddUniqueDynamic(this, &ThisClass::HandlePawnChanged);
@@ -114,6 +122,8 @@ void UHadesHUDLayout::NativeDestruct()
 	}
 	HandlePawnChanged(nullptr, nullptr);
 
+	MenusHandle.Reset();
+
 	Super::NativeDestruct();
 }
 
@@ -132,6 +142,57 @@ void UHadesHUDLayout::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 			bQuickSlotsNoted = true;
 		}
 	}
+}
+
+void UHadesHUDLayout::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+
+	// From here on it hears when this changes, but the level can have loaded behind another window. It asks at the world's next tick, as the
+	// window of a game that has only just started isn't the active one before.
+	GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+		if (IsActivated() && Cursor)
+		{
+			NativeOnGameWindowActiveChanged(Cursor->IsGameWindowActive());
+		}
+	}));
+}
+
+void UHadesHUDLayout::NativeOnGameWindowActiveChanged(bool bActive)
+{
+	Super::NativeOnGameWindowActiveChanged(bActive);
+
+	// Every click into the editor takes the keyboard from a game that plays in it.
+	if (!bActive && !GetWorld()->IsPlayInEditor())
+	{
+		OpenPauseMenu();
+	}
+}
+
+void UHadesHUDLayout::NativeOnGamepadDisconnected()
+{
+	Super::NativeOnGamepadDisconnected();
+
+	AHadesPlayerController* Player = GetOwningPlayer<AHadesPlayerController>();
+	if (OpenPauseMenu() && Player)
+	{
+		Player->ShowNotice(LOCTEXT("GamepadDisconnected", "The controller is disconnected."));
+	}
+}
+
+void UHadesHUDLayout::LoadMenus()
+{
+	TArray<FSoftObjectPath> Menus;
+	for (const TSoftClassPtr<UCommonActivatableWidget>& MenuClass : { PauseMenuClass, InventoryScreenClass })
+	{
+		if (!MenuClass.IsNull())
+		{
+			Menus.Add(MenuClass.ToSoftObjectPath());
+		}
+	}
+	MenusHandle = Menus.IsEmpty() ? nullptr : UAssetManager::GetStreamableManager().RequestAsyncLoad(Menus);
 }
 
 void UHadesHUDLayout::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
@@ -238,11 +299,47 @@ bool UHadesHUDLayout::NoteQuickSlots()
 
 void UHadesHUDLayout::HandlePauseAction()
 {
-	UModularUISubsystem* UI = UModularUISubsystem::Get(GetOwningLocalPlayer());
-	if (UI && ensure(!PauseMenuClass.IsNull()))
+	if (ensure(!PauseMenuClass.IsNull()))
 	{
-		UI->K2_PushStreamedWidgetToLayer(HadesGameplayTags::UI_Layer_Menu, PauseMenuClass);
+		OpenPauseMenu();
 	}
+}
+
+bool UHadesHUDLayout::OpenPauseMenu()
+{
+	UModularUISubsystem* UI = UModularUISubsystem::Get(GetOwningLocalPlayer());
+	if (!UI || PauseMenuClass.IsNull() || bPauseMenuOpening || IsMenuOpen())
+	{
+		return false;
+	}
+
+	// Loaded, it's open as this returns. Until then, it can be asked for again, such as when the gamepad goes just after the window did.
+	bPauseMenuOpening = true;
+	UI->PushStreamedWidgetToLayer(HadesGameplayTags::UI_Layer_Menu, PauseMenuClass, /*bSuspendInput*/ true, /*InitFunc*/ {},
+		[WeakThis = TWeakObjectPtr<ThisClass>(this)](UCommonActivatableWidget*)
+		{
+			if (ThisClass* HUD = WeakThis.Get())
+			{
+				HUD->bPauseMenuOpening = false;
+			}
+		});
+	return true;
+}
+
+bool UHadesHUDLayout::IsMenuOpen() const
+{
+	// Every layer over the HUD's is for menus. One that's closing isn't open any more, though it still shows while it fades.
+	const UModularUISubsystem* UI = UModularUISubsystem::Get(GetOwningLocalPlayer());
+	for (const FGameplayTag& LayerTag : { HadesGameplayTags::UI_Layer_GameMenu.GetTag(), HadesGameplayTags::UI_Layer_Menu.GetTag(), HadesGameplayTags::UI_Layer_Modal.GetTag() })
+	{
+		const UCommonActivatableWidgetContainerBase* Layer = UI ? UI->GetLayer(LayerTag) : nullptr;
+		const UCommonActivatableWidget* Menu = Layer ? Layer->GetActiveWidget() : nullptr;
+		if (Menu && Menu->IsActivated())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UHadesHUDLayout::HandleInventoryAction()
@@ -258,7 +355,7 @@ void UHadesHUDLayout::HandleCraftingAction()
 void UHadesHUDLayout::OpenInventory(FName TabId)
 {
 	UModularUISubsystem* UI = UModularUISubsystem::Get(GetOwningLocalPlayer());
-	if (!UI || InventoryScreenClass.IsNull())
+	if (!UI || InventoryScreenClass.IsNull() || IsMenuOpen())
 	{
 		return;
 	}

@@ -342,6 +342,8 @@ You decided on 2026-12-26: large names on the left, in rows that are all equally
 
 The order of the rows, also for the ones to come: Resume, Load, Restart; Settings, Controls; Quit to Main Menu, Quit to Desktop. Resume is lit first. After the last row comes the first one again. Quit to Main Menu stays hidden until Main Menu Level on `W_PauseMenu` names a level.
 
+The pause menu also opens by itself, unless a menu is open already: when the gamepad in use goes out, with the notice `The controller is disconnected.`, and when another window comes up. While you play in the editor, only the gamepad opens it. While another window is in front, the game doesn't listen to the gamepad (`Slate.RequireFocusForGamepadInput` in `Config/DefaultEngine.ini`).
+
 ### The question (`W_PromptConfirm`)
 
 One widget for every question in the game. You decided on 2026-12-26: a box with the lines and the joints of the inventory's panel.
@@ -495,7 +497,7 @@ Something is a message when all three are true:
 | | Hint | Notice | Pickup | Objective |
 |---|---|---|---|---|
 | Example | **R** `Reload` | `It's locked.` | `9mm Rounds x10` | `Open the item box` |
-| Comes | when a key is of use, and the player has not used it by themselves | at once, as the answer to what the player did | as the item lands in the inventory | when there is something new to do, and once more when it is done |
+| Comes | when a key is of use, and the player has not used it by themselves | at once, as the answer to what the player did, or when the gamepad goes out | as the item lands in the inventory | when there is something new to do, and once more when it is done |
 | Goes | when all its keys were used, when its moment is over, or after 10 seconds. The one for healing: after 6 | after 4 seconds | after 3.25 seconds | after 6 seconds. When it is done: after 3 |
 | Another one comes | The more urgent one shows. The other one waits | It takes the place. The same one again lights up, and its time starts over | The same item adds up in its row. Another one gets a row of its own, up to four | It takes the place |
 | A menu opens | It waits, and its time stands still | It shows over the menu | Its time runs on | It waits, and its time stands still |

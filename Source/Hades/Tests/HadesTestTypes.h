@@ -5,6 +5,11 @@
 #include "Sound/SoundBase.h"
 
 #include "Hades/Condition/HadesConditionComponent.h"
+#include "Hades/UI/HUD/HadesHUDLayout.h"
+
+#include "InputAction.h"
+#include "Messages/ModularMessageFeed.h"
+#include "ModularActivatableWidget.h"
 
 #include "HadesTestTypes.generated.h"
 
@@ -32,6 +37,54 @@ protected:
 	{
 		Played.Add({ &Sound, Volume });
 	}
+};
+
+
+/** A screen with nothing on it, for tests of what opens. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UHadesTestScreen : public UModularActivatableWidget
+{
+	GENERATED_BODY()
+};
+
+
+/** A pause menu with nothing on it. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UHadesTestPauseMenu : public UModularActivatableWidget
+{
+	GENERATED_BODY()
+};
+
+
+/** A HUD with nothing on it, whose keys open the test screens. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UHadesTestHUDLayout : public UHadesHUDLayout
+{
+	GENERATED_BODY()
+
+public:
+	UHadesTestHUDLayout(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+	{
+		PauseMenuClass = UHadesTestPauseMenu::StaticClass();
+		InventoryScreenClass = UHadesTestScreen::StaticClass();
+		PauseInputAction = CreateDefaultSubobject<UInputAction>(TEXT("Pause"));
+		InventoryInputAction = CreateDefaultSubobject<UInputAction>(TEXT("Inventory"));
+	}
+};
+
+
+/** Hears what the player is told, as a Blueprint can. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UHadesTestListener : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION()
+	void HearMessage(const FModularMessage& Message) { Heard.Add(Message.Body.ToString()); }
+
+	/** Everything so far, in order. */
+	TArray<FString> Heard;
 };
 
 #endif // WITH_TESTS

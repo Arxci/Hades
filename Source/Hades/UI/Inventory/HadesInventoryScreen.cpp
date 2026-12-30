@@ -14,35 +14,36 @@
 UHadesInventoryScreen::UHadesInventoryScreen(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	// A click opens the item's menu, and only a drag or Move picks it up. A right-click is left free, for Back (Modular UI's Extra Back Keys).
-	// A mouse drag shows the held item on the cells it would land on, as every other hold does. Put down on another item, the two trade places
-	// and the other one is held, to put down somewhere else. For the items in the way to move aside instead, set W_InventoryScreen's Interaction
-	// Style > Put On Another Item to Make Room.
+	// A mouse drag shows the held item on the cells it would land on, as every other hold does. Put down on other items, it pushes them aside,
+	// into the space it leaves or else to the nearest free spot, so one move is enough and no other item is left in hand to find a place for.
 	InteractionStyle.LeftClick = EInventoryItemPress::OpenItemMenu;
 	InteractionStyle.RightClick = EInventoryItemPress::None;
 	InteractionStyle.Accept = EInventoryItemPress::OpenItemMenu;
 	InteractionStyle.bSnapHeldItem = true;
-	InteractionStyle.PutOnAnotherItem = EInventoryPutOnItem::PickUpOther;
+	InteractionStyle.PutOnAnotherItem = EInventoryPutOnItem::MakeRoom;
+	InteractionStyle.bMakeRoomAnywhereInGrid = true;
 #if WITH_EDITORONLY_DATA
 	// Before Put On Another Item replaced Swap Picks Up Other, this class turned it on, and its Blueprints were saved against that. With it on
-	// here too, one saved with Swap Items ticked and Swap Picks Up Other unticked loads as Trade Places, as it played, not as Pick Up Other.
+	// here too, one saved with Swap Items ticked and Swap Picks Up Other unticked loads as Trade Places, as it played, not as Make Room.
 	InteractionStyle.bSwapPicksUpOther_DEPRECATED = true;
 #endif
 
-	// The highlight starts where it was as the screen last closed, on the item or the empty spot, for every input, and the game pauses meanwhile.
-	// Whether the mouse sees it lit is the project's Always Show Highlight (Project Settings > Plugins > Modular UI > Highlight).
-	bStartOnLastHighlight = true;
+	// The highlight starts on the first cell each time, for every input, so the player finds it without looking for it, whatever was picked up or
+	// moved since. Whether the mouse sees it lit is the project's Always Show Highlight (Project Settings > Plugins > Modular UI > Highlight).
+	// The game pauses while the screen is open.
+	bStartOnLastHighlight = false;
 	bPauseGame = true;
 
 	// Item menus open on the Modal layer, above the screen, so the screen stays drawn behind them.
 	ItemMenuLayer = HadesGameplayTags::UI_Layer_Modal;
 
-	// The screen opens on the items, the second page, after the map, and while an item is held the tab keys rotate it.
-	OpeningPage = 1;
+	// The screen opens on the items, its first page, as there's no map before them, and while an item is held the tab keys rotate it.
+	OpeningPage = 0;
 	bTabKeysRotateHeldItem = true;
 
-	// Split is Left Ctrl, which the mouse doesn't use as a modifier, so it picks up half the stack under the cursor too, as well as the one
-	// focus is on. Shift + drag still does it with the mouse.
-	SplitWhileBrowsing = EInventorySplitWhileBrowsing::FocusedOrHoveredStack;
+	// Split only halves the stack the player holds. While they browse, Move picks up a whole stack and Shift + drag half of one, so no second key
+	// picks something up.
+	SplitWhileBrowsing = EInventorySplitWhileBrowsing::Off;
 
 	// The line along the bottom of the screen: what to do with a held item, or which item to choose. An item menu says what its highlighted
 	// option does there. Browsing the items, it's empty: the details panel shows what the hovered item is.

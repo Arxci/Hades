@@ -1,13 +1,16 @@
 ﻿#include "HadesItemBox.h"
 
 #include "CommonActivatableWidget.h"
-#include "CommonUIExtensions.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
 #include "Hades/HadesGameplayTags.h"
 #include "Hades/Interaction/HadesInteractableComponent.h"
+
+#include "Layers/ModularUISubsystem.h"
 
 AHadesItemBox::AHadesItemBox()
 {
@@ -24,15 +27,25 @@ void AHadesItemBox::BeginPlay()
 {
 	Super::BeginPlay();
 
+	Interactable->OnStateTagChanged.AddDynamic(this, &ThisClass::HandleStateTagChanged);
 	Interactable->OnInteractionCompleted.AddDynamic(this, &ThisClass::HandleInteractionCompleted);
+}
+
+void AHadesItemBox::HandleStateTagChanged(FGameplayTag Tag, bool bAdded)
+{
+	// Loaded only once the player opens it, the screen would come late the first time, with no input meanwhile.
+	if (bAdded && Tag == HadesGameplayTags::Interactable_State_Nearby && !ScreenHandle && !ScreenClass.IsNull())
+	{
+		ScreenHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(ScreenClass.ToSoftObjectPath());
+	}
 }
 
 void AHadesItemBox::HandleInteractionCompleted(AActor* Interactor)
 {
 	const APawn* Pawn = Cast<APawn>(Interactor);
-	const APlayerController* Player = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
-	if (Player && !ScreenClass.IsNull())
+	UModularUISubsystem* UI = Pawn ? UModularUISubsystem::GetForPlayer(Pawn->GetController<APlayerController>()) : nullptr;
+	if (UI && !ScreenClass.IsNull())
 	{
-		UCommonUIExtensions::PushStreamedContentToLayer_ForPlayer(Player->GetLocalPlayer(), HadesGameplayTags::UI_Layer_GameMenu, ScreenClass);
+		UI->K2_PushStreamedWidgetToLayer(HadesGameplayTags::UI_Layer_GameMenu, ScreenClass);
 	}
 }

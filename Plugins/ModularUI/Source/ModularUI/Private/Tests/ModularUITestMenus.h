@@ -15,6 +15,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "GameFramework/PlayerInput.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/PlatformTime.h"
 #include "ICommonInputModule.h"
 #include "Input/CommonUIActionRouterBase.h"
@@ -156,6 +157,23 @@ public:
 	{
 		const FKeyEvent Event(Key, FModifierKeysState(), 0u, /*bIsRepeat*/ false, 0, 0);
 		SendKey(Event, IE_Released, [&Event](FSlateApplication& Slate) { return Slate.ProcessKeyUpEvent(Event); });
+	}
+
+	/** Taps a gamepad's button, or pushes a stick for a moment, as this player, or another one, does. No widget gets it. */
+	void TapGamepad(FInputDeviceId Gamepad, const FKey& Key, int32 UserIndex = 0)
+	{
+		const FKeyEvent Event(Key, FModifierKeysState(), Gamepad, /*bIsRepeat*/ false, 0, 0, UserIndex);
+		IsKept(/*bGoesOn*/ false, [&Event](FSlateApplication& Slate)
+		{
+			Slate.ProcessKeyDownEvent(Event);
+			Slate.ProcessKeyUpEvent(Event);
+		});
+	}
+
+	/** Disconnects a gamepad, as the system says it: it's no player's any more by then. */
+	void DisconnectGamepad(FInputDeviceId Gamepad)
+	{
+		IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Broadcast(EInputDeviceConnectionState::Disconnected, PLATFORMUSERID_NONE, Gamepad);
 	}
 
 	/** Clicks. Whether the click was kept from whatever is under the cursor, which never gets it: it's the editor. */
