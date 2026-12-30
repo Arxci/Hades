@@ -72,7 +72,7 @@ You decided on 2026-12-22: the inventory screen is the style point. Every other 
 
 | Token | Hex | Used for | Contrast on 000000 | Contrast on 1E1E1E |
 |---|---|---|---|---|
-| Black | `000000` | panel, footer strip, text and icons on a lit row or tile | | |
+| Black | `000000` | panel, footer strip, text on a lit row or tile | | |
 | Plate | `121212` | the plate of an empty cell | | |
 | Band | `000000` | the band behind every message, the ammo counter, the quick slots, and the objective in a menu, at 78 percent (`000000C7`). As the cover, it lies over the whole game behind the pause menu, the shortcut menu and a question | | |
 | Tile | `1E1E1E` | filled tile, key and button face of input icons | | |
@@ -153,19 +153,19 @@ A label that sits straight on the game picture, with no dark band behind it, may
 | Grid, four cells across | 414 |
 | Inventory panel (`Panel`) | 510 wide, 80 from the right edge, 102 from the bottom |
 | Panel inner padding | 48, 64, 48, 0 |
-| Tab row | 44 high |
+| Tab row | 44 high. The two arrows leave 202 for the letters of both names (section 10, Tabs) |
 | Space above the grid; above the first rule | 24; 24 |
 | Space above item details, second rule, condition | 21 each |
 | Footer strip | 102 high. From the bottom: 22 empty, 30 prompts, 13 empty, 24 description line, 12 empty, and the line at its top |
 | Footer box | right aligned, 128 from the right, 10 from the bottom. The prompts stand in the middle of a row that is 55 high |
 | Between footer prompts | 20 |
-| Item menu | 236 wide, inner padding 9, rows 40 high and 218 wide, 8 from the item |
+| Item menu | at least 236 wide, and wider when a text needs it. Inner padding 9, rows 40 high and at least 218 wide, 8 from the item |
 | Row of the item menu | Button Padding 12, 0, 12, 0; Min Height 40 |
 | Row of the pause menu | 442 wide, 54 high, and larger when its text needs it; Button Padding 20, 0, 20, 0 |
 | Pause menu | rows 108 from the left edge, so their text stands at 128; the list's middle is 40 above the middle of the screen. 14 between the caption and the first row. Between two groups 16, a line of 1, and 16 |
-| Objective in a menu | 128 from the left edge, 64 from the top. The band reaches 60 past the text on the left, 72 on the right, and 14 above and below |
-| Item details | category 27 high, name 41 high pulled up 3, description 11 below the name and 120 high, which holds four lines |
-| Condition block | 414 x 65. In the pause menu it stands where the inventory has it: 128 from the right edge, 832 from the top |
+| Objective in a menu | 128 from the left edge, 64 from the top. The text goes on in the next line at 620. The band reaches 60 past the text on the left, 72 on the right, and 14 above and below |
+| Item details | category 27 high, name 41 high pulled up 3, description 11 below the name and at least 180 high, which holds six lines |
+| Condition block | 414 x 65. In the pause menu it stands where the inventory has it: 128 from the right edge, 892 from the top |
 | Row of a weapon | 356 wide, 40 high, and larger when its text needs it. From the left: 6 empty, the key at 30 x 30, 14 empty, the name. At the right end the rounds, at least 20 after the name, and 14 empty |
 | Quick slots on the HUD | a row for each weapon on a slot, 100 from the left edge, 120 from the bottom, level with the ammo counter. The band reaches 60 past the rows on the left, 72 on the right, and 6 above and below |
 | Ammo counter on the HUD | 193 x 50, 100 from the right edge, 120 from the bottom |
@@ -186,6 +186,7 @@ Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 
 | `T_UI_CellLocked` | 192 x 192 | Image | | 96, 96 | locked cell |
 | `T_UI_MenuPanel` | 16 x 16 | Box | 0.25 | | item menu background with its 1 pixel border |
 | `T_UI_MenuShadow` | 176 x 176 | Box | 0.4545 | | shadow around the item menu, slot padding -40, -28, -40, -52 |
+| `Icons/T_UI_ItemAction_*` | 64 x 64 | Image | | 28, 28 | the icons of the item menu, and the mark on the tile of the weapon in hand. White, with a black border of 1 pixel and a small soft shadow in black, blur 1. In Figma they are half as large, so both are 0.5 there |
 | `T_UI_RowHighlight` | 8 x 40 | Image | | 8, 40; in `W_RowHighlight` 16, 16 | lit row of a menu; white inside `W_RowHighlight`, slot padding 1 |
 | `T_UI_RowGlow` | 112 x 96 | Box | 0.4375 | 16, 16 | glow inside `W_RowHighlight`, slot padding -22 |
 | `T_UI_LineFade` | 128 x 128 | Image | | 128, 1 or 1, 128 | the four lines of a question. It is white and fades toward all four edges; Tint `3D3D3D` |
@@ -213,7 +214,7 @@ Every style has Single Material off.
 
 | Style | Brushes | Button Padding | Min Height | Text styles |
 |---|---|---|---|---|
-| `BS_Button_Tab` | none | 0 | 0 | Normal `TS_Tab`; Hovered `TS_Tab_Hover`; Selected and Selected Hovered `TS_Tab_Active`; Disabled `TS_Tab` |
+| `BS_Button_Tab` | none | 0 | 44 | Normal `TS_Tab`; Hovered `TS_Tab_Hover`; Selected and Selected Hovered `TS_Tab_Active`; Disabled `TS_Tab` |
 | `BS_Button_Action` | none | 0 | 0 | Normal `TS_Button_Dim`; Hovered and Selected `TS_Button`; Disabled `TS_Button_Disabled` |
 | `BS_Button_ContextMenu` | none | 12, 0, 12, 0 | 40 | every state `TS_Button`; Disabled `TS_Button_Disabled` |
 | `BS_Button_ContextMenu_Highlight` | `T_UI_RowHighlight`, 8 x 40, on every state but Disabled | 12, 0, 12, 0 | 40 | every state `TS_Button_Inverse`; Disabled `TS_Button_Disabled` |
@@ -268,6 +269,8 @@ Empty: outline, black ring and plate (`T_UI_CellEmpty`). Locked: `T_UI_CellLocke
 
 Label in capitals with 18 either side. The open tab has a glow 28 high at 0.15 and an underline 2 high at 0.75, both reaching 12 past the button. A tab never takes the highlight.
 
+For translators: both names together may have about 19 letters, in every language. A Scale Box, `TabFit`, makes longer ones smaller, so they never lie over the arrows. That is the net, not the plan: every letter should stay as large as it was made.
+
 ### Footer prompt (`W_BoundActionButton`)
 
 ```
@@ -297,7 +300,7 @@ A menu puts its own parts in two places of the frame: Description, the one line 
 
 ### Item menu (`W_ItemMenu`)
 
-Black panel with a 1 pixel border, 236 wide, soft shadow around it. Rows are 40 high. The lit row is white with black text and a black icon; other rows have `B4B4B4` text and icons. It opens to the right of the item, 8 away, level with its top.
+Black panel with a 1 pixel border, at least 236 wide, soft shadow around it. Rows are 40 high. The lit row is white with black text; other rows have `B4B4B4` text and icons. The icon on the lit row keeps its own colors, white with black lines. Only Store and Take turn black there: they have no border, so in white nobody would see them. It opens to the right of the item, 8 away, level with its top.
 
 ### Quick slots and the shortcut menu (`W_QuickSlot`, `W_ShortcutMenu`)
 
@@ -314,7 +317,7 @@ A row shows the key of its slot, on the device in use, then the weapon's name an
 
 On the HUD they come when the player uses a slot, and when something on them changes: another weapon is in hand, a new one has come, or one is gone. They fade in within 0.15 seconds, stay 2, and fade out within 0.25. They lie in a box, `QuickSlotBox` in `W_HUDLayout`, which has the same three settings as the ammo counter's: Show Transition, Stay Time and Hide Transition. The player can keep them on all the time or turn them off: `UI_PlayerSettings.md`, setting Quick Slots.
 
-In the shortcut menu, the key of a slot lights its row. The sentences:
+In the shortcut menu, the key of a slot lights its row on the keyboard. On a gamepad, up and down go one row on, as in every other list, and left and right do nothing. The rows show the D-pad there, too, because it draws the weapon later. The sentences:
 
 | The lit row | Sentence |
 |---|---|
@@ -452,18 +455,19 @@ Basis: the sizes are measured in your photo of the RE2 remake. The font sizes ar
 
 ### Item descriptions (`W_ItemDetails` > `DescriptionText`)
 
-The box is 414 wide and 120 high: four lines of `TS_Description`. Nothing clips a fifth line, so it would run over the rule and the condition block below.
+The box is 414 wide and at least 180 high: six lines of `TS_Description`. The text keeps its size and finds its own breaks. A seventh line makes the box higher and moves the rule and the condition block down, so the condition no longer stands where the pause menu has it.
 
 | Rule | Value |
 |---|---|
-| Length | Four lines at most. Up to 130 characters, spaces counted, fits without measuring. From 131 to 155 it depends on the words, so it is measured. Above 155 most texts do not fit. |
-| Margin | It must still be four lines in a box 380 wide. That is 8% narrower, in case the game draws text slightly wider than the font file measures. |
+| Length | Six lines at most, in every language. Up to 190 characters, spaces counted, fits without measuring. From 191 to 230 it depends on the words, so it is measured. Above 230 most texts do not fit. |
+| Room for a translation | The German test texts needed up to a quarter more characters. So an English text of up to 150 can be translated without measuring. A longer one is measured in the other language, too. |
+| Margin | It must still be six lines in a box 380 wide. That is 8% narrower, in case the game draws text slightly wider than the font file measures. |
 | Last line | At least two words. |
 | Order | What it is, with one detail you could see or touch. Then what it is good for, or what it costs. |
 | Voice | Plain statements about the object. No "you", no numbers, no jokes. Health is called vitality. Calibre and gauge as written on the item: 9mm, 12-gauge. |
 | Name | Not repeated in the description. The name is printed right above it. |
 
-Measured, not judged by eye: the Libre Franklin Regular file at 20, wrapped at 414 and again at 380. The 130 and 155 come from 40,000 random mixes of the words in these descriptions. The texts live in the item definitions, in Display > Description, and nowhere else.
+Measured, not judged by eye: the Libre Franklin Regular file at 20, each letter rounded to whole pixels, wrapped at 414 and again at 380. That gave the same lines and widths as the game for all 14 texts compared with it, seven in English and seven in German. The 190 and 230 come from 40,000 random mixes of the words in these descriptions, and as many of the German ones. The texts live in the item definitions, in Display > Description, and nowhere else.
 
 ## 11. Messages
 
@@ -614,7 +618,7 @@ The first version of the script stopped in the editor at the first icon, before 
 
 | Thing | Timing |
 |---|---|
-| Highlight pulse, of a tile and of a weapon's row | 1.2 seconds a cycle, so 0.83 times a second. White tile opacity 1, 0.8, 1. Glow 1, 0.38, 1 |
+| Highlight pulse, of a tile and of a weapon's row | 1.2 seconds a cycle, so 0.83 times a second. White tile opacity 1, 0.7, 1. Glow 1, 0.3, 1, and it grows by 2 percent |
 | Page change | fade in over 0.075 seconds, with a 16 pixel slide and a scale from 97 percent |
 | Hold ring | fills while the key is held |
 | Crosshair | fades in and out within 0.18 seconds. How it closes and opens is in section 10 |
@@ -754,3 +758,4 @@ Anything fixed that you must not change:
 | 2026-12-24 | Crosshairs, ammo counter and quick slots as they were built. Section 10: rounder arcs for the shotgun (a radius of 80, not 149), a shadow three times as strong as Requiem's, walking and crouching as measured, how a crosshair is built and how to add one, and when the ammo counter and the quick slots come and go. Section 5: the band's colour. Section 6: the three styles for counts, and that Regular is called `Default`. Section 7: where both stand on the HUD. Section 8: the band's texture, and the compression's name in Unreal 5.7. Sections 12, 13, 15 and 17: their motion, their names and folders, how Unreal mixes a material, and what is still faint on a bright wall. |
 | 2026-12-26 | New section 11: messages. The ammo counter lies on their band, and the number of a full gun and of a full stack is `40E778`: sections 5, 6, 8 and 10. The olive band and the muted green are gone. Section 3: two exceptions. Sections 13, 14, 16 and 18: motion, names, three facts about the engine, and what is still open. The sections from Input icons on have moved up by one, so the lines above can name a number that is one too low. |
 | 2026-12-27 | Low health, quick slots, shortcut menu, pause menu and question designed anew, to match the inventory. Section 10: a part for each of them, for the frame that full-screen menus share, and for the objective in a menu. Your decision of 2026-12-22 on the quick slots no longer counts. Sections 3 to 9: the cover, the joint, three text styles, the button styles of the menus, the new sizes and textures. Section 13: their motion. Sections 3, 15 and 16: a line of 1 pixel is a Modular Line, and a row grows with its text. Section 18: three items are done, six are new. Also corrected, because the project no longer had it that way: the marks on a tile, the highlighted cell, the footer's sizes, two hints that were never made, and the button styles of the menus that were missing. |
+| 2026-12-29 | Round 2 of the UI review. Sections 7 and 10: an item description has room for six lines, so a translation fits, with new limits for its length, and the condition block stands 60 lower. The item menu grows with its text, and a click beside it closes it. How long the names of the tabs may be, and where an objective in a menu breaks. Corrected, because the game has it that way: the least height of a tab, the pulse of what is lit, and what the D-pad does in the shortcut menu. The other way round, the game now does what this file says for the page change, the shotgun's snap and `9mm Rounds x10`. Sections 5, 8 and 10: the icons of the item menu come from your Figma file at twice the size, and on the lit row they keep their own colors. |
