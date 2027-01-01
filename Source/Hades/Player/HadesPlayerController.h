@@ -91,7 +91,7 @@ private:
 	UFUNCTION()
 	void HandlePauseChanged(bool bPaused);
 
-	/** Goes by the player's Hints and Message Time settings. */
+	/** Goes by the player's Text Size, Hints and Message Time settings. */
 	void FollowSettings();
 
 	/**

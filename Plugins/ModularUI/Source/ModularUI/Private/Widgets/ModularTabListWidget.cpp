@@ -16,6 +16,23 @@
 #include "ModularUIInput.h"
 #include "Widgets/ModularPageSwitcher.h"
 #include "Widgets/ModularTabButton.h"
+#include "Widgets/SWidget.h"
+
+namespace
+{
+	/** Whether a widget has been on the screen since it was built, though something else shows in its place by now. */
+	bool HasBeenDrawn(const UWidget& Widget)
+	{
+		const TSharedPtr<SWidget> SlateWidget = Widget.GetCachedWidget();
+		return SlateWidget && !SlateWidget->GetTickSpaceGeometry().GetLocalSize().IsZero();
+	}
+}
+
+UModularTabListWidget::UModularTabListWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	bAutoListenForInput = true;
+}
 
 int32 UModularTabListWidget::GetOpenTabIndex() const
 {
@@ -97,8 +114,19 @@ void UModularTabListWidget::NativeConstruct()
 void UModularTabListWidget::NativeDestruct()
 {
 	ModularUI::CancelCallWhenDrawn(PageShownHandle);
+	bHasShownPage = false;
 
 	Super::NativeDestruct();
+}
+
+void UModularTabListWidget::UpdateBindings()
+{
+	// Common UI logs an error for each of the two keys that isn't set. A tab list with neither, such as one whose tabs only a click or a
+	// shortcut opens, has nothing to listen for.
+	if (NextTabEnhancedInputAction || PreviousTabEnhancedInputAction || !NextTabInputActionData.IsNull() || !PreviousTabInputActionData.IsNull())
+	{
+		Super::UpdateBindings();
+	}
 }
 
 void UModularTabListWidget::HandlePreLinkedSwitcherChanged()
@@ -224,24 +252,39 @@ void UModularTabListWidget::HandleTabSelected(FName TabId)
 {
 	// Where focus is on the page being left, if it's still up, as an animated switcher keeps it until its transition is half done. A Modular
 	// Page Switcher said so already, just before it changed pages, and nothing found now replaces that.
-	if (!ShownTabId.IsNone() && ShownTabId != TabId)
+	if (const UWidget* LeftPage = !ShownTabId.IsNone() && ShownTabId != TabId ? GetTabPage(ShownTabId) : nullptr)
 	{
 		RememberFocusOnShownTab();
+		bHasShownPage = bHasShownPage || HasBeenDrawn(*LeftPage);
 	}
 	ShownTabId = TabId;
 
 	// Once the new page is drawn, focus goes into it, and whoever listens hears it's shown. However long the switcher takes to bring it in.
 	UWidget* Page = GetTabPage(TabId);
-	ModularUI::CallWhenDrawn(PageShownHandle, *this, Page, [this, TabId](UWidget& Shown)
+	ModularUI::CallWhenDrawn(PageShownHandle, *this, Page, [this, TabId, bOpensOnPage = !bHasShownPage](UWidget& Shown)
 	{
 		if (ShownTabId != TabId)
 		{
 			return;
 		}
+
 		// On a screen that has closed meanwhile, the page is only drawn for as long as the close shows. Focus stays with what's under the screen.
-		if (UWidget* Target = bFocusPages && !ModularUI::FindClosingMenu(*this) ? FindFocusTarget(TabId, Shown) : nullptr)
+		if (bFocusPages && !ModularUI::FindClosingMenu(*this))
 		{
-			Target->SetFocus();
+			// On the page a screen opens on, the screen starts where it says itself, or on its first control.
+			UModularActivatableWidget* Screen = bOpensOnPage ? nullptr : ModularUI::FindEnclosing<UModularActivatableWidget>(*this);
+			if (UWidget* Target = FindFocusTarget(TabId, Shown))
+			{
+				Target->SetFocus();
+			}
+			else if (Screen)
+			{
+				Screen->StartOnPage(Shown);
+			}
+			if (Screen)
+			{
+				Screen->ForgetHiddenHighlight();
+			}
 		}
 		OnTabPageShown.Broadcast(TabId, &Shown);
 	}, ModularUI::PageDrawnTimeout);
@@ -259,11 +302,16 @@ UWidget* UModularTabListWidget::FindFocusTarget(FName TabId, UWidget& Page) cons
 		}
 	}
 
+	// Back to the user widget that focus was on, or in, such as a row around a slider, which takes it. For a slider straight on the page, that's
+	// the page itself, which starts afresh.
 	const TWeakObjectPtr<UWidget>* Remembered = LastFocused.Find(TabId);
 	UWidget* Last = Remembered ? Remembered->Get() : nullptr;
-	if (Last && Last->IsVisible() && Last->GetIsEnabled() && ModularUI::IsWidgetDrawn(*Last))
+	if (Last && Last != &Page && Last->IsVisible() && Last->GetIsEnabled() && ModularUI::IsWidgetDrawn(*Last))
 	{
-		return Last;
+		if (UWidget* Back = Last->GetCachedWidget()->SupportsKeyboardFocus() ? Last : ModularUI::FindFirstFocusableWidget(*Last))
+		{
+			return Back;
+		}
 	}
 
 	const int32 Index = GetTabIndexOf(TabId);

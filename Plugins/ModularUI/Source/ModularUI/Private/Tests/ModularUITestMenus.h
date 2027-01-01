@@ -30,6 +30,7 @@
 
 #include "Layers/ModularUISubsystem.h"
 #include "ModularUIGameplayTags.h"
+#include "ModularUISettings.h"
 #include "Tests/ModularUITestPlayer.h"
 #include "Tests/ModularUITestScreen.h"
 #include "Tests/ModularUITestTypes.h"
@@ -113,11 +114,28 @@ public:
 	}
 
 	/** Opens a menu on a layer, and lets it fade in. */
-	UModularUITestMenu& OpenFully(FGameplayTag Layer)
+	UModularUITestMenu& OpenFully(FGameplayTag Layer, EModularUIInputMode Mode = EModularUIInputMode::Menu)
 	{
-		UModularUITestMenu& Menu = Open(Layer);
+		UModularUITestMenu& Menu = Open(Layer, Mode);
 		PassFrames(5);
 		return Menu;
+	}
+
+	/** Opens a new menu that Lay Out has given its pages, and lets it fade in. */
+	UModularUITestMenu& OpenWithTabs(TFunction<void(UModularUITestMenu&)> LayOut, EModularUIInputMode Mode = EModularUIInputMode::Menu)
+	{
+		const TGuardValue<TFunction<void(UModularUITestMenu&)>> LaidOut(UModularUITestMenu::LayOut, MoveTemp(LayOut));
+		return OpenFully(ModularUIGameplayTags::UI_Layer_Menu, Mode);
+	}
+
+	/** Puts focus where the game has it, as Common UI does as the last menu closes: in the game on its viewport, here on the HUD. */
+	void FocusGame() { FSlateApplication::Get().SetUserFocus(0, HUD->First->GetCachedWidget()); }
+
+	/** Opens a page of a menu, as a click on its tab does, and lets it come in. */
+	void OpenPage(const UModularUITestMenu& Menu, int32 Index)
+	{
+		Menu.GetTabs().OpenTabAtIndex(Index);
+		PassFrames(5);
 	}
 
 	/**
@@ -157,6 +175,13 @@ public:
 	{
 		const FKeyEvent Event(Key, FModifierKeysState(), 0u, /*bIsRepeat*/ false, 0, 0);
 		SendKey(Event, IE_Released, [&Event](FSlateApplication& Slate) { return Slate.ProcessKeyUpEvent(Event); });
+	}
+
+	/** Taps a key that an open menu has bound, such as one for its tabs, as the game's viewport hands it to Common UI. */
+	void TapBound(const FKey& Key)
+	{
+		GetRouter().ProcessInput(Key, IE_Pressed);
+		GetRouter().ProcessInput(Key, IE_Released);
 	}
 
 	/** Taps a gamepad's button, or pushes a stick for a moment, as this player, or another one, does. No widget gets it. */
@@ -324,11 +349,72 @@ private:
 
 	FModularUITestPlayer Player;
 	TStrongObjectPtr<UClass> InputDataBefore;
+
+	/** Whatever the project says, one highlight always shows, so a menu that opens takes focus by itself, too, not only from Common UI. */
+	TGuardValue<bool> AlwaysShowHighlight{ GetMutableDefault<UModularUISettings>()->bAlwaysShowHighlight, true };
 	TStrongObjectPtr<UCommonUserWidget> Root;
 	TUniquePtr<FModularUITestScreen> Screen;
 
 	/** What had the keyboard before the test, such as the editor's own window. It gets it back. */
 	TSharedPtr<SWidget> FocusBefore;
+};
+
+
+/**
+ * A mouse of the test's own, so the one of whoever runs the test stays where it is. Slate only looks in real windows for what's under the cursor,
+ * so here a menu gets what the mouse does by having it captured, once whatever gets input before the widgets has seen it.
+ */
+class FModularUITestMouse
+{
+public:
+	FModularUITestMouse(const FModularUITestMenus& Menus, const FVector2D& Position)
+		: Controller(*Menus.GetLocalPlayer().PlayerController), User(Menus.GetSlateUser()), SystemPosition(Position)
+	{
+		FSlateApplication::Get().UsePlatformCursorForCursorUser(false);
+		User.SetCursorPosition(Position);
+	}
+
+	~FModularUITestMouse()
+	{
+		User.ReleaseCursorCapture();
+		FSlateApplication::Get().UsePlatformCursorForCursorUser(true);
+	}
+	UE_NONCOPYABLE(FModularUITestMouse);
+
+	/** A menu gets what it does from now on. */
+	void CaptureFor(const UWidget& Menu)
+	{
+		const TSharedRef<SWidget> Slate = Menu.GetCachedWidget().ToSharedRef();
+		FWidgetPath Path;
+		verify(FSlateApplication::Get().FindPathToWidget(Slate, Path) && User.SetCursorCaptor(Slate, Path));
+	}
+
+	/** Moves it there. Slate hears of it from the system, which measures from where it last said the mouse was. */
+	void MoveTo(const FVector2D& Position)
+	{
+		const TSet<FKey> NoneDown;
+		const FPointerEvent Move(static_cast<uint32>(User.GetUserIndex()), FSlateApplicationBase::CursorPointerIndex, Position, SystemPosition, NoneDown,
+			EKeys::Invalid, /*WheelDelta*/ 0.0f, FModifierKeysState());
+		SystemPosition = Position;
+		FSlateApplication::Get().ProcessMouseMoveEvent(Move);
+		User.SetCursorPosition(Position);
+	}
+
+	/**
+	 * What Common UI does in a game's window as a menu takes the input from play, which hides the cursor: it shows it again and puts it in the middle
+	 * of the screen, here wherever a test says. The system then says that it's there, as if the player had moved it.
+	 */
+	void ShowAt(const FVector2D& Position)
+	{
+		Controller.SetShowMouseCursor(true);
+		User.SetCursorPosition(Position);
+		MoveTo(Position);
+	}
+
+private:
+	APlayerController& Controller;
+	FSlateUser& User;
+	FVector2D SystemPosition;
 };
 
 #endif // WITH_DEV_AUTOMATION_TESTS

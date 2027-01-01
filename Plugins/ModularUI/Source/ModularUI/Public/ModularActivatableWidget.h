@@ -20,8 +20,10 @@ class FWeakWidgetPath;
 class FWidgetPath;
 class SWidget;
 class UCommonActivatableWidgetContainerBase;
+class UCommonAnimatedSwitcher;
 class UCommonUIActionRouterBase;
 class UInputAction;
+class UModularTabListWidget;
 class UModularUICursorSubsystem;
 class USoundBase;
 class UTextBlock;
@@ -71,6 +73,7 @@ enum class EModularUIInputMode : uint8
  * Covered on its own layer, it's only put aside, not closed: it keeps the world paused, plays no sound, and comes back without its opening.
  * As a menu opens, no press reaches what's under it any more, even before Common UI gives the menu the input, a frame or two later. And the
  * second click of a double-click never presses anything on it as it opens, nor on what's under it as it closes.
+ * For a widget with pages, such as an options menu, name a Modular Page Switcher Pages and a Modular Tab List TabList: it links the two.
  */
 UCLASS(Abstract, Blueprintable)
 class MODULARUI_API UModularActivatableWidget : public UCommonActivatableWidget
@@ -195,6 +198,17 @@ public:
 	 * inventory screen's highlighted cell, so the tab list and the widget give focus back to the same place.
 	 */
 	virtual UWidget* GetPageFocusTarget(const UWidget& Page) const { return nullptr; }
+
+	/**
+	 * Starts on Page, which a Modular Tab List on this widget has just changed to, when nothing else says where focus goes on it: on the page's
+	 * first control, as a menu without a start of its own does. A page without one leaves focus on what's lit beside the pages, or else gives
+	 * it to the first control this widget still shows, or to this widget itself, so no press reaches the page that was left. Focus stays where
+	 * it is under a dialog, which gives it back as it closes, and with the game on a widget the game takes input through too.
+	 */
+	void StartOnPage(UWidget& Page);
+
+	/** The description line stops saying what the widget lit last does once that isn't drawn any more, such as on a page that was left. */
+	void ForgetHiddenHighlight();
 
 	/**
 	 * For a widget on this one that answers navigation itself, such as a grid cell, from its own Native On Navigation: answers the first press,
@@ -400,11 +414,14 @@ protected:
 	/**
 	 * Where focus goes back to: as a dialog over this widget closes, as a widget pushed over it on its layer goes, when it takes back focus it
 	 * lost, and for a press while focus is on the widget itself. By default the widget on it that had focus last, while it's still drawn,
-	 * shown and enabled; else Find Focus Target; else, for a widget whose Input Config is Menu, its first button in designer order, looking
-	 * inside the user widgets on it too. Override it for a widget that keeps where it was some other way, such as a grid's highlighted cell.
-	 * Common UI's own focus, as this widget takes input again, goes to the same place, as Find Focus Target says.
+	 * shown and enabled; else Find Focus Target; else, for a widget whose Input Config is Menu, its first control in designer order, such as a
+	 * button or a slider, looking inside the user widgets on it too. Override it for a widget that keeps where it was some other way, such as a
+	 * grid's highlighted cell. Common UI's own focus, as this widget takes input again, goes to the same place, as Find Focus Target says.
 	 */
 	virtual UWidget* GetFocusReturnTarget() const;
+
+	/** Forgets where focus was on it, so it starts afresh: as it closes, or as what was lit stands for something else now, such as an answer. */
+	void ForgetFocus();
 
 	/**
 	 * A left double-click on this widget in the half second after it opened, usually the second click of the click that opened it, which is
@@ -575,6 +592,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Sound")
 	TObjectPtr<USoundBase> CloseSound;
 
+	// Pages
+	/** A tab for each page of Pages, in the same order. It's linked to them just before Event Construct, unless something linked it already. */
+	UPROPERTY(BlueprintReadOnly, Category = "Modular UI|Pages", meta = (BindWidgetOptional))
+	TObjectPtr<UModularTabListWidget> TabList;
+
+	/** Its pages, such as Audio, Video and Controls. Best a Modular Page Switcher, which brings each page in with a quick transition. */
+	UPROPERTY(BlueprintReadOnly, Category = "Modular UI|Pages", meta = (BindWidgetOptional))
+	TObjectPtr<UCommonAnimatedSwitcher> Pages;
+
 	// Description
 	/**
 	 * The line along the bottom of a console menu, saying what the player can do now: what a menu open over this one, or Show Description,
@@ -664,9 +690,6 @@ private:
 
 	/** Remembers the widget on it that focus is going to, from the path focus is taking, while it takes input. */
 	void RememberFocus(const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
-
-	/** Forgets where focus was on it, as it closes, so its next opening starts afresh. */
-	void ForgetFocus();
 
 	/** Gives Get Focus Return Target focus back, once it's drawn, if focus has been lost, as Should Keep Focus Now says. */
 	void ReturnFocusIfLost();

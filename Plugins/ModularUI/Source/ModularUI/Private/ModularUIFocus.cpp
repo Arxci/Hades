@@ -2,11 +2,18 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommonActivatableWidget.h"
 #include "CommonButtonBase.h"
 #include "CommonInputSubsystem.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
+#include "Components/DynamicEntryBox.h"
+#include "Components/EditableText.h"
+#include "Components/EditableTextBox.h"
+#include "Components/MultiLineEditableText.h"
+#include "Components/MultiLineEditableTextBox.h"
 #include "Components/PanelWidget.h"
+#include "Components/SpinBox.h"
 #include "Components/Widget.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/GameInstance.h"
@@ -117,11 +124,12 @@ namespace ModularUI
 				if (const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(LocalPlayer))
 				{
 					const TOptional<FVector2D> CursorPosition = Cursor->GetCursorPosition();
-					UE_LOG(LogModularUI, Display, TEXT("    Navigation input %s; first press waiting: %s; cursor at %s, resting at %s; hidden on the highlight by Modular UI: %s."),
+					UE_LOG(LogModularUI, Display, TEXT("    Navigation input %s; first press waiting: %s; cursor at %s, resting at %s%s; hidden on the highlight by Modular UI: %s."),
 						*StaticEnum<EModularNavigationInput>()->GetNameStringByValue(static_cast<int64>(Cursor->GetNavigationInput())),
 						YesNo(Cursor->IsFirstPressPending()),
 						CursorPosition.IsSet() ? *CursorPosition.GetValue().ToString() : TEXT("unknown"),
 						*Cursor->GetCursorRest().ToString(),
+						Cursor->IsCursorAsPlaced() ? TEXT(", where the engine put it") : TEXT(""),
 						YesNo(Cursor->IsCursorHiddenOnHighlight()));
 				}
 
@@ -237,6 +245,18 @@ namespace ModularUI
 			}
 			return EFocusPlace::Elsewhere;
 		}
+
+		/**
+		 * Whether a widget that isn't a button takes focus itself, for a menu or a page to start on, such as a slider or a list. Not a field to
+		 * type in, which would take the keys that change tabs as letters, nor a screen or a page, which takes focus with nothing lit on it.
+		 */
+		bool IsControl(const UWidget& Widget)
+		{
+			const bool bTypedIn = Widget.IsA<UEditableText>() || Widget.IsA<UEditableTextBox>() || Widget.IsA<UMultiLineEditableText>()
+				|| Widget.IsA<UMultiLineEditableTextBox>() || Widget.IsA<USpinBox>();
+			const TSharedPtr<SWidget> SlateWidget = Widget.GetCachedWidget();
+			return SlateWidget && SlateWidget->SupportsKeyboardFocus() && !bTypedIn && !Widget.IsA<UCommonActivatableWidget>();
+		}
 	}
 }
 
@@ -245,10 +265,11 @@ bool ModularUI::ShouldShowHighlight(bool bFocused, bool bStepping, bool bPointer
 	return bFocused && (bStepping || bPointerOn || bAlwaysShowHighlight);
 }
 
-bool ModularUI::DoesStillPointerTakeHighlight(bool bPointing, bool bReturning)
+bool ModularUI::DoesStillPointerTakeHighlight(bool bPointing, bool bReturning, bool bAsPlaced)
 {
-	// With either Always Show Highlight setting: with the mouse in use, what the player pointed at last is under the pointer.
-	return bPointing && bReturning;
+	// With either Always Show Highlight setting: with the mouse in use, what the player pointed at last is under the pointer, unless the engine
+	// put the cursor there.
+	return bPointing && bReturning && !bAsPlaced;
 }
 
 bool ModularUI::IsHighlightShown(const UWidget& Widget)
@@ -422,57 +443,68 @@ int32 ModularUI::FindFocusStartIndex(TConstArrayView<FFocusStartCandidate> Candi
 UWidget* ModularUI::FindFirstFocusableWidget(const UWidget& Root)
 {
 	// The widgets inside Root in designer order, depth first. A button counts as one widget, whatever it's made of; a user widget's own
-	// designer is looked into; a widget switcher shows one page, so only that page is.
+	// designer is looked into; a widget switcher shows one page, so only that page is. Anything else is asked whether it takes focus itself
+	// once everything inside it was.
 	TArray<UWidget*> Widgets;
 	TArray<FFocusStartCandidate> Candidates;
+	const auto Add = [&Widgets, &Candidates](UWidget& Widget, int32 Depth, bool bFocusable)
+	{
+		FFocusStartCandidate& Candidate = Candidates.AddDefaulted_GetRef();
+		Candidate.Depth = Depth;
+		Candidate.bVisible = Widget.IsVisible();
+		Candidate.bEnabled = Widget.GetIsEnabled();
+		Candidate.bFocusable = bFocusable;
+		Widgets.Add(&Widget);
+	};
 	TFunction<void(UWidget*, int32)> Visit;
-	Visit = [&Widgets, &Candidates, &Visit](UWidget* Widget, int32 Depth)
+	const auto VisitInside = [&Visit](const UWidget& Widget, int32 Depth)
+	{
+		if (const UUserWidget* UserWidget = Cast<UUserWidget>(&Widget))
+		{
+			Visit(UserWidget->WidgetTree ? UserWidget->WidgetTree->RootWidget.Get() : nullptr, Depth);
+		}
+		else if (const UWidgetSwitcher* Switcher = Cast<UWidgetSwitcher>(&Widget))
+		{
+			Visit(Switcher->GetActiveWidget(), Depth);
+		}
+		else if (const UPanelWidget* Panel = Cast<UPanelWidget>(&Widget))
+		{
+			for (int32 ChildIndex = 0; ChildIndex < Panel->GetChildrenCount(); ++ChildIndex)
+			{
+				Visit(Panel->GetChildAt(ChildIndex), Depth);
+			}
+		}
+		else if (const UDynamicEntryBox* EntryBox = Cast<UDynamicEntryBox>(&Widget))
+		{
+			for (UUserWidget* Entry : EntryBox->GetAllEntries())
+			{
+				Visit(Entry, Depth);
+			}
+		}
+	};
+	Visit = [&Add, &VisitInside](UWidget* Widget, int32 Depth)
 	{
 		if (!Widget)
 		{
 			return;
 		}
-
-		UCommonButtonBase* Button = Cast<UCommonButtonBase>(Widget);
-		const UModularButton* ModularButton = Cast<UModularButton>(Button);
-		FFocusStartCandidate& Candidate = Candidates.AddDefaulted_GetRef();
-		Candidate.Depth = Depth;
-		Candidate.bVisible = Widget->IsVisible();
-		Candidate.bEnabled = Widget->GetIsEnabled();
-		Candidate.bFocusable = Button && (!ModularButton || ModularButton->CanBeHighlighted());
-		Widgets.Add(Widget);
-		if (Button)
+		if (const UCommonButtonBase* Button = Cast<UCommonButtonBase>(Widget))
 		{
+			const UModularButton* ModularButton = Cast<UModularButton>(Button);
+			Add(*Widget, Depth, Button->GetIsFocusable() && (!ModularButton || ModularButton->CanBeHighlighted()));
 			return;
 		}
-
-		if (UUserWidget* UserWidget = Cast<UUserWidget>(Widget))
+		Add(*Widget, Depth, /*bFocusable*/ false);
+		VisitInside(*Widget, Depth + 1);
+		if (IsControl(*Widget))
 		{
-			Visit(UserWidget->WidgetTree ? UserWidget->WidgetTree->RootWidget.Get() : nullptr, Depth + 1);
-		}
-		else if (UWidgetSwitcher* Switcher = Cast<UWidgetSwitcher>(Widget))
-		{
-			Visit(Switcher->GetActiveWidget(), Depth + 1);
-		}
-		else if (UPanelWidget* Panel = Cast<UPanelWidget>(Widget))
-		{
-			for (int32 ChildIndex = 0; ChildIndex < Panel->GetChildrenCount(); ++ChildIndex)
-			{
-				Visit(Panel->GetChildAt(ChildIndex), Depth + 1);
-			}
+			Add(*Widget, Depth, /*bFocusable*/ true);
 		}
 	};
-
-	if (const UUserWidget* RootUserWidget = Cast<UUserWidget>(&Root))
+	VisitInside(Root, 0);
+	if (IsControl(Root))
 	{
-		Visit(RootUserWidget->WidgetTree ? RootUserWidget->WidgetTree->RootWidget.Get() : nullptr, 0);
-	}
-	else if (const UPanelWidget* RootPanel = Cast<UPanelWidget>(&Root))
-	{
-		for (int32 ChildIndex = 0; ChildIndex < RootPanel->GetChildrenCount(); ++ChildIndex)
-		{
-			Visit(RootPanel->GetChildAt(ChildIndex), 0);
-		}
+		Add(const_cast<UWidget&>(Root), 0, /*bFocusable*/ true);
 	}
 
 	const int32 Found = FindFocusStartIndex(Candidates);

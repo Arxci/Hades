@@ -2,12 +2,19 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/CheckBox.h"
+#include "Components/DynamicEntryBox.h"
+#include "Components/EditableTextBox.h"
+#include "Components/ScrollBox.h"
+#include "Components/SpinBox.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/World.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "Actions/AsyncAction_ShowModularPrompt.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUISettings.h"
@@ -24,7 +31,10 @@ BEGIN_DEFINE_SPEC(FModularUIMenusSpec, "ModularUI.Menus", EAutomationTestFlags::
 	void MapWalk();
 
 	/** Asks a question, or the next one on the same dialog, and binds who hears its answer. */
-	UModularUITestPrompt& Ask(UModularUITestAsker& Asker);
+	UModularUITestPrompt& Ask(UModularUITestAsker& Asker, const FModularPromptRequest& Request = FModularPromptRequest());
+
+	/** A question that lists its answers, called by their names. */
+	static FModularPromptRequest ListAnswers(const TArray<FName>& Names, FName CancelAnswer = NAME_None);
 
 	/** Steps to a button, as the arrow keys do. */
 	void StepTo(UWidget& Widget);
@@ -42,12 +52,24 @@ void FModularUIMenusSpec::MapWalk()
 	Menus->GetLocalPlayer().GetSubsystem<UEnhancedInputLocalPlayerSubsystem>()->AddMappingContext(Keys, 0, AtOnce);
 }
 
-UModularUITestPrompt& FModularUIMenusSpec::Ask(UModularUITestAsker& Asker)
+UModularUITestPrompt& FModularUIMenusSpec::Ask(UModularUITestAsker& Asker, const FModularPromptRequest& Request)
 {
-	return *Menus->GetSubsystem().PushWidgetToLayer<UModularUITestPrompt>(ModularUIGameplayTags::UI_Layer_Modal, UModularUITestPrompt::StaticClass(), [&Asker](UModularUITestPrompt& Dialog)
+	return *Menus->GetSubsystem().PushWidgetToLayer<UModularUITestPrompt>(ModularUIGameplayTags::UI_Layer_Modal, UModularUITestPrompt::StaticClass(), [&Asker, &Request](UModularUITestPrompt& Dialog)
 	{
+		Dialog.SetRequest(Request);
 		Dialog.OnAnswered.AddUniqueDynamic(&Asker, &UModularUITestAsker::HearAnswer);
 	});
+}
+
+FModularPromptRequest FModularUIMenusSpec::ListAnswers(const TArray<FName>& Names, FName CancelAnswer)
+{
+	FModularPromptRequest Request;
+	Request.CancelAnswer = CancelAnswer;
+	for (const FName Name : Names)
+	{
+		Request.Answers.Add({ Name, FText::FromName(Name) });
+	}
+	return Request;
 }
 
 void FModularUIMenusSpec::StepTo(UWidget& Widget)
@@ -328,21 +350,296 @@ void FModularUIMenusSpec::Define()
 
 		It("keeps the focus from a page that the menu's tabs bring in just as it closes", [this]()
 		{
-			UModularUITestMenu& Closing = Menus->OpenFully(UI_Layer_Menu);
-			UModularTabListWidget& Tabs = Closing.AddTabs();
-			Menus->PassFrame();
+			UModularUITestMenu& Closing = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { Menu.First }, { Menu.Second } }); });
 			StepTo(*Closing.First);
-			Tabs.OpenTabAtIndex(1);
-			Menus->PassFrames(5);
+			Menus->OpenPage(Closing, 1);
 			TestFalse(TEXT("On the second page, the first is drawn"), ModularUI::IsWidgetDrawn(*Closing.First));
 
-			// In a game, Common UI gives the focus to what's under the menu.
-			Tabs.OpenTabAtIndex(0);
+			Closing.GetTabs().OpenTabAtIndex(0);
 			Closing.CloseWidget();
-			FSlateApplication::Get().SetUserFocus(0, Menus->HUD->First->GetCachedWidget());
+			Menus->FocusGame();
 			Menus->PassFrame();
 			TestTrue(TEXT("As the menu goes, the first page, where focus was, is drawn"), ModularUI::IsWidgetDrawn(*Closing.First));
 			TestTrue(TEXT("Focus stays with what's under the menu"), Menus->HasFocus(*Menus->HUD->First));
+		});
+	});
+
+	Describe("A menu with tabs", [this]()
+	{
+		BeforeEach([this]()
+		{
+			Menus->FocusGame();
+		});
+
+		It("links them to its pages by itself, and listens for the tab keys while nothing else needs them", [this]()
+		{
+			UModularUITestMenu& Open = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { Menu.First }, { Menu.Second }, {} }).SetTabKeys(EKeys::E, EKeys::Q); });
+			TestEqual(TEXT("Tabs"), Open.GetTabs().GetTabCount(), 3);
+			Menus->TapBound(EKeys::E);
+			TestEqual(TEXT("The page after Next"), Open.GetPages().GetActiveWidgetIndex(), 1);
+			Menus->TapBound(EKeys::Q);
+			TestEqual(TEXT("The page after Previous"), Open.GetPages().GetActiveWidgetIndex(), 0);
+
+			// As an inventory does, whose tab keys turn an item while the player holds it.
+			Open.GetTabs().SetListeningForInput(false);
+			Menus->TapBound(EKeys::E);
+			TestEqual(TEXT("The page after Next, while something else needs it"), Open.GetPages().GetActiveWidgetIndex(), 0);
+			Open.GetTabs().SetListeningForInput(true);
+			Menus->TapBound(EKeys::E);
+			TestEqual(TEXT("The page after Next, once nothing does"), Open.GetPages().GetActiveWidgetIndex(), 1);
+		});
+
+		It("leaves tabs as they are that were linked before it opened", [this]()
+		{
+			UCommonAnimatedSwitcher* Linked = nullptr;
+			UModularUITestMenu& Open = Menus->OpenWithTabs([&Linked](UModularUITestMenu& Menu)
+			{
+				Linked = Menu.WidgetTree->ConstructWidget<UModularPageSwitcher>();
+				Linked->AddChild(&Menu.MakeButton());
+				Menu.First->GetParent()->AddChild(Linked);
+				Menu.AddTabs({ {} }).SetLinkedSwitcher(Linked);
+			});
+			TestTrue(TEXT("They open the pages they were linked to"), Open.GetTabs().GetLinkedSwitcher() == Linked);
+		});
+
+		It("links nothing that only has the name of its pages, and says so as it's compiled", [this]()
+		{
+			// Unreal gives a part that isn't a variable the place of its name, whatever it is.
+			UModularUITestMenu& Open = Menus->OpenWithTabs([](UModularUITestMenu& Menu)
+			{
+				Menu.AddTabs({ {} });
+				UWidgetSwitcher* Plain = Menu.WidgetTree->ConstructWidget<UWidgetSwitcher>();
+				Plain->AddChild(&Menu.MakeButton());
+				Menu.First->GetParent()->AddChild(Plain);
+				FindFProperty<FObjectProperty>(Menu.GetClass(), TEXT("Pages"))->SetObjectPropertyValue_InContainer(&Menu, Plain);
+			});
+			TestNull(TEXT("What the tabs are linked to"), Open.GetTabs().GetLinkedSwitcher());
+
+#if WITH_EDITOR
+			const TSubclassOf<UWidget> Tabs = UModularUITestTabList::StaticClass();
+			const TSubclassOf<UWidget> Pages = UModularPageSwitcher::StaticClass();
+			const TSubclassOf<UWidget> Row = UHorizontalBox::StaticClass();
+			const TSubclassOf<UWidget> Plain = UWidgetSwitcher::StaticClass();
+			struct FCase { TSubclassOf<UWidget> TabList; TSubclassOf<UWidget> Pages; const TCHAR* Says; };
+			for (const FCase& Case : { FCase{ Tabs, Pages, nullptr }, FCase{ nullptr, Plain, nullptr }, FCase{ Tabs, Plain, TEXT("Pages is a ") }, FCase{ Row, Pages, TEXT("TabList is a ") } })
+			{
+				const TStrongObjectPtr<UWidgetTree> Designer(NewObject<UWidgetTree>());
+				UVerticalBox* Entries = Designer->ConstructWidget<UVerticalBox>();
+				Designer->RootWidget = Entries;
+				if (Case.TabList)
+				{
+					Entries->AddChild(Designer->ConstructWidget<UWidget>(Case.TabList, TEXT("TabList")));
+				}
+				Entries->AddChild(Designer->ConstructWidget<UWidget>(Case.Pages, TEXT("Pages")));
+
+				FModularUITestCompilerLog Log;
+				Open.ValidateCompiledWidgetTree(*Designer, Log);
+				const FString* Said = Log.Said.FindByPredicate([](const FString& Message) { return Message.Contains(TEXT("TabList")); });
+				TestEqual(FString::Printf(TEXT("Compile says: %s"), Said ? **Said : TEXT("nothing")), Said != nullptr, Case.Says != nullptr);
+				TestTrue(TEXT("It names the wrong one"), !Said || !Case.Says || Said->StartsWith(Case.Says));
+			}
+#endif
+		});
+
+		It("lights the first button of a page, or the one lit there last, so a press never reaches the page that was left", [this]()
+		{
+			UModularUITestButton* Third = nullptr;
+			UModularUITestMenu& Open = Menus->OpenWithTabs([&Third](UModularUITestMenu& Menu)
+			{
+				Third = &Menu.MakeButton();
+				Menu.AddTabs({ { Menu.First }, { Menu.Second, Third } });
+			});
+			TestTrue(TEXT("On the page it opens on, the first button is lit"), Menus->HasFocus(*Open.First));
+
+			Menus->OpenPage(Open, 1);
+			TestTrue(TEXT("On the second page, its first button is lit"), Menus->HasFocus(*Open.Second));
+			Menus->Press(EKeys::Enter);
+			Menus->Release(EKeys::Enter);
+			TestEqual(TEXT("Clicks on the first page"), Open.First->Clicks, 0);
+			TestEqual(TEXT("Clicks on the second page"), Open.Second->Clicks, 1);
+
+			StepTo(*Third);
+			Menus->OpenPage(Open, 0);
+			TestTrue(TEXT("Back on the first page, its button is lit"), Menus->HasFocus(*Open.First));
+			Menus->OpenPage(Open, 1);
+			TestTrue(TEXT("Back on the second page, the button lit last is"), Menus->HasFocus(*Third));
+		});
+
+		It("lights the first control of a page that isn't a button, too, but never a field to type in", [this]()
+		{
+			TArray<UWidget*> Starts;
+			UModularUITestMenu& Open = Menus->OpenWithTabs([&Starts](UModularUITestMenu& Menu)
+			{
+				UWidgetTree& Designer = *Menu.WidgetTree;
+				UDynamicEntryBox* Entries = Designer.ConstructWidget<UDynamicEntryBox>();
+				Entries->CreateEntry<UModularUITestButton>(UModularUITestButton::StaticClass());
+				UScrollBox* Scrolled = Designer.ConstructWidget<UScrollBox>();
+				Scrolled->AddChild(Designer.ConstructWidget<UModularUITestText>());
+				Scrolled->SetIsFocusable(true);
+				Starts = { Designer.ConstructWidget<USlider>(), Designer.ConstructWidget<UCheckBox>(), Designer.ConstructWidget<UModularUITestRow>(), Entries, Scrolled };
+
+				TArray<TArray<UWidget*>> OnPages{ { Menu.First } };
+				for (UWidget* Start : Starts)
+				{
+					UModularUITestButton& Unlit = Menu.MakeButton();
+					Unlit.SetIsFocusable(false);
+					OnPages.Add({ Designer.ConstructWidget<UEditableTextBox>(), &Unlit, Start, &Menu.MakeButton() });
+				}
+				OnPages.Add({ Designer.ConstructWidget<UEditableTextBox>(), Designer.ConstructWidget<USpinBox>() });
+				Menu.AddTabs(OnPages);
+			});
+			for (int32 Page = 0; Page < Starts.Num(); ++Page)
+			{
+				Menus->OpenPage(Open, 0);
+				Open.HighlightForDescription(Open.First);
+				Menus->OpenPage(Open, Page + 1);
+				TestTrue(FString::Printf(TEXT("It's lit: %s"), *Starts[Page]->GetClass()->GetName()), Menus->HasFocus(*Starts[Page]));
+				TestEqual(TEXT("The line of the page that was left"), Open.GetDescription(), TEXT(""));
+			}
+			Menus->OpenPage(Open, Starts.Num() + 1);
+			TestTrue(TEXT("For a page with only fields to type in, the button beside the pages is lit"), Menus->HasFocus(*Open.Second));
+		});
+
+		It("steps from slider to slider, and lights the one again whose row was lit last", [this]()
+		{
+			UModularUITestRow* Upper = nullptr;
+			UModularUITestRow* Lower = nullptr;
+			UModularUITestMenu& Open = Menus->OpenWithTabs([&Upper, &Lower](UModularUITestMenu& Menu)
+			{
+				Upper = Menu.WidgetTree->ConstructWidget<UModularUITestRow>();
+				Lower = Menu.WidgetTree->ConstructWidget<UModularUITestRow>();
+				Menu.AddTabs({ { Menu.First, Menu.Second }, { Upper, Lower } });
+			});
+			Menus->OpenPage(Open, 1);
+			TestTrue(TEXT("The upper one is lit"), Menus->HasFocus(*Upper->Slider));
+			Menus->Press(EKeys::Down);
+			Menus->Release(EKeys::Down);
+			TestTrue(TEXT("After a step down, the lower one is"), Menus->HasFocus(*Lower->Slider));
+
+			Menus->OpenPage(Open, 0);
+			Menus->OpenPage(Open, 1);
+			TestTrue(TEXT("Back on the page, the lower one is lit again"), Menus->HasFocus(*Lower->Slider));
+		});
+
+		It("starts where it says itself, too, on another page that's opened before any was on the screen", [this]()
+		{
+			const TGuardValue<TFunction<void(UModularUITestMenu&)>> LaidOut(UModularUITestMenu::LayOut, [](UModularUITestMenu& Menu)
+			{
+				Menu.AddTabs({ { &Menu.MakeButton() }, { &Menu.MakeButton() } });
+			});
+			UModularUITestMenu& Open = Menus->Open(UI_Layer_Menu);
+			Open.GetTabs().OpenTabAtIndex(1);
+			Menus->PassFrames(5);
+			TestTrue(TEXT("Its own start is lit"), Menus->HasFocus(*Open.First));
+		});
+
+		It("lights the first control of the next page, too, when the first was on the screen without the tabs hearing of it", [this]()
+		{
+			// As with tabs on a page that only shows long after its screen has opened.
+			UModularUITestButton* OnSecond = nullptr;
+			UModularUITestMenu& Open = Menus->OpenWithTabs([&OnSecond](UModularUITestMenu& Menu)
+			{
+				OnSecond = &Menu.MakeButton();
+				Menu.AddTabs({ { &Menu.MakeButton() }, { OnSecond } });
+				Menu.GetPages().SetVisibility(ESlateVisibility::Collapsed);
+			});
+			Open.GetPages().SetVisibility(ESlateVisibility::Visible);
+			Menus->PassFrame([&Open]() { Open.GetTabs().OpenTabAtIndex(1); });
+			Menus->PassFrames(5);
+			TestTrue(TEXT("Its button is lit"), Menus->HasFocus(*OnSecond));
+		});
+
+		It("does so while the highlight only shows where the pointer is, too", [this]()
+		{
+			const TGuardValue<bool> AlwaysShowHighlight(GetMutableDefault<UModularUISettings>()->bAlwaysShowHighlight, false);
+			UModularUITestMenu& Open = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { Menu.First }, { Menu.Second } }); });
+			StepTo(*Open.First);
+			Menus->OpenPage(Open, 1);
+			TestTrue(TEXT("On the second page, its button has the focus"), Menus->HasFocus(*Open.Second));
+		});
+
+		It("leaves a button of a page lit that is already, such as one that its Blueprint gives the focus", [this]()
+		{
+			UModularUITestButton* Third = nullptr;
+			UModularUITestMenu& Open = Menus->OpenWithTabs([&Third](UModularUITestMenu& Menu)
+			{
+				Third = &Menu.MakeButton();
+				Menu.AddTabs({ { Menu.First }, { Menu.Second, Third } });
+			});
+			Open.GetTabs().OpenTabAtIndex(1);
+			StepTo(*Third);
+			Menus->PassFrames(5);
+			TestTrue(TEXT("It's still lit"), Menus->HasFocus(*Third));
+		});
+
+		It("lights nothing for a page without a button, and says nothing of the page that was left", [this]()
+		{
+			UModularUITestMenu& Open = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { Menu.First, Menu.Second }, {} }); });
+			StepTo(*Open.Second);
+
+			// As the button does itself in the game's own window, which a test doesn't have.
+			Open.HighlightForDescription(Open.Second);
+			TestEqual(TEXT("The line on the first page"), Open.GetDescription(), TEXT("Does the second thing."));
+
+			Menus->OpenPage(Open, 1);
+			TestFalse(TEXT("On the second page, the button of the first has the focus"), Menus->HasFocus(*Open.Second));
+			TestEqual(TEXT("The line there"), Open.GetDescription(), TEXT(""));
+			Menus->Press(EKeys::Enter);
+			Menus->Release(EKeys::Enter);
+			TestEqual(TEXT("Clicks on the first page"), Open.Second->Clicks, 0);
+
+			Menus->OpenPage(Open, 0);
+			TestTrue(TEXT("Back on the first page, the button lit last is"), Menus->HasFocus(*Open.Second));
+		});
+
+		It("lights a button beside its pages for a page without one, unless one is lit there already", [this]()
+		{
+			UModularUITestMenu& Open = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { &Menu.MakeButton() }, {} }); });
+			Menus->OpenPage(Open, 1);
+			Menus->OpenPage(Open, 0);
+			TestFalse(TEXT("On a page with a button, one beside it is lit"), Menus->HasFocus(*Open.First) || Menus->HasFocus(*Open.Second));
+
+			Menus->OpenPage(Open, 1);
+			TestTrue(TEXT("On a page without one, the first beside it is lit"), Menus->HasFocus(*Open.First));
+
+			Menus->OpenPage(Open, 0);
+			StepTo(*Open.Second);
+			Menus->OpenPage(Open, 1);
+			TestTrue(TEXT("The second one, when that was lit already"), Menus->HasFocus(*Open.Second));
+		});
+
+		It("opens where it says itself, beside its pages too, and the next time as well", [this]()
+		{
+			UModularUITestMenu& Open = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { &Menu.MakeButton() }, { &Menu.MakeButton() } }); });
+			TestTrue(TEXT("The first time"), Menus->HasFocus(*Open.First));
+			Menus->OpenPage(Open, 1);
+			TestFalse(TEXT("On another page"), Menus->HasFocus(*Open.First));
+
+			Open.CloseWidgetNow();
+			Menus->FocusGame();
+			Menus->PassFrame();
+			TestTrue(TEXT("Common UI uses the same menu again"), &Menus->OpenFully(UI_Layer_Menu) == &Open);
+			TestTrue(TEXT("The next time"), Menus->HasFocus(*Open.First));
+		});
+
+		It("leaves the focus with a dialog over it", [this]()
+		{
+			UModularUITestMenu& Under = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { Menu.First }, { Menu.Second } }); });
+			UModularUITestMenu& Dialog = Menus->OpenFully(UI_Layer_Modal);
+			StepTo(*Dialog.First);
+			Menus->OpenPage(Under, 1);
+			TestTrue(TEXT("The dialog has it"), Menus->HasFocus(*Dialog.First));
+		});
+
+		It("leaves the focus with the game where that has the input too", [this]()
+		{
+			for (const EModularUIInputMode Mode : { EModularUIInputMode::GameAndMenu, EModularUIInputMode::Menu })
+			{
+				UModularUITestMenu& Open = Menus->OpenWithTabs([](UModularUITestMenu& Menu) { Menu.AddTabs({ { Menu.First }, { Menu.Second } }); }, Mode);
+				Menus->FocusGame();
+				Menus->OpenPage(Open, 1);
+				TestEqual(TEXT("Whether the page has it, with the input to the menu alone or not"), Menus->HasFocus(*Open.Second), Mode == EModularUIInputMode::Menu);
+			}
 		});
 	});
 
@@ -407,20 +704,250 @@ void FModularUIMenusSpec::Define()
 
 	Describe("A question", [this]()
 	{
+		BeforeEach([this]()
+		{
+			Menus->FocusGame();
+		});
+
 		It("tells its answer to whoever asked it, and not to whoever asks the next one as they hear it", [this]()
 		{
 			const TStrongObjectPtr<UModularUITestAsker> First(NewObject<UModularUITestAsker>());
 			const TStrongObjectPtr<UModularUITestAsker> Next(NewObject<UModularUITestAsker>());
 			UModularUITestPrompt& Dialog = Ask(*First);
-			Dialog.SetOnAnswered([this, &Dialog, &Next](bool, int32)
+			Dialog.SetOnAnswered([this, &Dialog, &Next](bool, int32, FName)
 			{
 				TestTrue(TEXT("Common UI uses the same dialog for the next question"), &Ask(*Next) == &Dialog);
 			});
 			Menus->PassFrames(2);
 			Dialog.Confirm();
-			TestEqual(TEXT("Who asked the first question heard"), First->Events.Take(), TEXT("Yes"));
+			TestEqual(TEXT("Who asked the first question heard"), First->Events.Take(), TEXT("Yes Confirm"));
 			TestEqual(TEXT("Who asks the next one heard"), Next->Events.Take(), TEXT(""));
 			TestTrue(TEXT("It's open for the next one"), Dialog.IsActivated());
+		});
+
+		It("has a button for each of the answers it lists, and says which one the player picked", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			const TArray<FName> Names{ TEXT("Save"), TEXT("Quit"), TEXT("Restart"), TEXT("Stay") };
+			for (int32 Count = 1; Count <= Names.Num(); ++Count)
+			{
+				const FModularPromptRequest Question = ListAnswers(TArray<FName>(Names.GetData(), Count));
+				for (int32 Picked = 0; Picked < Count; ++Picked)
+				{
+					UModularUITestPrompt& Dialog = Ask(*Asker, Question);
+					Menus->PassFrames(2);
+					const TArray<UModularUITestButton*> Answers = Dialog.GetAnswers();
+					if (!TestEqual(TEXT("Answers on the dialog"), Answers.Num(), Count))
+					{
+						return;
+					}
+					TestEqual(TEXT("What the button says"), Answers[Picked]->GetLabelText().ToString(), Names[Picked].ToString());
+
+					StepTo(*Answers[Picked]);
+					Menus->Press(EKeys::Enter);
+					Menus->Release(EKeys::Enter);
+					const bool bConfirms = Picked < Count - 1 || Count == 1;
+					TestEqual(TEXT("Whoever asked heard"), Asker->Events.Take(), (bConfirms ? TEXT("Yes ") : TEXT("No ")) + Names[Picked].ToString());
+					Menus->PassFrames(2);
+				}
+			}
+
+			// The same dialog has its own two again for the next question that lists none.
+			UModularUITestPrompt& Plain = Ask(*Asker);
+			Menus->PassFrames(2);
+			TestEqual(TEXT("Answers of a question that lists none"), Plain.GetAnswers().Num(), 2);
+			Plain.Cancel();
+			TestEqual(TEXT("Whoever asked it heard"), Asker->Events.Take(), TEXT("No Cancel"));
+		});
+
+		It("starts on the last answer it lists, which Back gives, or on the one it names for that", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			for (const FName Named : { FName(), FName(TEXT("Stay")) })
+			{
+				UModularUITestPrompt& Dialog = Ask(*Asker, ListAnswers({ TEXT("Stay"), TEXT("Save"), TEXT("Quit") }, Named));
+				Menus->PassFrames(2);
+				TestTrue(TEXT("The answer is lit"), Menus->HasFocus(*Dialog.GetAnswers()[Named.IsNone() ? 2 : 0]));
+				Dialog.Cancel();
+				TestEqual(TEXT("Whoever asked heard"), Asker->Events.Take(), Named.IsNone() ? TEXT("No Quit") : TEXT("No Stay"));
+				Menus->PassFrames(2);
+
+				UModularUITestPrompt& Again = Ask(*Asker, ListAnswers({ TEXT("Stay"), TEXT("Save"), TEXT("Quit") }, Named));
+				Menus->PassFrames(2);
+				Again.Confirm();
+				TestEqual(TEXT("With a yes, whoever asked heard"), Asker->Events.Take(), Named.IsNone() ? TEXT("Yes Stay") : TEXT("Yes Save"));
+				Menus->FocusGame();
+				Menus->PassFrames(2);
+			}
+		});
+
+		It("keeps a click from the answers it lists, too, until the mouse has moved", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			UModularUITestPrompt& Dialog = Ask(*Asker, ListAnswers({ TEXT("Save"), TEXT("Quit"), TEXT("Stay") }));
+			Menus->PassFrames(2);
+			for (const UModularUITestButton* Answer : Dialog.GetAnswers())
+			{
+				TestTrue(TEXT("Before, the click is kept"), Dialog.KeepsClickFrom(*Answer));
+			}
+			Dialog.PointAt(*Dialog.GetAnswers()[0]);
+			for (const UModularUITestButton* Answer : Dialog.GetAnswers())
+			{
+				TestFalse(TEXT("After, the click is kept"), Dialog.KeepsClickFrom(*Answer));
+			}
+		});
+
+		It("starts there straight from play, too, whatever lies where the engine shows the cursor, until the mouse has moved from there", [this]()
+		{
+			FModularUITestMouse Mouse(*Menus, FVector2D(200.0, 150.0));
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			UModularUITestPrompt& Dialog = Ask(*Asker, ListAnswers({ TEXT("Save"), TEXT("Quit"), TEXT("Stay") }));
+			Menus->PassFrames(2);
+
+			const UModularUITestButton& First = *Dialog.GetAnswers()[0];
+			const FVector2D OnFirst(First.GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5)));
+			Mouse.CaptureFor(Dialog);
+			Mouse.ShowAt(OnFirst);
+			for (const TCHAR* Moved : { TEXT("Where the engine put it"), TEXT("One pixel from there") })
+			{
+				TestTrue(FString::Printf(TEXT("%s, the last answer is lit"), Moved), Menus->HasFocus(*Dialog.GetAnswers()[2]));
+				TestTrue(FString::Printf(TEXT("%s, a click on the first one is kept"), Moved), Dialog.KeepsPressOn(First));
+				Mouse.MoveTo(OnFirst + FVector2D(1.0, 0.0));
+			}
+			Mouse.MoveTo(OnFirst + FVector2D(3.0, 0.0));
+			TestTrue(TEXT("Three pixels from there, the first answer is lit"), Menus->HasFocus(First));
+			TestFalse(TEXT("Three pixels from there, a click on it is kept"), Dialog.KeepsPressOn(First));
+		});
+
+		It("waits under the next one for an answer of its own, with its own answers", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> First(NewObject<UModularUITestAsker>());
+			const TStrongObjectPtr<UModularUITestAsker> Next(NewObject<UModularUITestAsker>());
+			UModularUITestPrompt& Under = Ask(*First, ListAnswers({ TEXT("Save"), TEXT("Quit"), TEXT("Stay") }));
+			Menus->PassFrames(2);
+			UModularUITestPrompt& Over = Ask(*Next, ListAnswers({ TEXT("Overwrite"), TEXT("New"), TEXT("Rename"), TEXT("Back") }));
+			Menus->PassFrames(2);
+			TestTrue(TEXT("The next one has a dialog of its own"), &Over != &Under);
+			Over.Cancel();
+			Menus->PassFrames(2);
+			TestEqual(TEXT("Who asked the next one heard"), Next->Events.Take(), TEXT("No Back"));
+			TestEqual(TEXT("Who asked the first one heard"), First->Events.Take(), TEXT(""));
+
+			TestTrue(TEXT("The first one is lit where it starts"), Menus->HasFocus(*Under.GetAnswers()[2]));
+			StepTo(*Under.GetAnswers()[1]);
+			Menus->Press(EKeys::Enter);
+			Menus->Release(EKeys::Enter);
+			TestEqual(TEXT("Who asked the first one heard then"), First->Events.Take(), TEXT("Yes Quit"));
+		});
+
+		It("answers no without a name when it's taken away", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			UModularUITestPrompt& Dialog = Ask(*Asker, ListAnswers({ TEXT("Save"), TEXT("Quit"), TEXT("Stay") }));
+			Menus->PassFrames(2);
+			Dialog.CloseWidgetNow();
+			TestEqual(TEXT("Whoever asked heard"), Asker->Events.Take(), TEXT("No None"));
+		});
+
+		It("starts again when it's changed for one with other answers while it's open", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			const FModularPromptRequest Question = ListAnswers({ TEXT("Save"), TEXT("Quit"), TEXT("Stay") });
+			UModularUITestPrompt& Dialog = Ask(*Asker, Question);
+			Menus->PassFrames(2);
+			StepTo(*Dialog.GetAnswers()[1]);
+			Dialog.SetRequest(Question);
+			Menus->PassFrames(2);
+			TestTrue(TEXT("With the same answers, the lit one stays lit"), Menus->HasFocus(*Dialog.GetAnswers()[1]));
+
+			// With fewer answers, the lit one is gone. With more, its button stands for another one.
+			StepTo(*Dialog.GetAnswers()[2]);
+			for (const FModularPromptRequest& Next : { ListAnswers({ TEXT("Overwrite"), TEXT("Back") }), Question })
+			{
+				Dialog.SetRequest(Next);
+				Menus->PassFrames(2);
+				TestTrue(TEXT("The way out of the next one is lit"), Menus->HasFocus(*Dialog.GetAnswers().Last()));
+			}
+			Menus->Press(EKeys::Enter);
+			Menus->Release(EKeys::Enter);
+			TestEqual(TEXT("Whoever asked heard"), Asker->Events.Take(), TEXT("No Stay"));
+		});
+
+		It("starts again, too, when it's changed under the next one", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			UModularUITestPrompt& Under = Ask(*Asker, ListAnswers({ TEXT("Save"), TEXT("Quit"), TEXT("Stay") }));
+			Menus->PassFrames(2);
+			StepTo(*Under.GetAnswers()[1]);
+			UModularUITestPrompt& Over = Ask(*Asker);
+			Menus->PassFrames(2);
+			Under.SetRequest(ListAnswers({ TEXT("Overwrite"), TEXT("New"), TEXT("Rename"), TEXT("Back") }));
+			Over.Cancel();
+			Menus->PassFrames(2);
+			TestTrue(TEXT("Once it shows again, its way out is lit"), Menus->HasFocus(*Under.GetAnswers().Last()));
+		});
+
+		It("tells a Blueprint that asked with the node, too", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			for (const bool bConfirms : { true, false })
+			{
+				UAsyncAction_ShowModularPrompt* Node = UAsyncAction_ShowModularPrompt::ShowModularPrompt(Menus->GetLocalPlayer().PlayerController, UModularUITestPrompt::StaticClass(),
+					ModularUIGameplayTags::UI_Layer_Modal, ListAnswers({ TEXT("Save"), TEXT("Quit"), TEXT("Stay") }));
+				Node->Confirmed.AddDynamic(Asker.Get(), &UModularUITestAsker::HearConfirmed);
+				Node->Cancelled.AddDynamic(Asker.Get(), &UModularUITestAsker::HearCancelled);
+				Node->Activate();
+				Menus->PassFrames(2);
+
+				UModularUITestPrompt* Dialog = Cast<UModularUITestPrompt>(Menus->GetSubsystem().GetLayer(ModularUIGameplayTags::UI_Layer_Modal)->GetActiveWidget());
+				if (TestNotNull(TEXT("The dialog"), Dialog))
+				{
+					StepTo(*Dialog->GetAnswers()[bConfirms ? 1 : 2]);
+					Menus->Press(EKeys::Enter);
+					Menus->Release(EKeys::Enter);
+					TestEqual(TEXT("The node says"), Asker->Events.Take(), bConfirms ? TEXT("Yes Quit") : TEXT("No Stay"));
+					Menus->PassFrames(2);
+				}
+			}
+		});
+
+		It("lists its answers in a context menu, too, which says which one an entry was picked with", [this]()
+		{
+			const TStrongObjectPtr<UModularUITestAsker> Asker(NewObject<UModularUITestAsker>());
+			for (const int32 Picked : { 0, 1, 2 })
+			{
+				UModularUITestButton* Entry = nullptr;
+				UModularUITestContextMenu& Menu = *Menus->GetSubsystem().PushWidgetToLayer<UModularUITestContextMenu>(ModularUIGameplayTags::UI_Layer_Menu, UModularUITestContextMenu::StaticClass(),
+					[&Asker, &Entry](UModularUITestContextMenu& Opened)
+				{
+					Opened.OnEntryChosen.AddUniqueDynamic(Asker.Get(), &UModularUITestAsker::HearEntry);
+					Opened.ClearEntries();
+					FModularMenuEntry Drop;
+					Drop.Id = TEXT("Drop");
+					Drop.bAskFirst = true;
+					Drop.ConfirmStyle = EModularEntryConfirmStyle::Hold;
+					Drop.Prompt = ListAnswers({ TEXT("One"), TEXT("All"), TEXT("None of them") });
+					Entry = CastChecked<UModularUITestButton>(Opened.AddEntry(Drop));
+				});
+				Menus->PassFrames(2);
+				StepTo(*Entry);
+				Menus->Press(EKeys::Enter);
+				Menus->Release(EKeys::Enter);
+				Menus->PassFrames(2);
+				if (!TestTrue(TEXT("It asks"), Menu.IsPrompting()) || !TestEqual(TEXT("Answers in the menu"), Menu.GetAnswers().Num(), 3))
+				{
+					return;
+				}
+				TestTrue(TEXT("The last one is lit"), Menus->HasFocus(*Menu.GetAnswers()[2]));
+
+				StepTo(*Menu.GetAnswers()[Picked]);
+				Menus->Press(EKeys::Enter);
+				Menus->Release(EKeys::Enter);
+				TestEqual(TEXT("The menu says"), Asker->Events.Take(), Picked == 0 ? TEXT("Drop One") : Picked == 1 ? TEXT("Drop All") : TEXT(""));
+				TestEqual(TEXT("Whether it's still open"), Menu.IsActivated() && !Menu.IsClosing(), Picked == 2);
+				Menu.CloseMenuNow();
+				Menus->PassFrame();
+			}
 		});
 	});
 
@@ -675,7 +1202,7 @@ void FModularUIMenusSpec::Define()
 		{
 			UModularUITestMenu& Open = Menus->OpenFully(UI_Layer_Menu);
 			StepTo(*Open.Second);
-			FSlateApplication::Get().SetUserFocus(0, Menus->HUD->First->GetCachedWidget());
+			Menus->FocusGame();
 			ClickAction(Open, INVTEXT("Select"));
 			TestEqual(TEXT("Clicks on the highlighted button"), Open.Second->Clicks, 1);
 			TestEqual(TEXT("Clicks under the menu"), Menus->HUD->First->Clicks, 0);

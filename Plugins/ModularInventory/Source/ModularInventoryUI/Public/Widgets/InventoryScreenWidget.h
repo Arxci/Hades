@@ -12,7 +12,6 @@
 #include "InventoryScreenWidget.generated.h"
 
 class UCommonActivatableWidgetStack;
-class UCommonAnimatedSwitcher;
 class UInventoryCellWidget;
 class UInventoryGridWidget;
 class UInventoryItemAction;
@@ -21,7 +20,6 @@ class UInventoryItemMenuWidget;
 class UInventoryItemWidget;
 class UInputAction;
 class UInventoryUISubsystem;
-class UModularTabListWidget;
 class USoundBase;
 class UTextBlock;
 struct FInventoryItemActionContext;
@@ -87,10 +85,10 @@ enum class EInventoryActionAvailability : uint8
  * The items follow Modular UI's highlight rule, as every menu does: the highlight is the grid cell, slot or list entry with focus, which the
  * pointer moves, a grid saying which of its cells the pointer is on. The highlight starts where Start On Last Highlight says, comes back to an
  * item's cell as its item menu closes, and plays Hover Item and Hover Empty Spot as the player moves it.
- * With pages, such as Map, Items and Crafting, link a Tab List to Pages, best a Modular Page Switcher: the items only work while a page
- * showing them is open, one holding a grid, list or slot widget, and each such page keeps its own highlight, which comes back as the page
- * shows again, as other pages get focus back where it was. The screen opens on Opening Page, or on the page Set Start Page names, such as for
- * a key that opens it on its crafting page.
+ * With Pages, such as Map, Items and Crafting, best a Modular Page Switcher, and a Tab List for them: the items only work while a page showing
+ * them is open, one holding a grid, list or slot widget, and each such page keeps its own highlight, which comes back as the page shows
+ * again, as other pages get focus back where it was. On the others, whatever was held is put back. The screen opens on Opening Page, or on
+ * the page Set Start Page names, such as for a key that opens it on its crafting page.
  */
 UCLASS(Abstract, Blueprintable)
 class MODULARINVENTORYUI_API UInventoryScreenWidget : public UModularActivatableWidget
@@ -222,7 +220,6 @@ public:
 protected:
 	//~ Begin UUserWidget Interface
 	virtual void NativeOnInitialized() override;
-	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -382,17 +379,6 @@ protected:
 	bool bStartOnLastHighlight = false;
 
 	// Pages
-	/** A tab for each page of Pages, in the same order. The screen links them as it's constructed. */
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory Screen|Pages", meta = (BindWidgetOptional))
-	TObjectPtr<UModularTabListWidget> TabList;
-
-	/**
-	 * The screen's pages, such as a map, the items, and files. The items work on the pages that show them, those holding a grid, list or slot
-	 * widget; on the others, whatever was held is put back.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory Screen|Pages", meta = (BindWidgetOptional))
-	TObjectPtr<UCommonAnimatedSwitcher> Pages;
-
 	/** The index of the page in Pages the screen opens on, usually the one with the items, unless Set Start Page names another. */
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Pages", meta = (ClampMin = "0"))
 	int32 OpeningPage = 0;

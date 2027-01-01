@@ -162,18 +162,23 @@ void FModularUIFocusSpec::Define()
 	{
 		It("takes the highlight as a menu takes input back, while the player points, with either Always Show Highlight setting", [this]()
 		{
-			TestTrue(TEXT("Returning, pointing"), ModularUI::DoesStillPointerTakeHighlight(true, true));
+			TestTrue(TEXT("Returning, pointing"), ModularUI::DoesStillPointerTakeHighlight(true, true, false));
 		});
 
 		It("leaves the highlight alone while the player steps with the keys or a gamepad", [this]()
 		{
-			TestFalse(TEXT("Returning, stepping"), ModularUI::DoesStillPointerTakeHighlight(false, true));
+			TestFalse(TEXT("Returning, stepping"), ModularUI::DoesStillPointerTakeHighlight(false, true, false));
+		});
+
+		It("leaves the highlight alone where the engine put it, as the player hasn't pointed there", [this]()
+		{
+			TestFalse(TEXT("Returning, pointing, as placed"), ModularUI::DoesStillPointerTakeHighlight(true, true, true));
 		});
 
 		It("never takes the highlight as a menu opens, or as what's on it changes, under it", [this]()
 		{
-			TestFalse(TEXT("Not returning, pointing"), ModularUI::DoesStillPointerTakeHighlight(true, false));
-			TestFalse(TEXT("Not returning, stepping"), ModularUI::DoesStillPointerTakeHighlight(false, false));
+			TestFalse(TEXT("Not returning, pointing"), ModularUI::DoesStillPointerTakeHighlight(true, false, false));
+			TestFalse(TEXT("Not returning, stepping"), ModularUI::DoesStillPointerTakeHighlight(false, false, false));
 		});
 	});
 

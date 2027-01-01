@@ -43,7 +43,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FModularGamepadDisconnectedSignature);
  * - Pointer: the mouse moving 2 pixels from where the cursor rests, a mouse press that isn't a gamepad's, or the wheel. The cursor shows where
  *   it is, and the widget the pointer moves onto takes focus (see Modular Activatable Widget). Once a menu or dialog over a menu closes, the
  *   widget under the still pointer takes it too, without a sound, with either Always Show Highlight setting: see Move Highlight To Still
- *   Pointer.
+ *   Pointer. A menu that opens from play gets the cursor where the engine shows it again, in the middle of the screen: that's not the player
+ *   pointing, so it points at nothing until they move it: see Is Cursor As Placed.
  * - Shortcut keys, such as I to open an inventory, Escape or a tab key, never start stepping, except one that stands for a widget on the menu,
  *   such as a slot's own key: Step To moves the highlight there. As gameplay takes the cursor back, Keys becomes Pointer; Gamepad stays, as
  *   Common Input decides it.
@@ -98,6 +99,13 @@ public:
 
 	/** Where the cursor rests: the mouse takes over once it moves 2 pixels from here. */
 	FVector2D GetCursorRest() const { return State.GetCursorRest(); }
+
+	/**
+	 * Whether the cursor is still where it showed again after play hid it, such as in the middle of the screen as a menu opened from play. The
+	 * engine put it there, not the player, so until it has moved 2 pixels from there, it points at nothing: what's under it takes neither the
+	 * highlight nor a click that answers a prompt.
+	 */
+	bool IsCursorAsPlaced() const { return State.IsCursorAsPlaced(); }
 
 	/** Whether Modular UI keeps the cursor hidden on the highlight now, as the keys step it. */
 	bool IsCursorHiddenOnHighlight() const { return bCursorHiddenOnHighlight; }
@@ -242,6 +250,12 @@ private:
 	 */
 	void TickCursor(FSlateApplication& SlateApp);
 
+	/**
+	 * Notes that the cursor shows again after play hid it: Common UI puts it in the middle of the player's view as a menu takes the input. It's
+	 * looked at before anything the mouse does, too, as Slate hears of that as a move of the mouse, which can come before the next tick.
+	 */
+	void NoteCursorShown();
+
 	/** After State may have changed from Previous: starts or ends what the new input needs, and says it changed. */
 	void FinishInputChange(EModularNavigationInput Previous);
 
@@ -277,6 +291,9 @@ private:
 
 	/** Modular UI hid the cursor on the highlight on the last tick. */
 	bool bCursorHiddenOnHighlight = false;
+
+	/** The player's controller had the cursor show when Note Cursor Shown last looked. In play, it's hidden. */
+	bool bWasCursorShown = false;
 
 	/** The player's game window was the active one on the last tick. See On Game Window Active Changed. */
 	bool bWasGameWindowActive = true;

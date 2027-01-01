@@ -11,6 +11,7 @@
 #include "Framework/Application/NavigationConfig.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputSettings.h"
@@ -263,6 +264,7 @@ void UModularUICursorSubsystem::HandlePointerMoved(const FPointerEvent& PointerE
 {
 	if (IsOwnInput(PointerEvent))
 	{
+		NoteCursorShown();
 		LastPointerMovePosition = FVector2D(PointerEvent.GetScreenSpacePosition());
 		LastPointerMoveFrame = GFrameCounter;
 
@@ -276,6 +278,7 @@ void UModularUICursorSubsystem::HandlePointerPressed(const FPointerEvent& Pointe
 {
 	if (IsOwnInput(PointerEvent))
 	{
+		NoteCursorShown();
 		const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetLocalPlayer());
 		const bool bSimulated = Input && Input->GetIsGamepadSimulatedClick();
 		const EModularNavigationInput Previous = State.GetInput();
@@ -333,6 +336,7 @@ void UModularUICursorSubsystem::HandleWheel(const FPointerEvent& WheelEvent)
 {
 	if (IsOwnInput(WheelEvent))
 	{
+		NoteCursorShown();
 		const EModularNavigationInput Previous = State.GetInput();
 		State.OnWheel(FVector2D(WheelEvent.GetScreenSpacePosition()), IsMouseAndKeyboardInUse());
 		FinishInputChange(Previous);
@@ -393,6 +397,20 @@ bool UModularUICursorSubsystem::HasInputMethodJustChanged() const
 	// Common UI can hear of a change before this does, so the method in use is compared too.
 	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetLocalPlayer());
 	return bInputMethodChanged || (Input && LastTickInputType.IsSet() && LastTickInputType.GetValue() != Input->GetCurrentInputType());
+}
+
+void UModularUICursorSubsystem::NoteCursorShown()
+{
+	ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const TSharedPtr<FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : TSharedPtr<FSlateUser>();
+	const APlayerController* Controller = LocalPlayer ? LocalPlayer->GetPlayerController(LocalPlayer->GetWorld()) : nullptr;
+	const bool bShown = Controller && Controller->ShouldShowMouseCursor();
+	if (bShown && !bWasCursorShown && SlateUser)
+	{
+		// Where Slate last had the cursor, which is where it was put, rather than where it is now: the player may be moving it on already.
+		State.OnCursorPlaced(FVector2D(SlateUser->GetPreviousCursorPosition()));
+	}
+	bWasCursorShown = bShown;
 }
 
 void UModularUICursorSubsystem::FinishInputChange(EModularNavigationInput Previous)
@@ -465,6 +483,7 @@ void UModularUICursorSubsystem::TickCursor(FSlateApplication& SlateApp)
 	// The engine places the cursor itself as a menu starts taking input or the game viewport's mouse capture changes, such as back where it
 	// was before play captured it: never the player pointing, so the cursor rests wherever it lands, on this tick and the next, as the move
 	// can reach Slate a frame late.
+	NoteCursorShown();
 	const bool bMenuInput = IsMenuInput();
 	const bool bViewportCaptured = SlateUser && Viewport && SlateUser->DoesWidgetHaveCursorCapture(Viewport);
 	if (bMenuInput != bWasMenuInput || bViewportCaptured != bWasViewportCaptured)

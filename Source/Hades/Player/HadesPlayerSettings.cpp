@@ -136,6 +136,10 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs CrouchCommand = MakeInputCommand(TEXT("Hades.Crouch"), TEXT("Crouch"),
 		TEXT("The player's Crouch setting: Hold or Toggle. Nothing logs it."), &HadesGameplayTags::Input_Crouch);
 
+	FAutoConsoleCommandWithWorldAndArgs TextSizeCommand = MakeNumberCommand(TEXT("Hades.TextSize"), TEXT("Text Size"),
+		TEXT("The player's Text Size setting, how many times as large as usual every text is: a number from 1 to 2. Nothing logs it."),
+		&UHadesPlayerSettings::GetTextSize, &UHadesPlayerSettings::SetTextSize);
+
 	FAutoConsoleCommandWithWorldAndArgs AmmoCounterCommand = MakeChoiceCommand(TEXT("Hades.AmmoCounter"), TEXT("Ammo Counter"),
 		TEXT("The player's Ammo Counter setting: Off, WhenUsed or Always. Nothing logs it."), &UHadesPlayerSettings::GetAmmoCounter, &UHadesPlayerSettings::SetAmmoCounter);
 
@@ -226,6 +230,7 @@ void UHadesPlayerSettings::HandlePostLoad()
 	Super::HandlePostLoad();
 
 	// A save of an earlier version can have a number that this one doesn't allow anymore.
+	SetTextSize(TextSize);
 	SetMessageTime(MessageTime);
 	SetScreenEffects(ScreenEffects);
 	SetCameraShake(CameraShake);
@@ -290,6 +295,11 @@ void UHadesPlayerSettings::SetInputToggleEnabled(FGameplayTag InputTag, bool bEn
 		NewToggleInputTags.RemoveTag(InputTag);
 	}
 	Change(ToggleInputTags, NewToggleInputTags);
+}
+
+void UHadesPlayerSettings::SetTextSize(float NewTextSize)
+{
+	Change(TextSize, FMath::Clamp(NewTextSize, 1.0f, 2.0f));
 }
 
 void UHadesPlayerSettings::SetAmmoCounter(EHadesHUDVisibility NewAmmoCounter)

@@ -76,6 +76,34 @@ void FModularUINavigationSpec::Define()
 			TestEqual(TEXT("Pointing"), InputName(State.GetInput()), FString(TEXT("Pointer")));
 		});
 
+		It("points at nothing where the engine put the cursor, until it has moved two pixels from there", [this]()
+		{
+			State.OnPointerMoved(FVector2D(100.0, 100.0), true);
+			TestFalse(TEXT("Where the player moved it"), State.IsCursorAsPlaced());
+			State.OnCursorPlaced(FVector2D(640.0, 360.0));
+			TestTrue(TEXT("Where the engine put it"), State.IsCursorAsPlaced());
+			State.OnPointerMoved(FVector2D(640.0, 360.0), true);
+			TestTrue(TEXT("As Slate hears of that as a move"), State.IsCursorAsPlaced());
+			State.OnPointerPressed(FVector2D(640.0, 360.0), false);
+			TestTrue(TEXT("As the player clicks there"), State.IsCursorAsPlaced());
+			State.OnPointerMoved(FVector2D(641.0, 361.0), true);
+			TestTrue(TEXT("One pixel each way"), State.IsCursorAsPlaced());
+			State.OnPointerMoved(FVector2D(642.0, 360.0), true);
+			TestFalse(TEXT("Two pixels"), State.IsCursorAsPlaced());
+			State.OnPointerMoved(FVector2D(640.0, 360.0), true);
+			TestFalse(TEXT("Back where the engine put it"), State.IsCursorAsPlaced());
+		});
+
+		It("isn't where the engine put it any more once the cursor goes onto the highlight, as the keys or a gamepad step", [this]()
+		{
+			State.OnCursorPlaced(FVector2D(640.0, 360.0));
+			State.RestCursorAt(FVector2D(100.0, 100.0));
+			TestFalse(TEXT("The keys"), State.IsCursorAsPlaced());
+			State.OnCursorPlaced(FVector2D(640.0, 360.0));
+			State.OnPointerMoved(FVector2D(100.0, 100.0), /*bMouseAndKeyboard*/ false);
+			TestFalse(TEXT("A gamepad"), State.IsCursorAsPlaced());
+		});
+
 		It("points with a press, but not with a gamepad's simulated click", [this]()
 		{
 			StepWithKeys(FVector2D(100.0, 100.0));

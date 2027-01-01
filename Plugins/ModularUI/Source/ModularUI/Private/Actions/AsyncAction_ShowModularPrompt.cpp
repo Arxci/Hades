@@ -28,29 +28,29 @@ void UAsyncAction_ShowModularPrompt::Activate()
 
 	if (!Prompt)
 	{
-		HandleAnswered(false, 0);
+		HandleAnswered(false, 0, NAME_None);
 		return;
 	}
 
 	const TWeakObjectPtr<ThisClass> WeakThis = this;
-	Prompt->SetOnAnswered([WeakThis](bool bConfirmed, int32 Count)
+	Prompt->SetOnAnswered([WeakThis](bool bConfirmed, int32 Count, FName Answer)
 	{
 		if (ThisClass* Action = WeakThis.Get())
 		{
-			Action->HandleAnswered(bConfirmed, Count);
+			Action->HandleAnswered(bConfirmed, Count, Answer);
 		}
 	});
 }
 
-void UAsyncAction_ShowModularPrompt::HandleAnswered(bool bConfirmed, int32 Count)
+void UAsyncAction_ShowModularPrompt::HandleAnswered(bool bConfirmed, int32 Count, FName Answer)
 {
 	if (bConfirmed)
 	{
-		Confirmed.Broadcast(Count);
+		Confirmed.Broadcast(Count, Answer);
 	}
 	else
 	{
-		Cancelled.Broadcast(Count);
+		Cancelled.Broadcast(Count, Answer);
 	}
 	SetReadyToDestroy();
 }

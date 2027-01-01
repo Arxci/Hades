@@ -65,6 +65,12 @@ struct MODULARUI_API FModularNavigationState
 	FVector2D GetCursorRest() const { return CursorRest; }
 
 	/**
+	 * Whether the cursor is still where the engine put it, such as in the middle of the screen as a menu opened from play. Until it has moved 2
+	 * pixels from there, it points at nothing, whatever it's on.
+	 */
+	bool IsCursorAsPlaced() const { return bCursorAsPlaced; }
+
+	/**
 	 * The cursor moved to Position. While the mouse and keyboard are in use, a move of 2 pixels from where it rests points. While they aren't,
 	 * it's Common UI moving its gamepad cursor, which never counts: the cursor rests where it put it. Returns whether the input changed.
 	 */
@@ -96,8 +102,11 @@ struct MODULARUI_API FModularNavigationState
 	/** Gameplay took the cursor back, as the game viewport captures the mouse: Keys becomes Pointer; Gamepad stays. Returns whether the input changed. */
 	bool OnViewportCapturedCursor();
 
+	/** The engine put the cursor at Position itself, such as when it shows again in a menu after play hid it. It rests there: see Is Cursor As Placed. */
+	void OnCursorPlaced(const FVector2D& Position);
+
 	/** The cursor rests at Position, such as where it was as stepping began, or where it was moved onto the highlight. */
-	void RestCursorAt(const FVector2D& Position) { CursorRest = Position; }
+	void RestCursorAt(const FVector2D& Position);
 
 	/** Answers the first press, if one waits: true once per first press. */
 	bool ConsumeFirstPress();
@@ -116,6 +125,9 @@ private:
 
 	/** See Get Cursor Rest. */
 	FVector2D CursorRest = FVector2D::ZeroVector;
+
+	/** See Is Cursor As Placed. */
+	bool bCursorAsPlaced = false;
 
 	/** A navigation press moved the input from Pointer, and nothing answered it yet. */
 	bool bFirstPressPending = false;

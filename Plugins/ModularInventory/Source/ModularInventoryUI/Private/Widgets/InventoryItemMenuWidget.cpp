@@ -510,7 +510,7 @@ void UInventoryItemMenuWidget::HandleActionClicked(int32 Index)
 	// Asked as Prompt Presentation says, or, without anywhere to ask, answered yes at once with the count the prompt would start at.
 	const TWeakObjectPtr<ThisClass> WeakThis = this;
 	const TWeakObjectPtr<UInventoryItemAction> WeakAction = Action;
-	ShowPrompt(MakePromptRequest(*Action, Context), [WeakThis, WeakAction](bool bConfirmed, int32 Count)
+	ShowPrompt(MakePromptRequest(*Action, Context), [WeakThis, WeakAction](bool bConfirmed, int32 Count, FName Answer)
 	{
 		ThisClass* Menu = WeakThis.Get();
 		UInventoryItemAction* Asked = WeakAction.Get();

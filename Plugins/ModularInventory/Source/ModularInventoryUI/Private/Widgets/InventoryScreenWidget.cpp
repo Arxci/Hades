@@ -318,17 +318,6 @@ void UInventoryScreenWidget::NativeOnInitialized()
 	}
 }
 
-void UInventoryScreenWidget::NativeConstruct()
-{
-	Super::NativeConstruct();
-
-	// The tab list is built by now, so it makes its tabs as it's linked.
-	if (TabList && Pages && TabList->GetLinkedSwitcher() != Pages)
-	{
-		TabList->SetLinkedSwitcher(Pages);
-	}
-}
-
 void UInventoryScreenWidget::NativeDestruct()
 {
 	Super::NativeDestruct();

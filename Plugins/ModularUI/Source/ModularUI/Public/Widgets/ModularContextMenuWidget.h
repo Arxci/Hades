@@ -141,7 +141,7 @@ struct MODULARUI_API FModularMenuEntry
 
 	/**
 	 * How it confirms, when Prompt is a yes or no: as the menu's Confirm Style says, with the prompt, or by holding its button instead. A count
-	 * to choose always asks with the prompt.
+	 * to choose, or a list of answers, always asks with the prompt.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Menu Entry", meta = (EditCondition = "bAskFirst", EditConditionHides))
 	EModularEntryConfirmStyle ConfirmStyle = EModularEntryConfirmStyle::MenuDefault;
@@ -152,7 +152,7 @@ struct MODULARUI_API FModularMenuEntry
 };
 
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModularMenuEntryChosenSignature, FName, EntryId, int32, Count);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FModularMenuEntryChosenSignature, FName, EntryId, int32, Count, FName, Answer);
 
 
 /**
@@ -163,8 +163,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModularMenuEntryChosenSignature, F
  * Screen, along the bottom of the screen it opened from, as console menus say it. With Always Show Highlight off (Project Settings > Plugins >
  * Modular UI > Highlight), while the player points at nothing, no entry shows the highlight, and both lines clear.
  * Entries are the buttons in Menu Panel: placed in the designer, whose On Clicked you bind, or made with Add Entry, which On Entry Chosen
- * reports. An entry can ask first, to confirm or how many, inline in place of the entries, over the menu, or in a dialog of its own. Or it
- * can confirm by being held instead, as Confirm Style says.
+ * reports. An entry can ask first, to confirm, how many, or which of the answers its prompt lists, inline in place of the entries, over the
+ * menu, or in a dialog of its own. Or it can confirm by being held instead, as Confirm Style says.
  * Back closes it, as do the presses off it that Outside Click and Right Click say. It comes in with Open Transition, out of whatever it
  * opened beside, and plays OpenAnimation and CloseAnimation too.
  * Give the root a full-screen, hit-testable border, which can be a dim backdrop for a modal menu, so presses off the menu reach it and
@@ -252,10 +252,10 @@ public:
 
 	// Prompt
 	/**
-	 * Asks Request, as Prompt Presentation says, then calls On Answered once with the answer: yes with the count chosen, or no. Without
-	 * anywhere to ask, it answers yes at once, with the count the prompt would start at.
+	 * Asks Request, as Prompt Presentation says, then calls On Answered once with the answer: yes with the count chosen, or no, and the
+	 * answer's name, as On Prompt Answered says. Without anywhere to ask, it answers yes at once, with the count the prompt would start at.
 	 */
-	void ShowPrompt(const FModularPromptRequest& Request, TFunction<void(bool bConfirmed, int32 Count)>&& OnAnswered);
+	void ShowPrompt(const FModularPromptRequest& Request, TFunction<void(bool bConfirmed, int32 Count, FName Answer)>&& OnAnswered);
 
 	/** Asks Request, as Prompt Presentation says. On Prompt Answered says the answer. */
 	UFUNCTION(BlueprintCallable, Category = "Context Menu|Prompt", meta = (DisplayName = "Show Prompt"))
@@ -265,7 +265,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Context Menu|Prompt")
 	bool IsPrompting() const { return bPrompting; }
 
-	/** Answers the open prompt with no, and goes back to the entries. */
+	/** Answers the open prompt with no, or with its only answer, which is a yes, and goes back to the entries. */
 	UFUNCTION(BlueprintCallable, Category = "Context Menu|Prompt")
 	void CancelPrompt();
 
@@ -273,7 +273,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Context Menu")
 	EModularMenuRightClick GetEffectiveRightClick() const;
 
-	/** An entry Add Entry made was picked, after its prompt was answered yes, with the count chosen, or 0. */
+	/**
+	 * An entry Add Entry made was picked, after its prompt was answered yes, with the count chosen, or 0. Answer is the name of the answer the
+	 * player picked, for a prompt that lists its Answers.
+	 */
 	UPROPERTY(BlueprintAssignable, Category = "Context Menu|Entries")
 	FModularMenuEntryChosenSignature OnEntryChosen;
 
@@ -385,9 +388,12 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = "Context Menu")
 	void OnEntryHighlighted(UCommonButtonBase* Entry, const FText& Description);
 
-	/** The prompt Show Prompt asked was answered: yes with the count chosen, or no. */
+	/**
+	 * The prompt Show Prompt asked was answered: yes with the count chosen, or no. Answer is the name of the answer picked, for a request that
+	 * lists its Answers: each is a yes but the one that counts as Cancel.
+	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Context Menu|Prompt")
-	void OnPromptAnswered(bool bConfirmed, int32 Count);
+	void OnPromptAnswered(bool bConfirmed, int32 Count, FName Answer);
 
 	// Layout
 	/**
@@ -469,8 +475,8 @@ protected:
 	EModularPromptPresentation PromptPresentation = EModularPromptPresentation::Inline;
 
 	/**
-	 * Shown while a prompt asks, Inline or Overlay. Put Prompt Text, Confirm Button and Cancel Button inside it, and for counts, Quantity
-	 * Slider and Quantity Text. Back, or Cancel Button, goes back to the entries.
+	 * Shown while a prompt asks, Inline or Overlay. Put Prompt Text, Confirm Button and Cancel Button inside it, for counts, Quantity Slider
+	 * and Quantity Text, and for prompts that list their answers, Answer Panel. Back, or Cancel Button, goes back to the entries.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Context Menu|Prompt", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> PromptPanel;
@@ -496,6 +502,20 @@ protected:
 	TObjectPtr<UCommonButtonBase> CancelButton;
 
 	/**
+	 * Where the answers a prompt lists get their buttons, inside Prompt Panel, such as a Vertical Box. Best put Confirm Button and Cancel Button
+	 * in it too: they make way for those. Without it, such a prompt only asks with these two.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Context Menu|Prompt", meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> AnswerPanel;
+
+	/**
+	 * The button each answer that a prompt lists gets in Answer Panel. A Modular Button shows the answer's Label. Hidden while prompts ask in a
+	 * Prompt Class dialog, which has its own.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (EditCondition = "PromptPresentation != EModularPromptPresentation::Dialog || PromptClass == nullptr", EditConditionHides))
+	TSubclassOf<UCommonButtonBase> AnswerButtonClass;
+
+	/**
 	 * Chooses how many, for prompts that ask. The keys and a gamepad start on it. A slider has Requires Controller Lock ticked by default, so
 	 * they take hold of it with Accept before left and right change the count; untick it on the slider for left and right to change the count
 	 * at once.
@@ -515,18 +535,19 @@ protected:
 	FText QuantityFormat = INVTEXT("{Count}");
 
 	/**
-	 * A confirmation starts highlighted on Cancel Button, so the quick answer is the safe one, such as before discarding. Off, it starts on
-	 * the prompt's first button, as the menu starts on its first entry. A count to choose starts on Quantity Slider either way. Hidden while
-	 * prompts ask in a Prompt Class dialog, which starts as its own Confirm Starts On Cancel says.
+	 * A confirmation starts highlighted on Cancel Button, or on the one of its Answers that counts as Cancel, so the quick answer is the safe
+	 * one, such as before discarding. Off, it starts on the prompt's first button, as the menu starts on its first entry. A count to choose
+	 * starts on Quantity Slider either way. Hidden while prompts ask in a Prompt Class dialog, which starts as its own Confirm Starts On Cancel
+	 * says.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt", meta = (EditCondition = "PromptPresentation != EModularPromptPresentation::Dialog || PromptClass == nullptr", EditConditionHides))
 	bool bConfirmStartsOnCancel = true;
 
 	/**
 	 * How entries that ask to confirm do so, unless an entry says otherwise: Prompt asks yes or no, and Hold has the player hold the entry's
-	 * button instead, with no question, through Common UI's Requires Hold. A count to choose always asks with the prompt. A hold entry's
-	 * button needs a hold time: its own Hold Data, or the project's Default Hold Data, in Project Settings > Game > Common Input Settings.
-	 * Without one, the entry asks with the prompt instead, and the log says so.
+	 * button instead, with no question, through Common UI's Requires Hold. A count to choose, or a list of answers, always asks with the
+	 * prompt. A hold entry's button needs a hold time: its own Hold Data, or the project's Default Hold Data, in Project Settings > Game >
+	 * Common Input Settings. Without one, the entry asks with the prompt instead, and the log says so.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Context Menu|Prompt")
 	EModularConfirmStyle ConfirmStyle = EModularConfirmStyle::Prompt;
@@ -604,16 +625,19 @@ private:
 	void ForEachEntry(TFunctionRef<void(UCommonButtonBase&)> Callback) const;
 
 	void HandleMadeEntryClicked(int32 Index);
-	void ChooseEntry(FName EntryId, int32 Count, bool bKeepsMenuOpen);
+	void ChooseEntry(FName EntryId, int32 Count, FName Answer, bool bKeepsMenuOpen);
 
 	// Prompt
-	void ShowPromptHere(const FModularPromptRequest& Request, EModularPromptPresentation Presentation);
+	void ShowPromptHere(EModularPromptPresentation Presentation);
 	void HidePrompt();
 
 	/** Highlights the entry that asked again, or where the menu starts if the entries changed under the prompt. */
 	void RestoreHighlightAfterPrompt();
-	void AnswerPrompt(bool bConfirmed);
-	void HandleDialogAnswered(bool bConfirmed, int32 Count);
+
+	/** Gives an answer, by its place among the prompt's. */
+	void AnswerPrompt(int32 Answer);
+	void HandleDialogAnswered(bool bConfirmed, int32 Count, FName Answer);
+	void HandlePromptAnswerPicked(int32 Answer);
 	void HandlePromptConfirmed();
 	void HandlePromptCancelled();
 
@@ -672,7 +696,7 @@ private:
 	bool bPrompting = false;
 	bool bPromptShown = false;
 	EModularPromptPresentation ShownPresentation = EModularPromptPresentation::Inline;
-	TFunction<void(bool, int32)> PromptAnswer;
+	TFunction<void(bool, int32, FName)> PromptAnswer;
 	TWeakObjectPtr<UModularPromptWidget> PromptDialog;
 
 	/** The entry that asked, highlighted again as the prompt goes. */

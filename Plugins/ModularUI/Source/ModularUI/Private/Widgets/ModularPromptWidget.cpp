@@ -2,6 +2,7 @@
 
 #include "CommonButtonBase.h"
 #include "CommonInputSubsystem.h"
+#include "Components/PanelWidget.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "InputCoreTypes.h"
@@ -60,10 +61,14 @@ void UModularPromptWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
+	View.Owner = this;
 	View.TitleText = TitleText;
 	View.MessageText = PromptText;
 	View.ConfirmButton = ConfirmButton;
 	View.CancelButton = CancelButton;
+	View.AnswerPanel = AnswerPanel;
+	View.AnswerButtonClass = AnswerButtonClass;
+	View.OnAnswerPicked = [this](int32 Answer) { GiveAnswer(Answer, /*bClose*/ true); };
 	View.QuantitySlider = QuantitySlider;
 	View.QuantityText = QuantityText;
 	View.QuantityFormat = QuantityFormat;
@@ -84,11 +89,22 @@ void UModularPromptWidget::NativeOnInitialized()
 
 void UModularPromptWidget::SetRequest(const FModularPromptRequest& InRequest)
 {
-	View.Show(InRequest);
+	const bool bOtherAnswers = View.Show(InRequest);
 	OnRequestChanged(View.GetRequest());
+
+	// Changed for one with other answers, it starts again, now or once nothing covers it any more, as the lit button can stand for another answer
+	// now. With the same ones, such as while a question counts down, what's lit stays lit.
+	if (bOtherAnswers)
+	{
+		ForgetFocus();
+		if (IsActivated() && !IsClosing() && IsTakingInput())
+		{
+			FocusWhenDrawn(FindFocusTarget());
+		}
+	}
 }
 
-void UModularPromptWidget::SetOnAnswered(TFunction<void(bool bConfirmed, int32 Count)>&& InOnAnswered)
+void UModularPromptWidget::SetOnAnswered(TFunction<void(bool bConfirmed, int32 Count, FName Answer)>&& InOnAnswered)
 {
 	OnAnsweredNative = MoveTemp(InOnAnswered);
 }
@@ -144,9 +160,9 @@ void UModularPromptWidget::NativeOnDeactivated()
 	// Closed without an answer, such as by its layer being cleared: that's a no.
 	if (!bAnswered)
 	{
-		Answer(false, /*bClose*/ false);
+		GiveAnswer(INDEX_NONE, /*bClose*/ false);
 	}
-	OnAnsweredNative = TFunction<void(bool, int32)>();
+	OnAnsweredNative = nullptr;
 
 	// Layers reuse dialogs, so the next question starts as the dialog was made.
 	RightClickForQuestion.Reset();
@@ -160,8 +176,8 @@ void UModularPromptWidget::NativeDestruct()
 	// Taken off its layer while covered, it never shows again to be answered: that's a no.
 	if (IsCovered() && !bAnswered)
 	{
-		Answer(false, /*bClose*/ false);
-		OnAnsweredNative = TFunction<void(bool, int32)>();
+		GiveAnswer(INDEX_NONE, /*bClose*/ false);
+		OnAnsweredNative = nullptr;
 		RightClickForQuestion.Reset();
 		PressWait.Stop();
 	}
@@ -183,11 +199,13 @@ UWidget* UModularPromptWidget::FindFocusTarget() const
 	{
 		return QuantitySlider.Get();
 	}
-	if (bConfirmStartsOnCancel && CancelButton && CancelButton->IsVisible())
+	UCommonButtonBase* Safe = View.GetAnswerButton(View.GetCancelAnswer());
+	if (bConfirmStartsOnCancel && Safe && Safe->IsVisible())
 	{
-		return CancelButton.Get();
+		return Safe;
 	}
-	return ConfirmButton ? static_cast<UWidget*>(ConfirmButton.Get()) : static_cast<UWidget*>(CancelButton.Get());
+	UCommonButtonBase* Yes = View.GetAnswerButton(View.GetConfirmAnswer());
+	return Yes ? Yes : Safe;
 }
 
 bool UModularPromptWidget::NativeOnHandleBackAction()
@@ -202,14 +220,20 @@ bool UModularPromptWidget::NativeOnHandleBackAction()
 FReply UModularPromptWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	// A press where the pointer has moved to counts as the move it took, before the base asks whether the answers take it.
-	PressWait.OnPointerAt(FVector2D(InMouseEvent.GetScreenSpacePosition()));
+	NotePointer(InMouseEvent);
 	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 FReply UModularPromptWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	PressWait.OnPointerAt(FVector2D(InMouseEvent.GetScreenSpacePosition()));
+	NotePointer(InMouseEvent);
 	return Super::NativeOnMouseMove(InGeometry, InMouseEvent);
+}
+
+void UModularPromptWidget::NotePointer(const FPointerEvent& MouseEvent)
+{
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	PressWait.OnPointerAt(FVector2D(MouseEvent.GetScreenSpacePosition()), CursorSubsystem && CursorSubsystem->IsCursorAsPlaced());
 }
 
 bool UModularPromptWidget::KeepsPressFromContent(const FPointerEvent& MouseEvent) const
@@ -226,22 +250,13 @@ bool UModularPromptWidget::KeepsPressFromContent(const FPointerEvent& MouseEvent
 	{
 		return false;
 	}
-	return IsOnAnswer(FVector2D(MouseEvent.GetScreenSpacePosition()));
-}
-
-bool UModularPromptWidget::IsOnAnswer(const FVector2D& ScreenPosition) const
-{
-	const auto IsOn = [&ScreenPosition](const UCommonButtonBase* Button)
-	{
-		return Button && Button->IsVisible() && Button->GetCachedGeometry().IsUnderLocation(ScreenPosition);
-	};
-	return IsOn(ConfirmButton) || IsOn(CancelButton);
+	return View.IsOnAnswerButton(FVector2D(MouseEvent.GetScreenSpacePosition()));
 }
 
 FText UModularPromptWidget::GetDescriptionOf(const UWidget& Widget) const
 {
 	// The answers say nothing of their own, as the question is on screen, as they don't inline in a context menu.
-	if (&Widget == ConfirmButton.Get() || &Widget == CancelButton.Get())
+	if (View.IsAnswerButton(Widget))
 	{
 		return FText::GetEmpty();
 	}
@@ -293,15 +308,15 @@ FReply UModularPromptWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InG
 
 void UModularPromptWidget::Confirm()
 {
-	Answer(true, /*bClose*/ true);
+	GiveAnswer(View.GetConfirmAnswer(), /*bClose*/ true);
 }
 
 void UModularPromptWidget::Cancel()
 {
-	Answer(false, /*bClose*/ true);
+	GiveAnswer(View.GetCancelAnswer(), /*bClose*/ true);
 }
 
-void UModularPromptWidget::Answer(bool bConfirmed, bool bClose)
+void UModularPromptWidget::GiveAnswer(int32 Answer, bool bClose)
 {
 	if (bAnswered)
 	{
@@ -310,9 +325,11 @@ void UModularPromptWidget::Answer(bool bConfirmed, bool bClose)
 
 	// Answered once: who's told is noted first, as an answer can lead to another question on this same dialog, which someone else waits for.
 	bAnswered = true;
+	const bool bConfirmed = View.IsConfirmed(Answer);
 	const int32 Count = bConfirmed ? View.GetCount() : 0;
-	TFunction<void(bool, int32)> Callback = MoveTemp(OnAnsweredNative);
-	OnAnsweredNative = TFunction<void(bool, int32)>();
+	const FName AnswerName = View.GetAnswerName(Answer);
+	TFunction<void(bool, int32, FName)> Callback = MoveTemp(OnAnsweredNative);
+	OnAnsweredNative = nullptr;
 	const FModularPromptAnsweredSignature Answered = OnAnswered;
 	if (bClose && !IsClosing())
 	{
@@ -321,9 +338,9 @@ void UModularPromptWidget::Answer(bool bConfirmed, bool bClose)
 
 	if (Callback)
 	{
-		Callback(bConfirmed, Count);
+		Callback(bConfirmed, Count, AnswerName);
 	}
-	Answered.Broadcast(bConfirmed, Count);
+	Answered.Broadcast(bConfirmed, Count, AnswerName);
 }
 
 #undef LOCTEXT_NAMESPACE

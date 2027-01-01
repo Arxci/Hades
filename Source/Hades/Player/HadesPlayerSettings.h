@@ -101,6 +101,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Input")
 	void SetInputToggleEnabled(UPARAM(meta = (Categories = "Input")) FGameplayTag InputTag, bool bEnabled);
 
+	// Text
+	/** How many times as large as usual every text is, in menus and on the HUD, from 1 to 2, for players who can't read small words. 1 by default. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Text")
+	float GetTextSize() const { return TextSize; }
+
+	/** Takes effect at once. Kept between 1 and 2. The console command Hades.TextSize does the same. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Text")
+	void SetTextSize(float NewTextSize);
+
 	// HUD
 	/**
 	 * When the ammo counter shows: never, when it's used, or as long as a gun is in hand. It's used as long as the player aims, and for a moment
@@ -221,6 +230,9 @@ private:
 
 	UPROPERTY()
 	FGameplayTagContainer ToggleInputTags;
+
+	UPROPERTY()
+	float TextSize = 1.0f;
 
 	UPROPERTY()
 	EHadesHUDVisibility AmmoCounter = EHadesHUDVisibility::WhenUsed;

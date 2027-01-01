@@ -72,6 +72,7 @@ void FHadesPlayerSettingsSpec::Define()
 	SettingChanges = {
 		{ TEXT("Crouch"), [](UHadesPlayerSettings& Changed) { Changed.SetInputToggleEnabled(HadesGameplayTags::Input_Crouch, false); } },
 		{ TEXT("Aim"), [](UHadesPlayerSettings& Changed) { Changed.SetInputToggleEnabled(HadesGameplayTags::Input_Aim, true); } },
+		{ TEXT("Text Size"), [](UHadesPlayerSettings& Changed) { Changed.SetTextSize(1.25f); } },
 		{ TEXT("Ammo Counter"), [](UHadesPlayerSettings& Changed) { Changed.SetAmmoCounter(EHadesHUDVisibility::Always); } },
 		{ TEXT("Quick Slots"), [](UHadesPlayerSettings& Changed) { Changed.SetQuickSlots(EHadesHUDVisibility::Off); } },
 		{ TEXT("Hints"), [](UHadesPlayerSettings& Changed) { Changed.SetShowHints(false); } },
@@ -103,6 +104,7 @@ void FHadesPlayerSettingsSpec::Define()
 		TestTrue(TEXT("Center Dot"), Settings->GetCenterDot() == EHadesCenterDot::WhileAiming);
 		TestTrue(TEXT("Crosshair Color"), Settings->GetCrosshairColor() == EHadesCrosshairColor::White);
 		TestEqual(TEXT("Crosshair Size"), Settings->GetCrosshairSize(), 1.0f);
+		TestEqual(TEXT("Text Size"), Settings->GetTextSize(), 1.0f);
 		TestTrue(TEXT("Ammo Counter"), Settings->GetAmmoCounter() == EHadesHUDVisibility::WhenUsed);
 		TestTrue(TEXT("Quick Slots"), Settings->GetQuickSlots() == EHadesHUDVisibility::WhenUsed);
 		TestTrue(TEXT("Hints"), Settings->GetShowHints());
@@ -142,6 +144,10 @@ void FHadesPlayerSettingsSpec::Define()
 		TestEqual(TEXT("The smallest crosshair"), Settings->GetCrosshairSize(), 1.0f);
 		Settings->SetCrosshairSize(3.0f);
 		TestEqual(TEXT("The largest crosshair"), Settings->GetCrosshairSize(), 2.0f);
+		Settings->SetTextSize(0.5f);
+		TestEqual(TEXT("The smallest text"), Settings->GetTextSize(), 1.0f);
+		Settings->SetTextSize(3.0f);
+		TestEqual(TEXT("The largest text"), Settings->GetTextSize(), 2.0f);
 		Settings->SetMessageTime(0.5f);
 		TestEqual(TEXT("The shortest message time"), Settings->GetMessageTime(), 1.0f);
 		Settings->SetMessageTime(20.0f);

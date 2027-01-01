@@ -8,11 +8,12 @@
 #include "ModularPromptWidget.generated.h"
 
 class UCommonButtonBase;
+class UPanelWidget;
 class USlider;
 class UTextBlock;
 
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModularPromptAnsweredSignature, bool, bConfirmed, int32, Count);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FModularPromptAnsweredSignature, bool, bConfirmed, int32, Count, FName, Answer);
 
 
 /** What a right-click does on a prompt dialog, on it or off it. */
@@ -32,11 +33,12 @@ enum class EModularPromptRightClick : uint8
 
 
 /**
- * A dialog that asks the player something: to confirm, or how many. Push it onto a layer, such as Modal, and give it a request with Set
- * Request, or use Show Modular Prompt from Blueprint, which does both and waits for the answer. Context menus whose Prompt Presentation is
- * Dialog push one for their entries' prompts.
+ * A dialog that asks the player something: to confirm, how many, or which of the answers its request lists. Push it onto a layer, such as
+ * Modal, and give it a request with Set Request, or use Show Modular Prompt from Blueprint, which does both and waits for the answer. Context
+ * menus whose Prompt Presentation is Dialog push one for their entries' prompts.
  * Confirm Button answers yes with the count chosen, and Cancel Button, Back, the project's Extra Back Keys and a right-click, as Right Click
- * says, answer no. It closes once answered.
+ * says, answer no. The answers a request lists each get a button in Answer Panel instead, and what answers no gives the one of them that
+ * counts as Cancel. It closes once answered.
  * It behaves as the same question asked inline in a context menu: the arrow keys and Tab go round its answers (Navigation Edge Wrap), its
  * answers say nothing in Description Text, as the question is on screen, and action bars show Select beside Accept's key (Confirm Display
  * Name) and Back beside Back's (Is Back Action Displayed in Action Bar, under Back). Its answers take mouse presses only once the pointer
@@ -66,13 +68,13 @@ public:
 	void SetRequest(const FModularPromptRequest& InRequest);
 
 	/** Called once with the answer, as the dialog starts to close. For C++, along with On Answered. */
-	void SetOnAnswered(TFunction<void(bool bConfirmed, int32 Count)>&& InOnAnswered);
+	void SetOnAnswered(TFunction<void(bool bConfirmed, int32 Count, FName Answer)>&& InOnAnswered);
 
-	/** Answers yes, with the count chosen. */
+	/** Answers yes, with the count chosen. When the request lists its answers, that's the first of them that doesn't count as Cancel. */
 	UFUNCTION(BlueprintCallable, Category = "Prompt")
 	void Confirm();
 
-	/** Answers no. */
+	/** Answers no. When the request lists its answers, that's the one of them that counts as Cancel, or its only one, which is a yes. */
 	UFUNCTION(BlueprintCallable, Category = "Prompt")
 	void Cancel();
 
@@ -89,7 +91,11 @@ public:
 	 */
 	void SetRightClickForQuestion(EModularPromptRightClick InRightClick);
 
-	/** The player answered, or the dialog closed some other way, which answers no. */
+	/**
+	 * The player answered, or the dialog closed some other way, which answers no. Answer is the name of the answer the request lists, Confirm or
+	 * Cancel for a request that lists none, and None when the dialog closed without one. Confirmed is on for each answer but the one that counts
+	 * as Cancel, and for a question's only one.
+	 */
 	UPROPERTY(BlueprintAssignable, Category = "Prompt")
 	FModularPromptAnsweredSignature OnAnswered;
 
@@ -139,6 +145,17 @@ protected:
 	TObjectPtr<UCommonButtonBase> CancelButton;
 
 	/**
+	 * Where the answers a request lists get their buttons, such as a Vertical Box. Best put Confirm Button and Cancel Button in it too: they
+	 * make way for those. Without it, such a question only asks with these two.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Prompt", meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> AnswerPanel;
+
+	/** The button each answer that a request lists gets in Answer Panel. A Modular Button shows the answer's Label. */
+	UPROPERTY(EditDefaultsOnly, Category = "Prompt")
+	TSubclassOf<UCommonButtonBase> AnswerButtonClass;
+
+	/**
 	 * Chooses how many, for a quantity. The keys and a gamepad start on it. A slider has Requires Controller Lock ticked by default, so they
 	 * take hold of it with Accept before left and right change the count; untick it on the slider for left and right to change the count at
 	 * once. Collapsed for a confirmation.
@@ -156,7 +173,8 @@ protected:
 
 	/**
 	 * A confirmation starts on Cancel Button, so the quick answer is the safe one, such as before discarding, and with the mouse its answers
-	 * take presses only once the pointer has moved since the dialog appeared. Off, it starts on Confirm Button.
+	 * take presses only once the pointer has moved since the dialog appeared. Off, it starts on Confirm Button. When the request lists its
+	 * answers, it starts on the one that counts as Cancel, or off, on the first of the others.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Prompt")
 	bool bConfirmStartsOnCancel = true;
@@ -181,8 +199,8 @@ private:
 	/** Whether a right-click answers no: Set Right Click For Question's, or else Right Click, with Project Default worked out from the project's Extra Back Keys. */
 	bool DoesRightClickCancel() const;
 
-	/** Whether a point in absolute (desktop) space is on Confirm Button or Cancel Button, while they're shown. */
-	bool IsOnAnswer(const FVector2D& ScreenPosition) const;
+	/** The pointer is there, as it moved or pressed, which can end the answers' wait. */
+	void NotePointer(const FPointerEvent& MouseEvent);
 
 	/** The answers wait for the pointer to move before they take mouse presses. */
 	FModularPromptPressWait PressWait;
@@ -196,9 +214,10 @@ private:
 	bool bRightClickCancels_DEPRECATED = true;
 #endif
 
-	void Answer(bool bConfirmed, bool bClose);
+	/** Gives an answer, by its place among the question's, or INDEX_NONE as the dialog closes without one. */
+	void GiveAnswer(int32 Answer, bool bClose);
 
 	FModularPromptView View;
-	TFunction<void(bool, int32)> OnAnsweredNative;
+	TFunction<void(bool, int32, FName)> OnAnsweredNative;
 	bool bAnswered = false;
 };

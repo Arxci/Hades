@@ -3,32 +3,43 @@
 #include "CoreMinimal.h"
 
 #include "Animation/WidgetAnimation.h"
+#include "Application/SlateApplicationBase.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonInputBaseTypes.h"
+#include "CommonTextBlock.h"
 #include "CommonUITypes.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/Slider.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/DataTable.h"
+#include "Input/Events.h"
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "MovieScene.h"
+#include "Styling/CoreStyle.h"
 #include "UObject/UnrealType.h"
+
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
 
 #include "Messages/ModularMessageFeed.h"
 #include "Messages/ModularMessageKeyWidget.h"
 #include "ModularActivatableWidget.h"
 #include "Widgets/ModularButton.h"
+#include "Widgets/ModularContextMenuWidget.h"
 #include "Widgets/ModularInputKeyWidget.h"
 #include "Widgets/ModularPageSwitcher.h"
 #include "Widgets/ModularPromptWidget.h"
 #include "Widgets/ModularTabButton.h"
 #include "Widgets/ModularTabListWidget.h"
+#include "Widgets/ModularTextBlock.h"
 
 #include "ModularUITestTypes.generated.h"
 
@@ -59,6 +70,74 @@ struct FModularUITestEvents
 
 private:
 	TArray<FString> Events;
+};
+
+
+#if WITH_EDITOR
+/** Keeps what a widget says as its Blueprint is compiled. */
+class FModularUITestCompilerLog : public IWidgetCompilerLog
+{
+public:
+	virtual ~FModularUITestCompilerLog() = default;
+
+	virtual TSubclassOf<UUserWidget> GetContextClass() const override { return UUserWidget::StaticClass(); }
+
+	TArray<FString> Said;
+
+protected:
+	virtual void InternalLogMessage(TSharedRef<FTokenizedMessage>& Message) override { Said.Add(Message->ToText().ToString()); }
+};
+#endif
+
+
+/** A text style of 20, and another of 28, as a button has one for each of its states. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestTextStyle : public UCommonTextStyle
+{
+	GENERATED_BODY()
+
+public:
+	UModularUITestTextStyle()
+	{
+		Font = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 20.0f);
+	}
+};
+
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestLargeTextStyle : public UModularUITestTextStyle
+{
+	GENERATED_BODY()
+
+public:
+	UModularUITestLargeTextStyle()
+	{
+		Font.Size = 28.0f;
+	}
+};
+
+
+/** A widget with a Modular Text, in the smaller of the two styles. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestText : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	UModularTextBlock& GetText() const { return *Text; }
+
+protected:
+	virtual void NativeOnInitialized() override
+	{
+		Text = WidgetTree->ConstructWidget<UModularTextBlock>();
+		Text->SetStyle(UModularUITestTextStyle::StaticClass());
+		Text->SetText(INVTEXT("It's locked."));
+		WidgetTree->RootWidget = Text;
+		Super::NativeOnInitialized();
+	}
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UModularTextBlock> Text;
 };
 
 
@@ -210,8 +289,10 @@ public:
 protected:
 	virtual void NativeOnInitialized() override
 	{
-		// Common UI only listens for clicks on a button with something in it.
-		WidgetTree->RootWidget = WidgetTree->ConstructWidget<USpacer>();
+		// Common UI only listens for clicks on a button with something in it, and only one with a size can be under the mouse.
+		USpacer* Filling = WidgetTree->ConstructWidget<USpacer>();
+		Filling->SetSize(FVector2D(20.0, 10.0));
+		WidgetTree->RootWidget = Filling;
 		Super::NativeOnInitialized();
 	}
 
@@ -219,6 +300,26 @@ protected:
 	{
 		++Clicks;
 		Super::NativeOnClicked();
+	}
+};
+
+
+/** A row of a settings page: a slider in a widget of its own, which takes no focus itself. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestRow : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(Transient)
+	TObjectPtr<USlider> Slider;
+
+protected:
+	virtual void NativeOnInitialized() override
+	{
+		Slider = WidgetTree->ConstructWidget<USlider>();
+		WidgetTree->RootWidget = Slider;
+		Super::NativeOnInitialized();
 	}
 };
 
@@ -231,7 +332,7 @@ class UModularUITestTab : public UModularTabButton
 };
 
 
-/** A list of two tabs. */
+/** A list of tabs. No key changes them until a test says so. */
 UCLASS(NotBlueprintable, HideDropdown)
 class UModularUITestTabList : public UModularTabListWidget
 {
@@ -240,8 +341,22 @@ class UModularUITestTabList : public UModularTabListWidget
 public:
 	UModularUITestTabList(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 	{
-		Tabs.SetNum(2);
 		TabButtonClass = UModularUITestTab::StaticClass();
+	}
+
+	void SetTabCount(int32 Count) { Tabs.SetNum(Count); }
+
+	/** The keys for the next tab and the previous one, of Common UI's own kind, which works whatever the project's settings say. */
+	void SetTabKeys(const FKey& Next, const FKey& Previous)
+	{
+		UDataTable* Rows = NewObject<UDataTable>(this);
+		Rows->RowStruct = FModularUITestActionRow::StaticStruct();
+		Rows->AddRow(TEXT("Next"), FModularUITestActionRow(Next));
+		Rows->AddRow(TEXT("Previous"), FModularUITestActionRow(Previous));
+		NextTabInputActionData.DataTable = Rows;
+		NextTabInputActionData.RowName = TEXT("Next");
+		PreviousTabInputActionData.DataTable = Rows;
+		PreviousTabInputActionData.RowName = TEXT("Previous");
 	}
 
 protected:
@@ -304,21 +419,37 @@ public:
 	/** What its Blueprint does on On Closed, the next time only. */
 	TFunction<void()> DoOnClosed;
 
+	/** Lays out each menu that's made while it's set, which has its buttons and its line by then. */
+	static inline TFunction<void(UModularUITestMenu&)> LayOut;
+
 	/** The line it shows. */
 	FString GetDescription() const { return DescriptionText->GetText().ToString(); }
 
-	/** Puts each of its buttons on a page of its own, with tabs to change between them. The first page is open. */
-	UModularTabListWidget& AddTabs()
+	/** One more button, for a page. */
+	UModularUITestButton& MakeButton() { return *WidgetTree->ConstructWidget<UModularUITestButton>(); }
+
+	/** Gives it a page for each list of buttons, and a tab for each page, named as every menu knows them. In Lay Out, as its designer does. */
+	UModularUITestTabList& AddTabs(const TArray<TArray<UWidget*>>& Buttons)
 	{
 		UPanelWidget& Entries = *First->GetParent();
-		Entries.AddChild(&GetPages());
-		Pages->AddChild(First);
-		Pages->AddChild(Second);
-		UModularUITestTabList* TabList = WidgetTree->ConstructWidget<UModularUITestTabList>();
+		UModularUITestTabList* Tabs = WidgetTree->ConstructWidget<UModularUITestTabList>();
+		Tabs->SetTabCount(Buttons.Num());
+		TabList = Tabs;
 		Entries.AddChild(TabList);
-		TabList->SetLinkedSwitcher(Pages);
-		return *TabList;
+		Entries.AddChild(&GetPages());
+		for (const TArray<UWidget*>& OnPage : Buttons)
+		{
+			UVerticalBox* Page = WidgetTree->ConstructWidget<UVerticalBox>();
+			for (UWidget* Button : OnPage)
+			{
+				Page->AddChild(Button);
+			}
+			Pages->AddChild(Page);
+		}
+		return *Tabs;
 	}
+
+	UModularTabListWidget& GetTabs() const { return *TabList; }
 
 	/** Puts a page on it, beside its buttons, which is a widget of its own with two more. The first one added is open. */
 	UModularUITestMenu& AddPage()
@@ -341,7 +472,7 @@ public:
 		return *CloseAnimation;
 	}
 
-	UModularPageSwitcher& GetPages()
+	UCommonAnimatedSwitcher& GetPages()
 	{
 		if (!Pages)
 		{
@@ -355,9 +486,6 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UModularUITestButton> Second;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UModularPageSwitcher> Pages;
 
 	FModularUITestEvents Events;
 
@@ -380,6 +508,10 @@ protected:
 		Second = AddButton(*Entries, INVTEXT("Does the second thing."));
 		DescriptionText = WidgetTree->ConstructWidget<UTextBlock>();
 		Entries->AddChildToVerticalBox(DescriptionText);
+		if (LayOut)
+		{
+			LayOut(*this);
+		}
 
 		Super::NativeOnInitialized();
 	}
@@ -395,21 +527,121 @@ private:
 };
 
 
-/** A question with its two answers. */
+/** The buttons a player sees in a panel with a question's answers, in their order. */
+inline TArray<UModularUITestButton*> FindModularUITestAnswers(const UPanelWidget& Panel)
+{
+	TArray<UModularUITestButton*> Shown;
+	for (UWidget* Child : Panel.GetAllChildren())
+	{
+		if (Child->IsVisible())
+		{
+			Shown.Add(CastChecked<UModularUITestButton>(Child));
+		}
+	}
+	return Shown;
+}
+
+
+/** A question with its two answers, and a place for more. */
 UCLASS(NotBlueprintable, HideDropdown)
 class UModularUITestPrompt : public UModularPromptWidget
 {
 	GENERATED_BODY()
 
+public:
+	UModularUITestPrompt(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+	{
+		AnswerButtonClass = UModularUITestButton::StaticClass();
+	}
+
+	TArray<UModularUITestButton*> GetAnswers() const { return FindModularUITestAnswers(*AnswerPanel); }
+
+	/** Whether it keeps a left-click on one of its answers from it. */
+	bool KeepsClickFrom(const UWidget& Answer) const { return KeepsPressFromContent(MakeMouseEvent(Answer, 0.0, EKeys::LeftMouseButton)); }
+
+	/** Presses the left mouse button on one of its answers. Whether it keeps the press from it. */
+	bool KeepsPressOn(const UWidget& Answer)
+	{
+		return NativeOnPreviewMouseButtonDown(GetCachedGeometry(), MakeMouseEvent(Answer, 0.0, EKeys::LeftMouseButton)).IsEventHandled();
+	}
+
+	/** Moves the mouse over one of its answers, from left to right. */
+	void PointAt(const UWidget& Answer)
+	{
+		for (const double Right : { -3.0, 3.0 })
+		{
+			NativeOnMouseMove(GetCachedGeometry(), MakeMouseEvent(Answer, Right, FKey()));
+		}
+	}
+
 protected:
 	virtual void NativeOnInitialized() override
 	{
-		UHorizontalBox* Answers = WidgetTree->ConstructWidget<UHorizontalBox>();
-		WidgetTree->RootWidget = Answers;
+		AnswerPanel = WidgetTree->ConstructWidget<UHorizontalBox>();
+		WidgetTree->RootWidget = AnswerPanel;
 		ConfirmButton = WidgetTree->ConstructWidget<UModularUITestButton>();
 		CancelButton = WidgetTree->ConstructWidget<UModularUITestButton>();
-		Answers->AddChild(ConfirmButton);
-		Answers->AddChild(CancelButton);
+		AnswerPanel->AddChild(ConfirmButton);
+		AnswerPanel->AddChild(CancelButton);
+		Super::NativeOnInitialized();
+	}
+
+	/** The answer under the mouse. Slate only looks for it in real windows. */
+	virtual UWidget* FindPointerTarget(const FPointerEvent& MouseEvent) const override
+	{
+		for (UModularUITestButton* Answer : GetAnswers())
+		{
+			if (Answer->GetCachedGeometry().IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+			{
+				return Answer;
+			}
+		}
+		return nullptr;
+	}
+
+private:
+	/** An event of the mouse, so many pixels to the right of an answer's middle. */
+	static FPointerEvent MakeMouseEvent(const UWidget& Answer, double Right, const FKey& Button)
+	{
+		// The event only points at the buttons that are down.
+		static const TSet<FKey> NoneDown;
+		const FVector2D At = FVector2D(Answer.GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2D(0.5, 0.5))) + FVector2D(Right, 0.0);
+		return FPointerEvent(/*UserIndex*/ 0u, FSlateApplicationBase::CursorPointerIndex, At, At, NoneDown, Button, /*WheelDelta*/ 0.0f, FModifierKeysState());
+	}
+};
+
+
+/** A context menu that asks in place of its entries, with two answers and a place for more. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestContextMenu : public UModularContextMenuWidget
+{
+	GENERATED_BODY()
+
+public:
+	UModularUITestContextMenu(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+	{
+		EntryButtonClass = UModularUITestButton::StaticClass();
+		AnswerButtonClass = UModularUITestButton::StaticClass();
+		OpenTransition.Duration = 0.0f;
+	}
+
+	TArray<UModularUITestButton*> GetAnswers() const { return FindModularUITestAnswers(*AnswerPanel); }
+
+protected:
+	virtual void NativeOnInitialized() override
+	{
+		UVerticalBox* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
+		WidgetTree->RootWidget = Panel;
+		MenuPanel = Panel;
+		EntryPanel = WidgetTree->ConstructWidget<UVerticalBox>();
+		AnswerPanel = WidgetTree->ConstructWidget<UVerticalBox>();
+		PromptPanel = AnswerPanel;
+		ConfirmButton = WidgetTree->ConstructWidget<UModularUITestButton>();
+		CancelButton = WidgetTree->ConstructWidget<UModularUITestButton>();
+		AnswerPanel->AddChild(ConfirmButton);
+		AnswerPanel->AddChild(CancelButton);
+		Panel->AddChild(EntryPanel);
+		Panel->AddChild(AnswerPanel);
 		Super::NativeOnInitialized();
 	}
 };
@@ -422,8 +654,20 @@ class UModularUITestAsker : public UObject
 	GENERATED_BODY()
 
 public:
+	/** From a dialog. */
 	UFUNCTION()
-	void HearAnswer(bool bConfirmed, int32 Count) { Events.Add(bConfirmed ? TEXT("Yes") : TEXT("No")); }
+	void HearAnswer(bool bConfirmed, int32 Count, FName Answer) { Events.Add((bConfirmed ? TEXT("Yes ") : TEXT("No ")) + Answer.ToString()); }
+
+	/** From the two pins of the node that asks. */
+	UFUNCTION()
+	void HearConfirmed(int32 Count, FName Answer) { HearAnswer(true, Count, Answer); }
+
+	UFUNCTION()
+	void HearCancelled(int32 Count, FName Answer) { HearAnswer(false, Count, Answer); }
+
+	/** From a context menu, about one of its entries. */
+	UFUNCTION()
+	void HearEntry(FName EntryId, int32 Count, FName Answer) { Events.Add(EntryId.ToString() + TEXT(" ") + Answer.ToString()); }
 
 	FModularUITestEvents Events;
 };

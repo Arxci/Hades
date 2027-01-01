@@ -93,6 +93,45 @@ void FModularPromptSpec::Define()
 		});
 	});
 
+	Describe("A question that lists its answers where there's no place for them", [this]()
+	{
+		It("asks with a yes and a no, which say what they give, and says in the log what's missing", [this]()
+		{
+			FModularPromptRequest Request;
+			Request.Answers = { { TEXT("Save"), INVTEXT("Save and quit") }, { TEXT("Quit"), INVTEXT("Quit") }, { TEXT("Stay"), INVTEXT("Cancel") } };
+			AddExpectedMessagePlain(TEXT("Give it an Answer Panel and an Answer Button Class"), ELogVerbosity::Warning);
+			View.Show(Request);
+			TestAnswers(TEXT("With three answers"), TEXT("Save and quit"), TEXT("Cancel"));
+			TestEqual(TEXT("A yes gives"), View.GetAnswerName(View.GetConfirmAnswer()).ToString(), TEXT("Save"));
+			TestEqual(TEXT("A no gives"), View.GetAnswerName(View.GetCancelAnswer()).ToString(), TEXT("Stay"));
+
+			Ask(INVTEXT("Sure?"), FText(), FText(), FText());
+			TestAnswers(TEXT("The next question, which lists none"), TEXT("Yes"), TEXT("No"));
+			TestEqual(TEXT("A yes to it gives"), View.GetAnswerName(View.GetConfirmAnswer()).ToString(), TEXT("Confirm"));
+			TestEqual(TEXT("A no to it gives"), View.GetAnswerName(View.GetCancelAnswer()).ToString(), TEXT("Cancel"));
+		});
+	});
+
+	Describe("A question whose answers can't be told apart", [this]()
+	{
+		It("says so in the log, and takes the last one for Back when there's none of the name it says", [this]()
+		{
+			AddExpectedMessagePlain(TEXT("Give it an Answer Panel and an Answer Button Class"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ 0);
+			AddExpectedMessagePlain(TEXT("each answer of its question needs a Name of its own"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ 2);
+			FModularPromptRequest Request;
+			Request.Answers = { { TEXT("Save"), FText() }, { TEXT("Save"), FText() } };
+			View.Show(Request);
+			Request.Answers = { { TEXT("Save"), FText() }, { FName(), FText() } };
+			View.Show(Request);
+
+			AddExpectedMessagePlain(TEXT("has no answer Leave to count as Cancel"), ELogVerbosity::Warning);
+			Request.Answers = { { TEXT("Save"), FText() }, { TEXT("Stay"), FText() } };
+			Request.CancelAnswer = TEXT("Leave");
+			View.Show(Request);
+			TestEqual(TEXT("Back gives"), View.GetAnswerName(View.GetCancelAnswer()).ToString(), TEXT("Stay"));
+		});
+	});
+
 	Describe("The words", [this]()
 	{
 		It("take no room while a question has none", [this]()

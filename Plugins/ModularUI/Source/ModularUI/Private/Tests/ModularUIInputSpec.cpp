@@ -432,6 +432,16 @@ void FModularUIInputSpec::Define()
 			TestFalse(TEXT("Two pixels"), Wait.IsWaiting());
 		});
 
+		It("wait on while the pointer is where the engine put it, such as in the middle of the screen as the prompt opened from play", [this]()
+		{
+			FModularPromptPressWait Wait;
+			Wait.Start(FVector2D(100.0, 100.0));
+			Wait.OnPointerAt(FVector2D(640.0, 360.0), /*bAsPlaced*/ true);
+			TestTrue(TEXT("Where the engine put it"), Wait.IsWaiting());
+			Wait.OnPointerAt(FVector2D(642.0, 360.0), /*bAsPlaced*/ false);
+			TestFalse(TEXT("Once the player has moved it"), Wait.IsWaiting());
+		});
+
 		It("stay ready once the pointer has moved, even back to where it was", [this]()
 		{
 			FModularPromptPressWait Wait;

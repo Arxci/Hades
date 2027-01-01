@@ -22,6 +22,7 @@
 #include "Messages/ModularMessageSubsystem.h"
 #include "ModularUIGameplayTags.h"
 #include "ModularUIPauseSubsystem.h"
+#include "ModularUITextSubsystem.h"
 #include "WorldMarkers/ModularWorldMarkerManagerComponent.h"
 
 AHadesPlayerController::AHadesPlayerController()
@@ -166,10 +167,12 @@ void AHadesPlayerController::FollowSettings()
 {
 	const UHadesPlayerSettings* Settings = UHadesPlayerSettings::Get(GetLocalPlayer());
 	UModularMessageSubsystem* Messages = UModularMessageSubsystem::GetForPlayer(this);
-	if (Settings && Messages)
+	UModularUITextSubsystem* Texts = UModularUITextSubsystem::GetForPlayer(this);
+	if (Settings && Messages && Texts)
 	{
 		HintComponent->SetHintsShown(Settings->GetShowHints());
 		Messages->SetMessageTime(Settings->GetMessageTime());
+		Texts->SetTextScale(Settings->GetTextSize());
 	}
 }
 

@@ -24,7 +24,7 @@ A number in brackets, such as [3] or [P3], is a source in section 12. **My pick*
 
 | Area | Status |
 |---|---|
-| Settings that work today | Eleven, and Hold or Toggle for Aim, Run and Crouch. Until there is a menu, console commands change them (section 7). |
+| Settings that work today | Twelve, and Hold or Toggle for Aim, Run and Crouch. Until there is a menu, console commands change them (section 7). |
 | Saving | Works. Every change is saved by itself, one second after the last one. In the editor the file is `Saved/SaveGames/PlayerSettings.sav`, beside the `.uproject`, and what you set in one test is still set in the next. `Hades.ResetSettings` brings every default back. |
 | The settings menu | The next job, with a picture first. Started: the Controls screen, `W_KeyBindings` in `Content/_/UI/Screens`, with tabs and the list of keys. Its parts are in `Content/_/UI/Options`. This guide was written without looking inside them. |
 | Everything marked New or Later in section 7 | A proposal. You decide which ones the game gets. |
@@ -206,7 +206,7 @@ What the preview shows [8]:
 
 | Setting | Choices | Description in the menu | Status |
 |---|---|---|---|
-| Text Size | **100%** to 200% in steps of 25% | Makes all text larger, in menus and on the HUD. | New |
+| Text Size | **100%** to 200% in steps of 25% | Makes all text larger, in menus and on the HUD. | Built, `Hades.TextSize` |
 | Ammo Counter | Off, **When Used**, Always | Off: Hides the ammo counter. Your inventory still shows the rounds. When Used: Shows the ammo counter when you aim, shoot or reload. Always: Keeps the ammo counter on screen while you hold a gun. | Built, `Hades.AmmoCounter` |
 | Quick Slots | Off, **When Used**, Always | Off: Hides the quick slots. Their keys still work. When Used: Shows the quick slots for a moment when you use one or find a weapon. Always: Keeps the quick slots on screen. | Built, `Hades.QuickSlots` |
 | Hints | Off, **On** | Shows tips, such as which key heals you. | Built, `Hades.Hints` |
@@ -223,6 +223,8 @@ What the preview shows [8]:
 The groups on the page: Text (Text Size, later Language and the three for subtitles and sounds), HUD (Ammo Counter, Quick Slots, Hints, Message Time), Crosshair (the last four that are built). In a survey of disabled players, larger text was wished for most [P6], so it comes first.
 
 The crosshair's color and size are settings because some players can't see a thin or a white one well [2], [14].
+
+**Text Size** makes every text larger from its own size, so a caption stays smaller than a name. Pictures and key icons keep their size, and so does everything that isn't a text. It gets into the menu together with Inspect or after it: with larger text the inventory cuts most item descriptions, and Inspect is where the player reads the whole one.
 
 **Message Time** is for players who read slowly, or who can't look at the message at once. It counts for hints, notices, pickups and objectives. How they come in and go keeps its speed. Guideline 116 asks for at least ten times the normal time [10]. The steps are my pick.
 
@@ -368,7 +370,7 @@ What I want back (names and texts, a picture to approve, or the build steps):
 
 | No. | To decide | Recommendation |
 |---|---|---|
-| 1 | Which New settings come first | Those that every player needs: Text Size, Brightness, the volumes, the three sensitivities, Invert Look, Field of View, Motion Blur, Resolution, Window Mode and Graphics |
+| 1 | Which New settings come first | Those that every player needs: Brightness, the volumes, the three sensitivities, Invert Look, Field of View, Motion Blur, Resolution, Window Mode and Graphics |
 | 2 | What the menu looks like | A mockup page first, like the one for the crosshairs. It starts from the tabs and the key list that are there already |
 | 3 | The project's folder says Options, this guide says Settings [22] | Settings in everything the player reads. The folder can keep its name |
 | 4 | Is Motion Blur off or on at first? Section 9 wants the default to be the designed look and the best one for most players. Here the two pull apart | Off. It makes some players sick [25], and PC Gamer's readers voted it the worst effect in games [P5]. It is your look, so you decide |
@@ -428,3 +430,4 @@ The Xbox guidelines have moved to docs.xbox.com. The pages below are Microsoft's
 | 2026-12-24 | The settings as they were built, and saved: Crosshair without Always, Center Dot with While Aiming in place of While Focused, Crosshair Size from 100%, Off, When Used and Always for Ammo Counter and Quick Slots, Crouch as Toggle at first, a console command for each. Every row was checked again. New texts for 10 of them, one Look Speed became three sensitivities, and rows for what had none: Brightness, the volumes, Invert Look, Resolution, Window Mode and Graphics. Gone for now: Button Holds and the Accessibility page. Section 8: new contrast numbers. Section 11: old items 1, 2 and 6 are solved. Section 12: sources that couldn't be found again were replaced, so the numbers with a P changed. |
 | 2026-12-26 | New setting: Message Time, in sections 6 and 7, and the sentence that explains why it is there. Section 5: how to write how many times as long, and the word Message. Section 7: what Hints hides. |
 | 2026-12-27 | New setting: Blood, in sections 1, 3, 5, 6 and 7, and the sentence that says why it isn't the same as Screen Effects. New texts for Screen Effects and for Quick Slots at When Used, because both do a little more now. |
+| 2026-12-30 | Text Size works, with a console command: sections 1, 7 and 11. New in section 7: what keeps its size, and that it waits for Inspect before it gets into the menu. |

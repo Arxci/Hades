@@ -568,7 +568,7 @@ void UInventoryRecipeMenuWidget::HandleRecipeEntryClicked(UInventoryRecipeMenuEn
 	const TWeakObjectPtr<ThisClass> WeakThis = this;
 	const TWeakObjectPtr<UInventoryRecipe> WeakRecipe = View.Recipe;
 	const bool bAsksHowMany = Request.Kind == EModularPromptKind::Quantity;
-	ShowPrompt(Request, [WeakThis, WeakRecipe, bAsksHowMany](bool bConfirmed, int32 Count)
+	ShowPrompt(Request, [WeakThis, WeakRecipe, bAsksHowMany](bool bConfirmed, int32 Count, FName Answer)
 	{
 		ThisClass* Menu = WeakThis.Get();
 		UInventoryRecipe* Recipe = WeakRecipe.Get();

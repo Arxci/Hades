@@ -83,9 +83,11 @@ namespace ModularUI
 	MODULARUI_API int32 FindFocusStartIndex(TConstArrayView<FFocusStartCandidate> Candidates);
 
 	/**
-	 * The first button inside Root, in designer order, that can take focus now, for a menu with no Desired Focus Target to start on: shown and
-	 * enabled, inside nothing hidden or disabled, and never a Modular Button that can't be the highlight, such as a tab. It looks inside child
-	 * user widgets' designers too, and only at the page a widget switcher shows. Null when there's none.
+	 * The first control inside Root, in designer order, that can take focus now, for a menu with no Desired Focus Target, or a page, to start on:
+	 * a button, or whatever else takes focus itself, such as a slider, a check box or a list. What's inside a widget comes before the widget, and
+	 * Root itself last. It's shown and enabled, inside nothing hidden or disabled, and never a Modular Button that can't be the highlight, such as
+	 * a tab, nor a field to type in, which would take the keys that change tabs as letters. It looks inside child user widgets' designers and
+	 * Dynamic Entry Boxes too, and only at the page a widget switcher shows. Null when there's none.
 	 */
 	MODULARUI_API UWidget* FindFirstFocusableWidget(const UWidget& Root);
 
@@ -219,10 +221,11 @@ namespace ModularUI
 	/**
 	 * Whether the pointer resting on something gives it the highlight without moving: only as a menu takes input back once a menu or dialog
 	 * over it closed (Returning), while the player points, with either Always Show Highlight setting. Focus comes back where it was, then goes
-	 * to what's under the still pointer, without a sound, as the player pointed there last; over nothing, it stays where it came back. A menu
-	 * opening, or what's on a menu changing, under a still pointer never moves the highlight.
+	 * to what's under the still pointer, without a sound, as the player pointed there last; over nothing, it stays where it came back. Never
+	 * while the cursor is still where the engine put it (As Placed), as the player hasn't pointed there. A menu opening, or what's on a menu
+	 * changing, under a still pointer never moves the highlight.
 	 */
-	MODULARUI_API bool DoesStillPointerTakeHighlight(bool bPointing, bool bReturning);
+	MODULARUI_API bool DoesStillPointerTakeHighlight(bool bPointing, bool bReturning, bool bAsPlaced);
 
 	/**
 	 * Whether Widget shows the highlight now, as Should Show Highlight says, for the player that owns it: focus is on it or on something inside

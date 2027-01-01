@@ -5,7 +5,7 @@ bool FModularNavigationState::OnPointerMoved(const FVector2D& Position, bool bMo
 	// Common UI's gamepad cursor, moved onto focus as a gamepad steps: where it lands is where the cursor rests.
 	if (!bMouseAndKeyboard)
 	{
-		CursorRest = Position;
+		RestCursorAt(Position);
 		return false;
 	}
 
@@ -14,7 +14,7 @@ bool FModularNavigationState::OnPointerMoved(const FVector2D& Position, bool bMo
 	{
 		return false;
 	}
-	CursorRest = Position;
+	RestCursorAt(Position);
 	return SetInput(EModularNavigationInput::Pointer);
 }
 
@@ -25,7 +25,7 @@ bool FModularNavigationState::OnPointerPressed(const FVector2D& Position, bool b
 	{
 		return false;
 	}
-	CursorRest = Position;
+	RestCursorAt(Position);
 	return SetInput(EModularNavigationInput::Pointer);
 }
 
@@ -35,7 +35,7 @@ bool FModularNavigationState::OnWheel(const FVector2D& Position, bool bMouseAndK
 	{
 		return false;
 	}
-	CursorRest = Position;
+	RestCursorAt(Position);
 	return SetInput(EModularNavigationInput::Pointer);
 }
 
@@ -92,6 +92,18 @@ bool FModularNavigationState::OnGamepadInputMethod()
 bool FModularNavigationState::OnViewportCapturedCursor()
 {
 	return Input == EModularNavigationInput::Keys && SetInput(EModularNavigationInput::Pointer);
+}
+
+void FModularNavigationState::OnCursorPlaced(const FVector2D& Position)
+{
+	CursorRest = Position;
+	bCursorAsPlaced = true;
+}
+
+void FModularNavigationState::RestCursorAt(const FVector2D& Position)
+{
+	bCursorAsPlaced = bCursorAsPlaced && !ModularUI::HasMouseMoved(CursorRest, Position);
+	CursorRest = Position;
 }
 
 bool FModularNavigationState::ConsumeFirstPress()

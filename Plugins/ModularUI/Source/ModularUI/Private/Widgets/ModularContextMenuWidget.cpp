@@ -178,10 +178,14 @@ void UModularContextMenuWidget::NativeOnInitialized()
 		QuantitySlider->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleQuantityChanged);
 	}
 
+	PromptView.Owner = this;
 	PromptView.TitleText = PromptTitleText;
 	PromptView.MessageText = PromptText;
 	PromptView.ConfirmButton = ConfirmButton;
 	PromptView.CancelButton = CancelButton;
+	PromptView.AnswerPanel = AnswerPanel;
+	PromptView.AnswerButtonClass = AnswerButtonClass;
+	PromptView.OnAnswerPicked = [this](int32 Answer) { HandlePromptAnswerPicked(Answer); };
 	PromptView.QuantitySlider = QuantitySlider;
 	PromptView.QuantityText = QuantityText;
 	PromptView.QuantityFormat = QuantityFormat;
@@ -343,8 +347,9 @@ UCommonButtonBase* UModularContextMenuWidget::AddEntry(const FModularMenuEntry& 
 	Button->SetIsEnabled(Entry.bEnabled);
 	Button->OnClicked().AddUObject(this, &ThisClass::HandleMadeEntryClicked, MadeEntries.Num());
 
-	// A yes or no can be asked by holding the entry instead, as Confirm Style says.
-	const bool bWantsHold = Entry.bEnabled && Entry.bAskFirst && ModularUI::ConfirmsByHold(Entry.Prompt.Kind, Entry.ConfirmStyle, ConfirmStyle);
+	// A yes or no can be asked by holding the entry instead, as Confirm Style says. A hold can't pick one of several answers.
+	const bool bWantsHold = Entry.bEnabled && Entry.bAskFirst && Entry.Prompt.Answers.IsEmpty()
+		&& ModularUI::ConfirmsByHold(Entry.Prompt.Kind, Entry.ConfirmStyle, ConfirmStyle);
 
 	FMadeEntry& Made = MadeEntries.AddDefaulted_GetRef();
 	Made.Button = Button;
@@ -399,31 +404,31 @@ void UModularContextMenuWidget::HandleMadeEntryClicked(int32 Index)
 	// An entry that confirms by being held was held to be clicked at all, so it's chosen without its question.
 	if (!Entry.bAskFirst || MadeEntries[Index].bConfirmsByHold)
 	{
-		ChooseEntry(Entry.Id, 0, Entry.bKeepsMenuOpen);
+		ChooseEntry(Entry.Id, 0, NAME_None, Entry.bKeepsMenuOpen);
 		return;
 	}
 
 	const TWeakObjectPtr<ThisClass> WeakThis = this;
 	const FName EntryId = Entry.Id;
 	const bool bKeepsMenuOpen = Entry.bKeepsMenuOpen;
-	ShowPrompt(Entry.Prompt, [WeakThis, EntryId, bKeepsMenuOpen](bool bConfirmed, int32 Count)
+	ShowPrompt(Entry.Prompt, [WeakThis, EntryId, bKeepsMenuOpen](bool bConfirmed, int32 Count, FName Answer)
 	{
 		ThisClass* Menu = WeakThis.Get();
 		if (Menu && bConfirmed)
 		{
-			Menu->ChooseEntry(EntryId, Count, bKeepsMenuOpen);
+			Menu->ChooseEntry(EntryId, Count, Answer, bKeepsMenuOpen);
 		}
 	});
 }
 
-void UModularContextMenuWidget::ChooseEntry(FName EntryId, int32 Count, bool bKeepsMenuOpen)
+void UModularContextMenuWidget::ChooseEntry(FName EntryId, int32 Count, FName Answer, bool bKeepsMenuOpen)
 {
 	// The menu closes first, so it takes no more input, and a menu opened for the entry has it at once, over what still shows of this one.
 	if (!bKeepsMenuOpen)
 	{
 		CloseMenu();
 	}
-	OnEntryChosen.Broadcast(EntryId, Count);
+	OnEntryChosen.Broadcast(EntryId, Count, Answer);
 }
 
 FText UModularContextMenuWidget::GetEntryDescription(UCommonButtonBase* Entry) const
@@ -481,7 +486,7 @@ void UModularContextMenuWidget::NativeOnDeactivated()
 	ShownEntry.Reset();
 
 	// A question still asked goes unanswered: its dialog closes with the menu, and the prompt is ready for the next opening.
-	PromptAnswer = TFunction<void(bool, int32)>();
+	PromptAnswer = nullptr;
 	if (UModularPromptWidget* Dialog = PromptDialog.Get())
 	{
 		PromptDialog.Reset();
@@ -539,9 +544,10 @@ UWidget* UModularContextMenuWidget::FindFocusTarget() const
 		{
 			return QuantitySlider.Get();
 		}
-		if (bConfirmStartsOnCancel && CancelButton && CancelButton->IsVisible())
+		UCommonButtonBase* Safe = PromptView.GetAnswerButton(PromptView.GetCancelAnswer());
+		if (bConfirmStartsOnCancel && Safe && Safe->IsVisible())
 		{
-			return CancelButton.Get();
+			return Safe;
 		}
 		if (UCommonButtonBase* First = FindFirstButtonIn(PromptPanel.Get()))
 		{
@@ -873,7 +879,8 @@ void UModularContextMenuWidget::NativeOnFocusChanging(const FWeakWidgetPath& Pre
 FReply UModularContextMenuWidget::NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	// A prompt's answers take presses once the pointer has moved.
-	PromptPressWait.OnPointerAt(FVector2D(InMouseEvent.GetScreenSpacePosition()));
+	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
+	PromptPressWait.OnPointerAt(FVector2D(InMouseEvent.GetScreenSpacePosition()), CursorSubsystem && CursorSubsystem->IsCursorAsPlaced());
 
 	// The base gives the entry the pointer moves onto focus, which highlights it. Off the entries, the last one stays highlighted, and with
 	// Always Show Highlight off, it stops showing, so its descriptions clear.
@@ -896,12 +903,7 @@ bool UModularContextMenuWidget::KeepsPressFromContent(const FPointerEvent& Mouse
 	{
 		return false;
 	}
-	const FVector2D Position(MouseEvent.GetScreenSpacePosition());
-	const auto IsOn = [&Position](const UCommonButtonBase* Button)
-	{
-		return Button && Button->IsVisible() && Button->GetCachedGeometry().IsUnderLocation(Position);
-	};
-	return IsOn(ConfirmButton) || IsOn(CancelButton);
+	return PromptView.IsOnAnswerButton(FVector2D(MouseEvent.GetScreenSpacePosition()));
 }
 
 TOptional<FVector2D> UModularContextMenuWidget::GetPointerPosition() const
@@ -1040,16 +1042,16 @@ void UModularContextMenuWidget::HandleConfirmAction()
 void UModularContextMenuWidget::K2_ShowPrompt(const FModularPromptRequest& Request)
 {
 	const TWeakObjectPtr<ThisClass> WeakThis = this;
-	ShowPrompt(Request, [WeakThis](bool bConfirmed, int32 Count)
+	ShowPrompt(Request, [WeakThis](bool bConfirmed, int32 Count, FName Answer)
 	{
 		if (ThisClass* Menu = WeakThis.Get())
 		{
-			Menu->OnPromptAnswered(bConfirmed, Count);
+			Menu->OnPromptAnswered(bConfirmed, Count, Answer);
 		}
 	});
 }
 
-void UModularContextMenuWidget::ShowPrompt(const FModularPromptRequest& Request, TFunction<void(bool bConfirmed, int32 Count)>&& OnAnswered)
+void UModularContextMenuWidget::ShowPrompt(const FModularPromptRequest& Request, TFunction<void(bool bConfirmed, int32 Count, FName Answer)>&& OnAnswered)
 {
 	if (IsClosing() || !IsActivated())
 	{
@@ -1059,7 +1061,7 @@ void UModularContextMenuWidget::ShowPrompt(const FModularPromptRequest& Request,
 	// A question still waiting goes without an answer.
 	if (bPrompting)
 	{
-		PromptAnswer = TFunction<void(bool, int32)>();
+		PromptAnswer = nullptr;
 		CancelPrompt();
 	}
 
@@ -1085,11 +1087,11 @@ void UModularContextMenuWidget::ShowPrompt(const FModularPromptRequest& Request,
 		PromptDialog = Dialog;
 
 		const TWeakObjectPtr<ThisClass> WeakThis = this;
-		Dialog->SetOnAnswered([WeakThis](bool bConfirmed, int32 Count)
+		Dialog->SetOnAnswered([WeakThis](bool bConfirmed, int32 Count, FName Answer)
 		{
 			if (ThisClass* Menu = WeakThis.Get())
 			{
-				Menu->HandleDialogAnswered(bConfirmed, Count);
+				Menu->HandleDialogAnswered(bConfirmed, Count, Answer);
 			}
 		});
 		return;
@@ -1099,14 +1101,14 @@ void UModularContextMenuWidget::ShowPrompt(const FModularPromptRequest& Request,
 		UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] %s: no layer %s to push its prompt dialog onto, so it asks here instead."), *GetPathNameSafe(this), *PromptLayer.ToString());
 	}
 
-	// Without anywhere to ask, it's as if the question were answered yes at once, with the count it would start at.
-	if (!PromptPanel || !ConfirmButton)
+	// Without anywhere to ask, it's as if the question were answered yes at once, with the count it starts at.
+	PromptView.Show(Request);
+	const int32 Yes = PromptView.GetConfirmAnswer();
+	if (!PromptPanel || !PromptView.GetAnswerButton(Yes))
 	{
-		const bool bQuantity = Request.Kind == EModularPromptKind::Quantity;
-		const int32 Count = bQuantity ? FMath::Clamp(Request.DefaultCount, FMath::Max(0, Request.MinCount), FMath::Max(Request.MinCount, Request.MaxCount)) : 0;
 		if (OnAnswered)
 		{
-			OnAnswered(true, Count);
+			OnAnswered(true, PromptView.GetCount(), PromptView.GetAnswerName(Yes));
 		}
 		return;
 	}
@@ -1114,14 +1116,13 @@ void UModularContextMenuWidget::ShowPrompt(const FModularPromptRequest& Request,
 	bPrompting = true;
 	PromptAnswer = MoveTemp(OnAnswered);
 	PromptEntry = HighlightedEntry;
-	ShowPromptHere(Request, PromptPresentation == EModularPromptPresentation::Overlay ? EModularPromptPresentation::Overlay : EModularPromptPresentation::Inline);
+	ShowPromptHere(PromptPresentation == EModularPromptPresentation::Overlay ? EModularPromptPresentation::Overlay : EModularPromptPresentation::Inline);
 }
 
-void UModularContextMenuWidget::ShowPromptHere(const FModularPromptRequest& Request, EModularPromptPresentation Presentation)
+void UModularContextMenuWidget::ShowPromptHere(EModularPromptPresentation Presentation)
 {
 	ShownPresentation = Presentation;
 	bPromptShown = true;
-	PromptView.Show(Request);
 	PromptPanel->SetVisibility(PromptPanelVisibility);
 
 	// Inline, the question takes the entries' place. Over the menu, the entries stay where they are but can't be picked meanwhile.
@@ -1215,23 +1216,25 @@ void UModularContextMenuWidget::CancelPrompt()
 		Dialog->Cancel();
 		return;
 	}
-	AnswerPrompt(false);
+	AnswerPrompt(PromptView.GetCancelAnswer());
+}
+
+void UModularContextMenuWidget::HandlePromptAnswerPicked(int32 Answer)
+{
+	if (!IsClosing() && bPromptShown)
+	{
+		AnswerPrompt(Answer);
+	}
 }
 
 void UModularContextMenuWidget::HandlePromptConfirmed()
 {
-	if (!IsClosing() && bPromptShown)
-	{
-		AnswerPrompt(true);
-	}
+	HandlePromptAnswerPicked(PromptView.GetConfirmAnswer());
 }
 
 void UModularContextMenuWidget::HandlePromptCancelled()
 {
-	if (!IsClosing() && bPromptShown)
-	{
-		AnswerPrompt(false);
-	}
+	HandlePromptAnswerPicked(PromptView.GetCancelAnswer());
 }
 
 void UModularContextMenuWidget::HandleQuantityChanged(float Value)
@@ -1239,7 +1242,7 @@ void UModularContextMenuWidget::HandleQuantityChanged(float Value)
 	PromptView.Refresh();
 }
 
-void UModularContextMenuWidget::AnswerPrompt(bool bConfirmed)
+void UModularContextMenuWidget::AnswerPrompt(int32 Answer)
 {
 	if (!bPrompting)
 	{
@@ -1247,9 +1250,11 @@ void UModularContextMenuWidget::AnswerPrompt(bool bConfirmed)
 	}
 
 	bPrompting = false;
+	const bool bConfirmed = PromptView.IsConfirmed(Answer);
 	const int32 Count = bConfirmed ? PromptView.GetCount() : 0;
-	TFunction<void(bool, int32)> Answer = MoveTemp(PromptAnswer);
-	PromptAnswer = TFunction<void(bool, int32)>();
+	const FName AnswerName = PromptView.GetAnswerName(Answer);
+	TFunction<void(bool, int32, FName)> Callback = MoveTemp(PromptAnswer);
+	PromptAnswer = nullptr;
 
 	// A no goes back to the entries at once. A yes leaves the question up while its answer runs, so a menu that closes for it goes with the
 	// question rather than with its entries coming back; one that stays open shows its entries again after.
@@ -1257,9 +1262,9 @@ void UModularContextMenuWidget::AnswerPrompt(bool bConfirmed)
 	{
 		HidePrompt();
 	}
-	if (Answer)
+	if (Callback)
 	{
-		Answer(bConfirmed, Count);
+		Callback(bConfirmed, Count, AnswerName);
 	}
 	if (bConfirmed && bPromptShown && IsActivated() && !IsClosing())
 	{
@@ -1267,7 +1272,7 @@ void UModularContextMenuWidget::AnswerPrompt(bool bConfirmed)
 	}
 }
 
-void UModularContextMenuWidget::HandleDialogAnswered(bool bConfirmed, int32 Count)
+void UModularContextMenuWidget::HandleDialogAnswered(bool bConfirmed, int32 Count, FName Answer)
 {
 	if (!bPrompting || !PromptDialog.IsValid())
 	{
@@ -1276,11 +1281,11 @@ void UModularContextMenuWidget::HandleDialogAnswered(bool bConfirmed, int32 Coun
 
 	bPrompting = false;
 	PromptDialog.Reset();
-	TFunction<void(bool, int32)> Answer = MoveTemp(PromptAnswer);
-	PromptAnswer = TFunction<void(bool, int32)>();
-	if (Answer)
+	TFunction<void(bool, int32, FName)> Callback = MoveTemp(PromptAnswer);
+	PromptAnswer = nullptr;
+	if (Callback)
 	{
-		Answer(bConfirmed, Count);
+		Callback(bConfirmed, Count, Answer);
 	}
 
 	// The dialog went, so the menu takes focus again, on the entry that asked, unless the answer closed it.

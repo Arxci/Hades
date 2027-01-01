@@ -8,12 +8,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SLeafWidget.h"
 
-#if WITH_EDITOR
-#include "Blueprint/UserWidget.h"
-#include "Editor/WidgetCompilerLog.h"
-#endif
-
 #include "Tests/ModularUITestScreen.h"
+#include "Tests/ModularUITestTypes.h"
 
 namespace
 {
@@ -43,21 +39,6 @@ namespace
 		/** Unset while it isn't drawn. */
 		mutable TOptional<float> DrawnOpacity;
 	};
-
-#if WITH_EDITOR
-	class FAutoHideTestLog : public IWidgetCompilerLog
-	{
-	public:
-		virtual ~FAutoHideTestLog() = default;
-
-		virtual TSubclassOf<UUserWidget> GetContextClass() const override { return UUserWidget::StaticClass(); }
-
-		TArray<FString> Said;
-
-	protected:
-		virtual void InternalLogMessage(TSharedRef<FTokenizedMessage>& Message) override { Said.Add(Message->ToText().ToString()); }
-	};
-#endif
 }
 
 BEGIN_DEFINE_SPEC(FModularAutoHideBoxSpec, "ModularUI.AutoHideBox", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -428,7 +409,7 @@ void FModularAutoHideBoxSpec::Define()
 
 		It("warns about a Render Opacity of 0 as it compiles", [this]()
 		{
-			FAutoHideTestLog Log;
+			FModularUITestCompilerLog Log;
 			Box->ValidateCompiledDefaults(Log);
 			TestEqual(TEXT("How many warnings with a Render Opacity of 1"), Log.Said.Num(), 0);
 

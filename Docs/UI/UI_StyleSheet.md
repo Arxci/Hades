@@ -97,7 +97,7 @@ Rules:
 - Text uses Text dim or brighter. Line and Line strong are for lines and for disabled text only.
 - A state colour never stands alone: the status also shows its word, and a low count is a small number. The one exception is the green of a full gun and of a full stack: nothing else says that they are full. The number still says how many there are, so a player who cannot see the green misses nothing they need.
 - Brush Tint stays `FFFFFF` on textures that carry their own colour.
-- Dims over the game: the cover is black at 78 percent, like the band, behind the pause menu, the quick slot menu and a question. The inventory has none, so the game stays in sight beside its panel. The panel and the footer strip are black at 90 percent.
+- Dims over the game: the cover is black at 78 percent, like the band, behind the pause menu, the quick slot menu and a question. The inventory has none, so the game stays in sight beside its panel, and what stands beside the panel lies on the band: the objective and the condition. The panel and the footer strip are black at 90 percent.
 
 ## 6. Typography
 
@@ -125,6 +125,8 @@ Fonts: `Font_Oswald` with typefaces Regular and Medium; `Font_LibreFranklin` wit
 
 All seventeen live in `/Game/_/UI/Styles/TextStyle`. Uses Drop Shadow is off in all of them (checked in the project on 2026-12-24, and in the three large ones on 2026-12-27). Capital letters are set on the text widget with Transform Policy, not in a style.
 
+Every text is a **Modular Text** from the Palette. It shows the size of its style, times the player's setting Text Size.
+
 Which style for which text:
 
 | The text | Style |
@@ -151,27 +153,27 @@ A label that sits straight on the game picture, with no dark band behind it, may
 |---|---|
 | Grid cell; gap | 96 x 96; 10 |
 | Grid, four cells across | 414 |
-| Inventory panel (`Panel`) | 510 wide, 80 from the right edge, 102 from the bottom |
+| Inventory panel (`Panel`) | 510 wide, 80 from the right edge, down to the footer strip |
 | Panel inner padding | 48, 64, 48, 0 |
-| Tab row | 44 high. The two arrows leave 202 for the letters of both names (section 10, Tabs) |
+| Tab row | At least 44 high. The two arrows leave 202 for the letters of both names (section 10, Tabs) |
 | Space above the grid; above the first rule | 24; 24 |
-| Space above item details, second rule, condition | 21 each |
-| Footer strip | 102 high. From the bottom: 22 empty, 30 prompts, 13 empty, 24 description line, 12 empty, and the line at its top |
-| Footer box | right aligned, 128 from the right, 10 from the bottom. The prompts stand in the middle of a row that is 55 high |
+| Space above and below the item details | 21 each |
+| Footer strip | 102 high, and higher with larger text: `W_MenuFooter`, section 10. From the bottom: 22 empty, 30 prompts, 13 empty, 24 description line, 12 empty, and the line at its top |
+| Footer box | right aligned, 128 from the right, 10 from the bottom. The prompts stand in the middle of a row that is at least 55 high |
 | Between footer prompts | 20 |
 | Item menu | at least 236 wide, and wider when a text needs it. Inner padding 9, rows 40 high and at least 218 wide, 8 from the item |
 | Row of the item menu | Button Padding 12, 0, 12, 0; Min Height 40 |
 | Row of the pause menu | 442 wide, 54 high, and larger when its text needs it; Button Padding 20, 0, 20, 0 |
-| Pause menu | rows 108 from the left edge, so their text stands at 128; the list's middle is 40 above the middle of the screen. 14 between the caption and the first row. Between two groups 16, a line of 1, and 16 |
+| Pause menu | rows 108 from the left edge, so their text stands at 128; the list's middle is 40 above the middle of the screen. With larger text the list starts below the objective when it needs the room. 14 between the caption and the first row. Between two groups 16, a line of 1, and 16 |
 | Objective in a menu | 128 from the left edge, 64 from the top. The text goes on in the next line at 620. The band reaches 60 past the text on the left, 72 on the right, and 14 above and below |
-| Item details | category 27 high, name 41 high pulled up 3, description 11 below the name and at least 180 high, which holds six lines |
-| Condition block | 414 x 65. In the pause menu it stands where the inventory has it: 128 from the right edge, 892 from the top |
+| Item details | category at least 27 high, name 41 high pulled up 3, description 11 below the name. It gets what is left of the column: nine lines, and with Text Size at 200% three |
+| Condition block | 414 x 65, and higher with larger text, 20 above the footer strip. In the inventory 128 from the left edge, on the band, which reaches 60 past it on the left, 72 on the right, 14 above it, and down to the footer strip. In the pause menu 128 from the right edge. Its word has at least 140, and the heartbeat gets the rest |
 | Row of a weapon | 356 wide, 40 high, and larger when its text needs it. From the left: 6 empty, the key at 30 x 30, 14 empty, the name. At the right end the rounds, at least 20 after the name, and 14 empty |
 | Quick slots on the HUD | a row for each weapon on a slot, 100 from the left edge, 120 from the bottom, level with the ammo counter. The band reaches 60 past the rows on the left, 72 on the right, and 6 above and below |
 | Ammo counter on the HUD | 193 x 50, 100 from the right edge, 120 from the bottom |
 | Messages | in section 11 |
-| Quick slot menu | its middle is 665 from the left edge and 460 from the top, half way between the edge and the inventory's panel. The weapon's picture, 15, its caption and name; 30; the four rows; 30; the sentence. The cover stops 102 above the bottom, so the footer stays bright |
-| Question | 740 wide, and as high as its words: 300 with a title, one line and two answers. Inner padding 48, 42, 48, 40. 8 between the title and the sentence, 30 between the sentence and the answers. An answer is 644 wide and 54 high. The four lines go on for 1200 to the sides, and for 700 up and down |
+| Quick slot menu | its middle is 665 from the left edge and 460 from the top, half way between the edge and the inventory's panel. The weapon's picture, 15, its caption and name; 30; the four rows; 30; the sentence. With larger text it starts below the objective behind it when it needs the room. The cover stops at the footer strip, so the prompts stay bright |
+| Question | 740 wide, and as high as its words: 300 with a title, one line and two answers, and 54 more for each further answer. Inner padding 48, 42, 48, 40. 8 between the title and the sentence, 30 between the sentence and the answers. An answer is 644 wide and at least 54 high. The four lines go on for 1200 to the sides, and for 700 up and down |
 
 Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 48, 64, and for messages 36, 56 and 88. Pick from these before adding another.
 
@@ -234,7 +236,7 @@ While a button is lit, its Highlight Style takes the place of its Style, sizes i
 |---|---|---|
 | `W_TabButton` | `BS_Button_Tab` | none. The open tab is the Selected state |
 | `W_BoundActionButton` | `BS_Button_Action` | it has no such field |
-| `W_MenuButton` by itself: the Controls screen, and the answers of `W_PromptConfirm`, whose copies have Min Height 54 | `BS_Button_Menu` | `BS_Button_Menu_Highlight` |
+| `W_MenuButton` by itself: the Controls screen. Its child `W_PromptAnswer`, with Min Height 54: the answers of `W_PromptConfirm` | `BS_Button_Menu` | `BS_Button_Menu_Highlight` |
 | rows of `W_PauseMenu` (`W_MenuButton`) | `BS_Button_Large` | `BS_Button_Large_Highlight` |
 | rows of `W_ItemMenu` (`W_MenuButton`) | `BS_Button_ContextMenu` | `BS_Button_ContextMenu_Highlight` |
 | `W_GridCell` | `BS_InventoryCell` | `BS_InventoryCell_Highlight`; Holding Style `BS_InventoryCell` |
@@ -286,7 +288,7 @@ HorizontalBox
 └ Text_ActionName         9 after the icon
 ```
 
-The row is 55 high with or without a hold: Min Height on `W_BoundActionButton`. The hold ring is your own material, `M_UI_ProgressRing`, filled through its `Progress` parameter. It is a circle centred on the icon and is not part of this style sheet's textures.
+The row is at least 55 high, with or without a hold: Min Height on `W_BoundActionButton`. The hold ring is your own material, `M_UI_ProgressRing`, filled through its `Progress` parameter. It is a circle centred on the icon and is not part of this style sheet's textures.
 
 ### The frame of a full-screen menu (`W_MenuFrame`)
 
@@ -297,7 +299,9 @@ What is around every full-screen menu: the blur and the cover over the game, the
 | Blur Strength | 0 | 5 |
 | Dim Opacity | 0 | 0.78 |
 
-A menu puts its own parts in two places of the frame: Description, the one line above the prompts, and Content, the whole screen.
+A menu puts its own parts in two places of the frame: Description, the one line above the prompts, and Content, everything above the footer strip.
+
+The strip's height is in one widget, `W_MenuFooter`: at least 102, and higher with larger text. The line above the prompts always has its room, so nothing moves when a sentence comes. The quick slot menu and the question lie over another menu and have no frame. They have a `W_MenuFooter` of their own, so their prompts and their cover match the strip behind them. A menu's own height is never typed as 102: it gets what the footer leaves.
 
 ### Objective in a menu (`W_Objective`)
 
@@ -342,7 +346,7 @@ You decided on 2026-12-26: large names on the left, in rows that are all equally
 | Row | `W_MenuButton` with `BS_Button_Large`, its text on the left. The lit one is white with black text, and has no glow |
 | Between two groups of rows | a line of `3D3D3D` |
 | Objective | top left, as in the inventory |
-| Condition | bottom right, where the inventory has it |
+| Condition | bottom right, as high as in the inventory, which has it at the bottom left |
 | What the lit row does | one short sentence in the footer: `Back to the game.` |
 
 The order of the rows, also for the ones to come: Resume, Load, Restart; Settings, Controls; Quit to Main Menu, Quit to Desktop. Resume is lit first. After the last row comes the first one again. Quit to Main Menu stays hidden until Main Menu Level on `W_PauseMenu` names a level.
@@ -359,9 +363,11 @@ The box is black, on the cover. Its four lines go on past the corners and fade o
 |---|---|---|---|
 | Title | What will happen, in the words of the row that asks | `Quit to desktop?` | `Are you sure?` |
 | Sentence | What it costs the player. If it costs nothing, there is no sentence, and its place is gone | `You'll start from the beginning next time.` | `Please confirm.` |
-| Answers | The first one does it, and says what it does. The last one is `Cancel` | `Quit to Desktop`, `Cancel` | `Yes`, `No` |
+| Answers | The first one does it, and says what it does. The last one is `Cancel` | `Quit to Desktop`, `Cancel`. Or `Save and Quit`, `Quit Without Saving`, `Cancel` | `Yes`, `No` |
 
 `Cancel` is lit first, so a key that was pressed by mistake changes nothing. The keys for back mean `Cancel`, too. A click beside the box does nothing.
+
+With any number of answers, the last one is lit first, and back means it. A question that doesn't end with `Cancel` can name another one for both. How to ask one is in `Plugins/ModularUI/README.md`, section 7.
 
 ### Low health
 
@@ -462,7 +468,7 @@ Basis: the sizes are measured in your photo of the RE2 remake. The font sizes ar
 
 ### Item descriptions (`W_ItemDetails` > `DescriptionText`)
 
-The box is 414 wide and at least 180 high: six lines of `TS_Description`. The text keeps its size and finds its own breaks. A seventh line makes the box higher and moves the rule and the condition block down, so the condition no longer stands where the pause menu has it.
+The box is 414 wide and gets what is left between the name and the footer strip: nine lines of `TS_Description`, seven with Text Size at 125%, five at 150%, and three at 175% and 200%. A text that is longer ends with "…" in the last line that fits. You decided on 2026-12-30: the column keeps its size, nothing in it scrolls, and Inspect shows the whole text later, at every size. So Inspect has to be there before Text Size gets into a menu (section 18).
 
 | Rule | Value |
 |---|---|
@@ -662,8 +668,8 @@ Motion is short and tied to an action. Nothing moves for decoration. The glow of
 | UI materials | `/Game/_/UI/Materials` |
 | Widgets of the HUD | `/Game/_/UI/HUD`; the HUD itself is `/Game/_/UI/W_HUDLayout` |
 | Full-screen menus | `/Game/_/UI/Screens` |
-| The question | `/Game/_/UI/Prompts` |
-| What different menus or folders share: the frame, the menu button, the keys, the footer prompt, the tabs, the lights, the condition, the objective in a menu, the rounds in a weapon's row | `/Game/_/UI/Foundation` |
+| The question and its answers | `/Game/_/UI/Prompts` |
+| What different menus or folders share: the frame, its footer, the menu button, the keys, the footer prompt, the tabs, the lights, the condition, the objective in a menu, the rounds in a weapon's row | `/Game/_/UI/Foundation` |
 | What the inventory and the item box are made of | `/Game/_/UI/Inventory`, with the folders `Grid`, `List`, `Stat` and `QuickSlotMenu` |
 | What the Controls screen is made of, and later the settings menu | `/Game/_/UI/Options` |
 | What marks a thing in the world, such as one to pick up | `/Game/_/UI/WorldMarkers` |
@@ -693,6 +699,8 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 9. A new input icon is a texture, a line in `InputIcons.csv` and a run of the script. Rows are not typed into the controller data by hand, so the list and the engine cannot drift apart.
 10. A line of 1 pixel is a **Modular Line** from the Palette, never an Image: a small screen can lose an Image that thin.
 11. A row or a box with text in it gets a least size (Min Desired Height), not a fixed one (Height Override), so larger text and longer words fit.
+12. A text is a **Modular Text** from the Palette, never a Common Text or a Text: only a Modular Text grows with the player's setting Text Size.
+13. A new menu is looked at with the largest text, too: `Hades.TextSize 2` in the console, and `Hades.TextSize 1` for the usual one. Nothing is cut off without "…", lies on other words, or leaves the screen.
 
 ## 16. Engine behaviour this relies on
 
@@ -704,6 +712,8 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 | A quick slot and a menu entry are as big as the biggest thing inside them; their highlight is hidden, not collapsed, so it still takes room | checked in the project's code |
 | A part that is centred moves by the whole of its Padding, not by half of it: 80 at the bottom puts it 80 higher | checked in the code of Unreal 5.7.4 on 2026-12-27 |
 | When the parts of a widget are replaced by new ones, the old ones are deleted first, then Compile and Ctrl + S, and only then come the new ones. Otherwise Unreal can bring an old part back over a new one of the same name while it saves | checked in Unreal 5.7.4 on 2026-12-27 |
+| A text ends with "…" in the last line that fits when its Overflow Policy is Multi-line Ellipsis, and the Size Box around it has Clipping at Clip to Bounds | checked in the game on 2026-12-30 |
+| A Size Box with a collapsed part in it is 0 high, whatever its least height. So the room for the objective is a Spacer beside it in an Overlay | checked in the game on 2026-12-30 |
 | Both edges of an Image are rounded to whole pixels. On a screen smaller than 1920 x 1080, both edges of a line can land on the same pixel, and then it is not drawn. A Modular Line keeps one pixel | checked in Unreal 5.7.4 on 2026-12-27, at eight sizes |
 | A Box brush keeps its corners and stretches the middle; the Margin is a fraction of the texture | from memory, and it matched your screenshots |
 | Picking an image fills in Image Size | from memory |
@@ -737,9 +747,8 @@ Anything fixed that you must not change:
 
 | Item | Note |
 |---|---|
-| Text size on a TV or console | Sentences are 20 and captions 18. That meets the PC figure of guideline 101 and not the console figure of 26. Decide before a TV or console build; a text size option is the usual answer. |
-| Messages with larger text | Their bands grow with the text, but their places stay. Look at all four kinds together at 200 percent, once the setting Text Size is built. |
-| Menus with larger text | The rows of the weapons and of the pause menu grow with their text. The question stays 740 wide and gets higher. The footer strip does not grow: at 200 percent, its sentence runs into the prompts below it (seen in a picture). Look at all of them, once the setting Text Size is built. |
+| Text size on a TV or console | Sentences are 20 and captions 18. That meets the PC figure of guideline 101 and not the console figure of 26. With Text Size at 150% every text meets it. Decide before a TV or console build whether that is the default there. |
+| Inspect | It has to be there before Text Size gets into a menu: with larger text the inventory cuts most descriptions, and Inspect is where the player reads the whole one. Its key has to stand in the footer. |
 | Thin lines that are still Images | `Line` in `W_ObjectiveFeed`, `HeaderRule` in `W_Panel`, `HeaderRule` and `FooterRule` in `W_ItemBoxScreen`. The first one is missing at 1366 x 768 and at 1280 x 800. They become Modular Lines when these widgets are worked on. |
 | Low count in red | `E0554F` on `1E1E1E`, on a filled tile, is 4.4 to 1, just under 4.5. On a band in front of a pure white wall, it is 3.1 to 1. For the ammo counter's large number, 3 to 1 is enough. For the small one in a weapon's row it is not, but the ammo counter shows the same number. |
 | Captions in front of a bright wall | On a band or the cover, `868686` is 3.2 to 1 in front of a pure white wall, and 3.6 in front of the brightest wall in your test level (measured). For a small text, 4.5 would be right. Those texts are only captions and the word Empty. |
@@ -748,7 +757,7 @@ Anything fixed that you must not change:
 | Greyed look for a menu action that cannot run | Not built. Needs a second row widget and two button styles. |
 | Glow on a highlighted empty cell | Not built. Needs a small change to the grid's code. |
 | Cells while an item is held, placement preview | Not designed. Holding Style is the normal style, so nothing shows it yet. |
-| The Controls screen and the item box | They do not use the frame `W_MenuFrame` yet. |
+| The Controls screen and the item box | They do not use the frame `W_MenuFrame` yet, and have no room for larger text: at 200%, a long description in the item box leaves the screen. |
 | Quit to Main Menu | It is in the pause menu, but hidden, until there is a main menu. |
 | Low health on an HDR screen | Not looked at. Its colours are made for a normal screen. |
 | Box textures at 4K | Made for 1080p; slightly soft when doubled. |
@@ -776,3 +785,4 @@ Anything fixed that you must not change:
 | 2026-12-27 | Low health, quick slots, shortcut menu, pause menu and question designed anew, to match the inventory. Section 10: a part for each of them, for the frame that full-screen menus share, and for the objective in a menu. Your decision of 2026-12-22 on the quick slots no longer counts. Sections 3 to 9: the cover, the joint, three text styles, the button styles of the menus, the new sizes and textures. Section 13: their motion. Sections 3, 15 and 16: a line of 1 pixel is a Modular Line, and a row grows with its text. Section 18: three items are done, six are new. Also corrected, because the project no longer had it that way: the marks on a tile, the highlighted cell, the footer's sizes, two hints that were never made, and the button styles of the menus that were missing. |
 | 2026-12-29 | Round 2 of the UI review. Sections 7 and 10: an item description has room for six lines, so a translation fits, with new limits for its length, and the condition block stands 60 lower. The item menu grows with its text, and a click beside it closes it. How long the names of the tabs may be, and where an objective in a menu breaks. Corrected, because the game has it that way: the least height of a tab, the pulse of what is lit, and what the D-pad does in the shortcut menu. The other way round, the game now does what this file says for the page change, the shotgun's snap and `9mm Rounds x10`. Sections 5, 8 and 10, and rule 7: the icons of the item menu come from your Figma file, at 1x because of their thin lines, and on the lit row they keep their own colors. |
 | 2026-12-30 | Round 4 of the UI review: names and folders. The shortcut menu is called quick slot menu, as the player reads Quick Slot everywhere. Section 14: which folder a widget lies in, the three folders that were missing, and how a widget is named. Section 10: one light with a child for tiles and one for rows, one row of tabs for every menu, and the footer prompt without its empty box. Section 13: the two other lights that pulse as fast. Section 16: where an animation ends. |
+| 2026-12-30 | Round 5 of the UI review: room for larger text, and questions with more than two answers. Every text is a Modular Text and grows with the setting Text Size: sections 6 and 15. The footer strip grows with its texts, everything above it goes by it, and `W_MenuFooter` is the one place for its height: sections 7 and 10. Your decisions: the inventory's condition stands at the bottom left, and an item's description gets the rest of the column and ends with "…" where that isn't enough: sections 5, 7 and 10. The question has as many answers as it needs, each a `W_PromptAnswer`: sections 7, 9 and 10. Section 16: how a text is cut, and the room for a part that isn't there. Section 18: the messages and the menus were looked at with larger text, so two items are gone, and Inspect is new. |

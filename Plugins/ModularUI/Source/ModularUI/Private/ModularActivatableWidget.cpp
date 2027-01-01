@@ -2,6 +2,7 @@
 
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
+#include "CommonAnimatedSwitcher.h"
 #include "CommonButtonBase.h"
 #include "CommonUITypes.h"
 #include "Components/TextBlock.h"
@@ -39,6 +40,7 @@
 #include "ModularUIPauseSubsystem.h"
 #include "ModularUISettings.h"
 #include "Widgets/ModularButton.h"
+#include "Widgets/ModularTabListWidget.h"
 
 #define LOCTEXT_NAMESPACE "ModularActivatableWidget"
 
@@ -197,13 +199,25 @@ void UModularActivatableWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bl
 		}
 	}
 
-	// Only menus need somewhere for gamepad focus to start, and a menu without one starts on its first button. Subclasses in C++, such as
+	// Unreal only tells of a part of the wrong class when it's a variable, which a Widget Switcher isn't unless its author ticks it.
+	const UWidget* TabsPart = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularActivatableWidget, TabList));
+	const UWidget* PagesPart = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularActivatableWidget, Pages));
+	const bool bWrongTabs = TabsPart && !TabsPart->IsA<UModularTabListWidget>();
+	const bool bWrongPages = PagesPart && !PagesPart->IsA<UCommonAnimatedSwitcher>();
+	if (TabsPart && PagesPart && (bWrongTabs || bWrongPages))
+	{
+		const UWidget* Wrong = bWrongTabs ? TabsPart : PagesPart;
+		CompileLog.Warning(FText::Format(LOCTEXT("WrongPagesPart", "{0} is a {1}, so TabList's tabs don't open Pages' pages. TabList has to be a Modular Tab List, and Pages a Modular Page Switcher, or another Common Animated Switcher. Replace {0}, or give it another name if it's something else."),
+			FText::FromName(Wrong->GetFName()), Wrong->GetClass()->GetDisplayNameText()));
+	}
+
+	// Only menus need somewhere for gamepad focus to start, and a menu without one starts on its first control. Subclasses in C++, such as
 	// context menus, usually find it themselves.
 	if (InputConfig != EModularUIInputMode::Menu || GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularActivatableWidget, BP_GetDesiredFocusTarget)))
 	{
 		return;
 	}
-	CompileLog.Note(LOCTEXT("NoFocusTarget", "Get Desired Focus Target isn't implemented, so the keys and a gamepad start on this menu's first button, in the designer's order, looking inside the user widgets on it too. Implement it to start somewhere else. If its C++ parent finds a start of its own, that one is used."));
+	CompileLog.Note(LOCTEXT("NoFocusTarget", "Get Desired Focus Target isn't implemented, so the keys and a gamepad start on this menu's first button, slider or other control, in the designer's order, looking inside the user widgets on it too. Implement it to start somewhere else. If its C++ parent finds a start of its own, that one is used."));
 }
 
 void UModularActivatableWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
@@ -294,6 +308,15 @@ void UModularActivatableWidget::NativeOnInitialized()
 
 void UModularActivatableWidget::NativeConstruct()
 {
+	// The tab list is built by now, so it makes its tabs as it's linked: before Event Construct, and before anything opens this widget or a page of
+	// it. Unreal binds a part that isn't a variable by its name alone, whatever its class, so both are asked what they are.
+	UModularTabListWidget* Tabs = Cast<UModularTabListWidget>(static_cast<UObject*>(TabList.Get()));
+	UCommonAnimatedSwitcher* TabPages = Cast<UCommonAnimatedSwitcher>(static_cast<UObject*>(Pages.Get()));
+	if (Tabs && TabPages && !Tabs->GetLinkedSwitcher())
+	{
+		Tabs->SetLinkedSwitcher(TabPages);
+	}
+
 	Super::NativeConstruct();
 
 	// Back on screen while it's open: its input is guarded again.
@@ -462,7 +485,7 @@ void UModularActivatableWidget::NativeOnActivated()
 	bLostInput = bUncovered;
 
 	// Back where focus was before it was covered, once that's drawn: Common UI gives focus there too, as Find Focus Target answers with it,
-	// but before it may be drawn. Opening afresh, a menu without a Desired Focus Target starts on its first button, unless something has focus
+	// but before it may be drawn. Opening afresh, a menu without a Desired Focus Target starts on its first control, unless something has focus
 	// on it by then.
 	if (bUncovered)
 	{
@@ -584,7 +607,7 @@ UWidget* UModularActivatableWidget::GetFocusReturnTarget() const
 		return Target;
 	}
 
-	// A menu that names no start starts on its first button. Never a widget the game takes input through too, such as a HUD, whose buttons
+	// A menu that names no start starts on its first control. Never a widget the game takes input through too, such as a HUD, whose buttons
 	// must not take focus from play.
 	return InputConfig == EModularUIInputMode::Menu ? ModularUI::FindFirstFocusableWidget(*this) : nullptr;
 }
@@ -616,6 +639,49 @@ UWidget* UModularActivatableWidget::FindFocusTarget() const
 		return Remembered;
 	}
 	return GetBlueprintFocusTarget();
+}
+
+void UModularActivatableWidget::StartOnPage(UWidget& Page)
+{
+	// Slate leaves focus on a page that's no longer shown, and goes on sending it the keys.
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	const ModularUI::EFocusPlace Place = ModularUI::GetFocusPlace(*this, LocalPlayer);
+	const bool bHasPlayer = Place == ModularUI::EFocusPlace::InsideWidget || (IsMenuNow() && IsFocusLostIn(Place));
+	if (!bHasPlayer || !IsActivated() || bClosing || !IsTakingInput()
+		|| ModularUI::GetFocusPlace(Page, LocalPlayer) == ModularUI::EFocusPlace::InsideWidget)
+	{
+		return;
+	}
+
+	UWidget* Start = ModularUI::FindFirstFocusableWidget(Page);
+	if (!Start)
+	{
+		if (ModularUI::FindFocusedWidgetIn(*this, LocalPlayer))
+		{
+			return;
+		}
+		Start = ModularUI::FindFirstFocusableWidget(*this);
+	}
+	if (Start)
+	{
+		Start->SetFocus();
+		return;
+	}
+
+	// It takes focus itself, or what it's on does when it can't.
+	if (const TSharedPtr<FSlateUser> SlateUser = GetOwningLocalPlayer()->GetSlateUser())
+	{
+		FSlateApplication::Get().SetUserFocus(static_cast<uint32>(SlateUser->GetUserIndex()), GetCachedWidget(), EFocusCause::SetDirectly);
+	}
+}
+
+void UModularActivatableWidget::ForgetHiddenHighlight()
+{
+	const UWidget* Described = Cast<UWidget>(HighlightedSource.Get());
+	if (Described && !ModularUI::IsWidgetDrawn(*Described))
+	{
+		ClearHighlightedDescription(Described, /*bEvenIfKept*/ true);
+	}
 }
 
 TOptional<UWidget*> UModularActivatableWidget::GetFocusKeptThroughInputChange() const
@@ -969,7 +1035,7 @@ void UModularActivatableWidget::MoveHighlightToStillPointerWhenDrawn()
 	StillPointerHandle = FTSTicker::FDelegateHandle();
 
 	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
-	if (!CursorSubsystem || !ModularUI::DoesStillPointerTakeHighlight(CursorSubsystem->IsPointing(), /*bReturning*/ true))
+	if (!CursorSubsystem || !ModularUI::DoesStillPointerTakeHighlight(CursorSubsystem->IsPointing(), /*bReturning*/ true, CursorSubsystem->IsCursorAsPlaced()))
 	{
 		return;
 	}
@@ -992,7 +1058,7 @@ void UModularActivatableWidget::MoveHighlightToStillPointerWhenDrawn()
 		UModularUICursorSubsystem* CursorSubsystemNow = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
 		const bool bMenuTakingInput = IsActivated() && !bClosing && IsMenuNow() && IsTakingInput() && !LeavesFocusToEnclosing();
 		if (!bTimedOut && CursorSubsystemNow && bMenuTakingInput
-			&& ModularUI::DoesStillPointerTakeHighlight(CursorSubsystemNow->IsPointing(), /*bReturning*/ true))
+			&& ModularUI::DoesStillPointerTakeHighlight(CursorSubsystemNow->IsPointing(), /*bReturning*/ true, CursorSubsystemNow->IsCursorAsPlaced()))
 		{
 			CursorSubsystemNow->MoveHighlightToStillPointer();
 		}
@@ -1395,9 +1461,9 @@ void UModularActivatableWidget::FinishClosing(bool bOpensAgain)
 	// what was to happen after it, unless its level is going.
 	const TFunction<void()> AfterClose = MoveTemp(AfterClosing);
 	AfterClosing = TFunction<void()>();
-	const TArray<TWeakObjectPtr<UModularActivatableWidget>> Pages = MoveTemp(ClosingPages);
+	const TArray<TWeakObjectPtr<UModularActivatableWidget>> ClosedPages = MoveTemp(ClosingPages);
 	ClosingPages.Reset();
-	for (const TWeakObjectPtr<UModularActivatableWidget>& Page : Pages)
+	for (const TWeakObjectPtr<UModularActivatableWidget>& Page : ClosedPages)
 	{
 		if (UModularActivatableWidget* Closed = Page.Get())
 		{
@@ -1520,16 +1586,18 @@ FReply UModularActivatableWidget::NativeOnMouseMove(const FGeometry& InGeometry,
 
 void UModularActivatableWidget::MoveHighlightToPointer(const FPointerEvent& MouseEvent)
 {
-	// Only a real move: content appearing or going under a still pointer, and the moves Slate makes up then, never take the highlight. Nor
-	// a move with a mouse button held, such as dragging a slider or a scroll bar across buttons, or a press sliding off the button it began
-	// on: that's a gesture, not the player pointing at something new. The one exception is the Modular UI Cursor Subsystem's Move Highlight
-	// To Still Pointer, as a menu takes input back: the still pointer takes the highlight then, a button held or not.
+	// Only a real move of the player's: content appearing or going under a still pointer, and the moves Slate makes up then, never take the
+	// highlight, and neither does what lies where the engine puts the cursor as the menu opens from play. Nor a move with a mouse button held,
+	// such as dragging a slider or a scroll bar across buttons, or a press sliding off the button it began on: that's a gesture, not the player
+	// pointing at something new. The one exception is the Modular UI Cursor Subsystem's Move Highlight To Still Pointer, as a menu takes input
+	// back: the still pointer takes the highlight then, a button held or not.
 	ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
 	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(LocalPlayer);
 	const bool bStillPointer = CursorSubsystem && CursorSubsystem->IsMovingHighlightToStillPointer();
 	const bool bButtonHeld = MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton)
 		|| MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
-	const bool bPointed = bStillPointer || (!bButtonHeld && !FVector2D(MouseEvent.GetCursorDelta()).IsNearlyZero());
+	const bool bMoved = !FVector2D(MouseEvent.GetCursorDelta()).IsNearlyZero() && CursorSubsystem && !CursorSubsystem->IsCursorAsPlaced();
+	const bool bPointed = bStillPointer || (!bButtonHeld && bMoved);
 	if (!IsActivated() || bClosing || !bPointed || !FSlateApplication::IsInitialized() || !TakesPointerFocus())
 	{
 		return;

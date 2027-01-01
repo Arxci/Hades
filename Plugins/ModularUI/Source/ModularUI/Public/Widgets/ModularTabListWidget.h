@@ -41,8 +41,8 @@ struct MODULARUI_API FModularTabDescriptor
 
 	/**
 	 * Where focus goes as the tab's page shows, the first time or when the widget focused last is gone: the widget with this name in the
-	 * page, in the page's own designer when it's a widget of its own. None leaves it to the page: an activatable page's desired focus
-	 * target, or nothing.
+	 * page, in the page's own designer when it's a widget of its own. None starts where an activatable page says itself, or else on the page's
+	 * first control, such as a button or a slider. A page to type on has to name its field here, as none gets focus by itself.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tab")
 	FName FocusWidget;
@@ -61,9 +61,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModularTabPageShownSignature, FNam
 
 /**
  * Common UI's tab list, set up in the designer: a Tab Button Class button in Tab Button Panel for each of Tabs, opening the page at the same
- * index in the linked switcher. Link a switcher holding the pages with Set Linked Switcher: a Modular Page Switcher, which brings each page
- * in with a quick transition of its own, or any Common Animated Switcher. The tab list's Next Tab Enhanced Input Action and Previous Tab
- * Enhanced Input Action change tabs, and each tab's Shortcut Input Action opens it directly.
+ * index in the linked switcher: a Modular Page Switcher, which brings each page in with a quick transition of its own, or any Common Animated
+ * Switcher. A Modular Activatable Widget links the two by itself when they're named TabList and Pages. Anywhere else, link them with Set Linked
+ * Switcher. The tab list's Next Tab Enhanced Input Action and Previous Tab Enhanced Input Action change tabs, and each tab's Shortcut Input
+ * Action opens it directly. Auto Listen for Input starts on here, so the first two work without anything else.
  * As a page shows again, focus goes back to where it was when the player left it, so a gamepad player picks up where they were. A Modular
  * Page Switcher says where focus was as each page is left. With another switcher, its Transition Duration keeps the old page up long enough
  * to see where focus was; without one, focus goes to the tab's Focus Widget instead.
@@ -74,6 +75,8 @@ class MODULARUI_API UModularTabListWidget : public UCommonTabListWidgetBase
 	GENERATED_BODY()
 
 public:
+	UModularTabListWidget(const FObjectInitializer& ObjectInitializer);
+
 	/** The open tab's index in Tabs, or -1. */
 	UFUNCTION(BlueprintPure, Category = "Tab List")
 	int32 GetOpenTabIndex() const;
@@ -106,6 +109,7 @@ protected:
 	//~ End UUserWidget Interface
 
 	//~ Begin UCommonTabListWidgetBase Interface
+	virtual void UpdateBindings() override;
 	virtual void HandlePreLinkedSwitcherChanged() override;
 	virtual void HandlePostLinkedSwitcherChanged() override;
 	virtual void HandleTabCreation_Implementation(FName TabId, UCommonButtonBase* TabButton) override;
@@ -124,8 +128,8 @@ protected:
 
 	/**
 	 * As a page shows, focus goes into it: where the screen the tab list is on says, for a screen that keeps where it was on a page itself,
-	 * such as an inventory screen's highlight; else back where it was when the player left that tab, or else to the tab's Focus Widget. Off,
-	 * focus is left to the pages.
+	 * such as an inventory screen's highlight; else back where it was when the player left that tab, or else where the tab's Focus Widget says.
+	 * So no press reaches the page that was left. Off, focus is left to the pages.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Tab List")
 	bool bFocusPages = true;
@@ -157,7 +161,7 @@ private:
 	/** Remembers the widget focused on the page of the tab shown now, if focus is on it. */
 	void RememberFocusOnShownTab();
 
-	/** Where focus goes as the tab's page shows: where it was left, else the tab's Focus Widget, else the page's own target. */
+	/** Where focus goes as the tab's page shows: where it was left, else the tab's Focus Widget, else the page's own target. Null for none. */
 	UWidget* FindFocusTarget(FName TabId, UWidget& Page) const;
 
 #if WITH_EDITOR
@@ -168,4 +172,7 @@ private:
 	FName ShownTabId;
 	TMap<FName, TWeakObjectPtr<UWidget>> LastFocused;
 	FTSTicker::FDelegateHandle PageShownHandle;
+
+	/** A page has been on the screen since the tab list was constructed. Until then, whichever is opened is the page the screen opens on. */
+	bool bHasShownPage = false;
 };

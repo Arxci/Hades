@@ -27,6 +27,7 @@
 #include "Messages/ModularMessageFeed.h"
 #include "Messages/ModularMessageSubsystem.h"
 #include "ModularUIGameplayTags.h"
+#include "ModularUITextSubsystem.h"
 #include "ModularWeaponDefinition.h"
 
 BEGIN_DEFINE_SPEC(FHadesMessagesSpec, "Hades.Messages", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -215,6 +216,19 @@ void FHadesMessagesSpec::Define()
 		Messages->SetMessageTime(1.0f);
 		Player->Controller->ReceivedPlayer();
 		TestEqual(TEXT("When the game starts"), Messages->GetMessageTime(), 3.0f);
+	});
+
+	It("shows texts as large as the player's Text Size says", [this]()
+	{
+		UModularUITextSubsystem* Texts = UModularUITextSubsystem::GetForPlayer(Player->Controller);
+		TestEqual(TEXT("At first"), Texts->GetTextScale(), 1.0f);
+		Player->Settings->SetTextSize(1.5f);
+		TestEqual(TEXT("Once the player changes it"), Texts->GetTextScale(), 1.5f);
+
+		// As when the game starts: the settings are loaded, and nobody goes by them yet.
+		Texts->SetTextScale(1.0f);
+		Player->Controller->ReceivedPlayer();
+		TestEqual(TEXT("When the game starts"), Texts->GetTextScale(), 1.5f);
 	});
 
 	It("turns the hints off and on as the player's setting Hints says", [this]()
