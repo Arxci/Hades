@@ -263,52 +263,6 @@ UInventoryScreenWidget::UInventoryScreenWidget(const FObjectInitializer& ObjectI
 	GameMouseCaptureMode = EMouseCaptureMode::NoCapture;
 }
 
-void UInventoryScreenWidget::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Screens saved before Input Config replaced Game Keeps Input.
-	if (bGameKeepsInput_DEPRECATED)
-	{
-		InputConfig = EModularUIInputMode::GameAndMenu;
-		GameMouseCaptureMode = EMouseCaptureMode::NoCapture;
-		bGameKeepsInput_DEPRECATED = false;
-	}
-
-	// Screens saved before the description line replaced the action hint's Idle Hint.
-	if (!IdleHint_DEPRECATED.IsEmpty())
-	{
-		if (DefaultDescription.IsEmpty())
-		{
-			DefaultDescription = IdleHint_DEPRECATED;
-		}
-		IdleHint_DEPRECATED = FText::GetEmpty();
-	}
-
-	// Swap Items and Swap Picks Up Other became Put On Another Item. A screen stores only what differs from its archetype, the class it was
-	// saved against, which may have set them itself, so only a pair other than the archetype's is carried over, and a screen saved since keeps
-	// its Put On Another Item. The pair is then set to the archetype's, as a screen saved since loads it. A screen Blueprint made from another
-	// screen Blueprint is the exception: what it didn't save comes from that one, carried over or not, depending on which loaded first, so it
-	// can come out wrong where either holds an old pair, and has to be checked by hand.
-	const UInventoryScreenWidget* ScreenArchetype = Cast<UInventoryScreenWidget>(GetArchetype());
-	const bool bArchetypeSwapItems = ScreenArchetype ? ScreenArchetype->InteractionStyle.bSwapItems_DEPRECATED : true;
-	const bool bArchetypeSwapPicksUpOther = ScreenArchetype ? ScreenArchetype->InteractionStyle.bSwapPicksUpOther_DEPRECATED : false;
-	InteractionStyle.PutOnAnotherItem = InventoryWidgets::GetPutOnAnotherItem(InteractionStyle.bSwapItems_DEPRECATED,
-		InteractionStyle.bSwapPicksUpOther_DEPRECATED, bArchetypeSwapItems, bArchetypeSwapPicksUpOther, InteractionStyle.PutOnAnotherItem);
-	InteractionStyle.bSwapItems_DEPRECATED = bArchetypeSwapItems;
-	InteractionStyle.bSwapPicksUpOther_DEPRECATED = bArchetypeSwapPicksUpOther;
-
-	// Keep Last Hovered Item became Always Show Highlight, one setting for every menu, so there's nothing to carry over: a screen that had it on
-	// is named, once as its class loads, until it's saved again, which drops the old value.
-	if (InteractionStyle.bKeepLastHoveredItem_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
-	{
-		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s had Interaction Style's Keep Last Hovered Item on. It's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps the highlight on the last spot while the pointer crosses gaps and empty space, in every menu. Save the widget to stop this warning."),
-			*GetPathNameSafe(GetClass()));
-	}
-#endif
-}
-
 void UInventoryScreenWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
@@ -430,13 +384,6 @@ void UInventoryScreenWidget::ValidateCompiledDefaults(IWidgetCompilerLog& Compil
 	{
 		CompileLog.Note(LOCTEXT("SortWithoutTagOrder", "Sort Settings orders by Tag Order, but Tag Order has no tags, so that key orders nothing. List the item tags in the order their items go, such as weapons, then ammo."));
 	}
-
-#if WITH_EDITORONLY_DATA
-	if (InteractionStyle.bKeepLastHoveredItem_DEPRECATED)
-	{
-		CompileLog.Warning(LOCTEXT("KeepLastHoveredItemGone", "Interaction Style's Keep Last Hovered Item was on, and it's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, decides it for every menu now. On, the highlight stays on the last spot while the pointer crosses gaps and empty space, and shows as the screen opens; off, nothing is highlighted while the pointer is over nothing. Save the widget to stop this warning."));
-	}
-#endif
 }
 #endif
 
@@ -1261,15 +1208,6 @@ UWidget* UInventoryScreenWidget::GetPageFocusTarget(const UWidget& Page) const
 	return IsInventoryShown() && bShownPage ? GetFocusReturnTarget() : nullptr;
 }
 
-void UInventoryScreenWidget::AimAtStart()
-{
-	const UInventoryUISubsystem* Interaction = GetInteraction();
-	if (Interaction && !Interaction->IsHolding() && IsActivated() && IsInventoryShown())
-	{
-		ReturnToItems();
-	}
-}
-
 UInventoryUISubsystem* UInventoryScreenWidget::GetInteraction() const
 {
 	return UInventoryUISubsystem::Get(GetOwningLocalPlayer());
@@ -1301,7 +1239,7 @@ void UInventoryScreenWidget::RefreshActions()
 
 	// By Item, each item action follows the item the highlight is on, or the one held. By Mode, what's bound changes only as the player starts or
 	// stops holding or choosing an item, so action bars, which rebuild each time it changes, stay still as the highlight moves, and an action
-	// pressed where it doesn't apply answers with Can't Place. By Target, no longer offered, is By Item.
+	// pressed where it doesn't apply answers with Can't Place.
 	const UInventoryUISubsystem* Interaction = GetInteraction();
 	const bool bUsable = Interaction && IsInventoryShown();
 	const bool bHolding = bUsable && Interaction->IsHolding();

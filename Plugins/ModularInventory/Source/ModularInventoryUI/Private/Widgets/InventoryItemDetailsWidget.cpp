@@ -13,25 +13,9 @@
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
-#include "ModularInventory.h"
 #include "Widgets/InventoryStatWidget.h"
 
 #define LOCTEXT_NAMESPACE "InventoryItemDetailsWidget"
-
-void UInventoryItemDetailsWidget::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Keep Last Item became Always Show Highlight, one setting for every menu, so there's nothing to carry over: a panel that had it on is named,
-	// once as its class loads, until it's saved again, which drops the old value.
-	if (bKeepLastItem_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
-	{
-		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s had Keep Last Item on. It's gone: the panel shows the held item, else the item the highlight is on, else nothing, and Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps the highlight on the last item while the pointer crosses gaps and empty space. Save the widget to stop this warning."),
-			*GetPathNameSafe(GetClass()));
-	}
-#endif
-}
 
 #if WITH_EDITOR
 void UInventoryItemDetailsWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
@@ -77,13 +61,6 @@ void UInventoryItemDetailsWidget::ValidateCompiledDefaults(IWidgetCompilerLog& C
 	{
 		CompileLog.Note(LOCTEXT("StatClassWithStats", "Stat Class has a Stats list of its own, which the panel's rows don't use: the panel fills each row from the panel's Stats. Empty the Stats of the Stat Class widget, or make the rows from a stat widget whose Stats is empty."));
 	}
-
-#if WITH_EDITORONLY_DATA
-	if (bKeepLastItem_DEPRECATED)
-	{
-		CompileLog.Warning(LOCTEXT("KeepLastItemGone", "Keep Last Item was on, and it's gone: the panel shows the held item, else the item the highlight is on, else nothing, such as while the highlight is on an empty spot. Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps the highlight, and the panel with it, on the last item while the pointer crosses gaps and empty space. Save the widget to stop this warning."));
-	}
-#endif
 }
 #endif
 

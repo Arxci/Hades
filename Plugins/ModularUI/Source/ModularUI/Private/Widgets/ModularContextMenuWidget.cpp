@@ -146,21 +146,6 @@ UModularContextMenuWidget::UModularContextMenuWidget(const FObjectInitializer& O
 	InputConfig = EModularUIInputMode::Menu;
 }
 
-void UModularContextMenuWidget::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Keep Entry Highlighted became Always Show Highlight, one setting for every menu, so there's nothing to carry over: a menu that had it on
-	// is named, once as its class loads, until it's saved again, which drops the old value.
-	if (bKeepEntryHighlighted_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
-	{
-		UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] %s had Keep Entry Highlighted on. It's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps one entry highlighted in every menu, shown with its Modular Button's Highlight Style rather than the Selected look. Save the menu to stop this warning."),
-			*GetPathNameSafe(GetClass()));
-	}
-#endif
-}
-
 #if WITH_EDITOR
 void UModularContextMenuWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
 {
@@ -221,13 +206,6 @@ bool UModularContextMenuWidget::HasDescriptionWidget(const UWidgetTree& Blueprin
 void UModularContextMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
 {
 	Super::ValidateCompiledDefaults(CompileLog);
-
-#if WITH_EDITORONLY_DATA
-	if (bKeepEntryHighlighted_DEPRECATED)
-	{
-		CompileLog.Warning(LOCTEXT("KeepEntryHighlightedGone", "Keep Entry Highlighted was on for this menu, and it's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, keeps one entry highlighted in every menu now. Leave it on, and give the entry buttons, Modular Buttons, a Highlight Style: the highlight no longer shows with the Selected look. Save the menu to stop this warning."));
-	}
-#endif
 
 	// A Dialog prompt needs a dialog and a layer to push it onto; without either, the question is asked Inline.
 	if (PromptPresentation == EModularPromptPresentation::Dialog && (!PromptClass || !PromptLayer.IsValid()))

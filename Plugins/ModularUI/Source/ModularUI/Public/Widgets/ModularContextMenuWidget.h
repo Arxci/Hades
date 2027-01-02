@@ -178,10 +178,6 @@ class MODULARUI_API UModularContextMenuWidget : public UModularActivatableWidget
 public:
 	UModularContextMenuWidget(const FObjectInitializer& ObjectInitializer);
 
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 	//~ Begin UModularActivatableWidget Interface
 	virtual UWidget* FindFocusTarget() const override;
 	//~ End UModularActivatableWidget Interface
@@ -717,11 +713,4 @@ private:
 	ESlateVisibility PromptBackdropVisibility = ESlateVisibility::Visible;
 
 	FTSTicker::FDelegateHandle PlaceHandle;
-
-#if WITH_EDITORONLY_DATA
-	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, for every menu at once, with entries showing the
-	// highlight with their Highlight Style. Loaded only so a menu that had it on is warned about.
-	UPROPERTY()
-	bool bKeepEntryHighlighted_DEPRECATED = false;
-#endif
 };

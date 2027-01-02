@@ -739,40 +739,6 @@ void FInventoryUISpec::Define()
 		});
 	});
 
-	Describe("Put On Another Item for a screen saved with Swap Items and Swap Picks Up Other", [this]()
-	{
-		// In the first two, the screen was saved against the plugin's own class, whose pair is Swap Items on alone. The last two say which pair
-		// each check is against.
-		It("is Refuse with Swap Items off, whatever Swap Picks Up Other says", [this]()
-		{
-			TestTrue(TEXT("Swap Picks Up Other off"), InventoryWidgets::GetPutOnAnotherItem(false, false, true, false, EInventoryPutOnItem::TradePlaces) == EInventoryPutOnItem::Refuse);
-			TestTrue(TEXT("Swap Picks Up Other on"), InventoryWidgets::GetPutOnAnotherItem(false, true, true, false, EInventoryPutOnItem::TradePlaces) == EInventoryPutOnItem::Refuse);
-		});
-
-		It("is Pick Up Other with both on", [this]()
-		{
-			TestTrue(TEXT("Both on"), InventoryWidgets::GetPutOnAnotherItem(true, true, true, false, EInventoryPutOnItem::TradePlaces) == EInventoryPutOnItem::PickUpOther);
-		});
-
-		It("stays as it is with the pair as the class it was saved against has it", [this]()
-		{
-			TestTrue(TEXT("Swap Items on alone, as the plugin's class has it: Trade Places, the default"),
-				InventoryWidgets::GetPutOnAnotherItem(true, false, true, false, EInventoryPutOnItem::TradePlaces) == EInventoryPutOnItem::TradePlaces);
-			TestTrue(TEXT("Swap Items on alone, as the plugin's class has it: Pick Up Other, as a game's screen class sets it"),
-				InventoryWidgets::GetPutOnAnotherItem(true, false, true, false, EInventoryPutOnItem::PickUpOther) == EInventoryPutOnItem::PickUpOther);
-			TestTrue(TEXT("Both on, as a game's screen class had them"),
-				InventoryWidgets::GetPutOnAnotherItem(true, true, true, true, EInventoryPutOnItem::PickUpOther) == EInventoryPutOnItem::PickUpOther);
-		});
-
-		It("is Trade Places for Swap Picks Up Other unticked, and Refuse for Swap Items unticked, on a screen whose class had both on", [this]()
-		{
-			TestTrue(TEXT("Swap Items on alone, against both on"),
-				InventoryWidgets::GetPutOnAnotherItem(true, false, true, true, EInventoryPutOnItem::PickUpOther) == EInventoryPutOnItem::TradePlaces);
-			TestTrue(TEXT("Swap Items off, against both on"),
-				InventoryWidgets::GetPutOnAnotherItem(false, true, true, true, EInventoryPutOnItem::PickUpOther) == EInventoryPutOnItem::Refuse);
-		});
-	});
-
 	Describe("A drag visual's grab point", [this]()
 	{
 		It("puts the middle of the cell the held item is held by under the cursor", [this]()

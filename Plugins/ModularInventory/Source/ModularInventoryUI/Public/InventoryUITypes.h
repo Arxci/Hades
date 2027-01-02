@@ -269,13 +269,6 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bPointerHighlightsEmptySpots = true;
 
-#if WITH_EDITORONLY_DATA
-	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, for every menu at once. Loaded only so a screen
-	// that had it on is warned about.
-	UPROPERTY()
-	bool bKeepLastHoveredItem_DEPRECATED = false;
-#endif
-
 	/**
 	 * How a mouse drag shows the held item: on, it's drawn on the cells it would land on, and letting go anywhere puts it there; off, it hangs
 	 * under the cursor, and letting go over nothing fires On Dropped Outside and puts it back. Only a drag goes by it: an item held any other way
@@ -298,18 +291,6 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "PutOnAnotherItem == EInventoryPutOnItem::MakeRoom", EditConditionHides))
 	bool bMakeRoomAnywhereInGrid = false;
-
-#if WITH_EDITORONLY_DATA
-	// Replaced by Put On Another Item: Swap Items off is Refuse, on is Trade Places, and on with Swap Picks Up Other is Pick Up Other. Loaded
-	// only so an inventory screen's Post Load can carry a screen's setting over before it's saved again, when it differs from its parent
-	// class's. A C++ screen class that gave these other defaults sets Put On Another Item to what they meant in its constructor, and these
-	// again, so its screens are carried over against them. A screen Blueprint made from another screen Blueprint may need setting by hand.
-	UPROPERTY()
-	bool bSwapItems_DEPRECATED = true;
-
-	UPROPERTY()
-	bool bSwapPicksUpOther_DEPRECATED = false;
-#endif
 
 	/**
 	 * What a right-click does while an item is held, during a mouse drag too: As Usual, what Right Click says; Put Back; or Rotate. Put Back and

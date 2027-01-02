@@ -403,26 +403,6 @@ namespace InventoryWidgets
 	}
 
 	/**
-	 * Put On Another Item for an Interaction Style saved with the two settings it replaced, given the pair as the archetype has it: the class the
-	 * screen was saved against, whose values a saved screen only stores where it differs. A pair other than the archetype's was set by the
-	 * designer: Swap Items off is Refuse, whatever Swap Picks Up Other says; on with Swap Picks Up Other is Pick Up Other; and on alone is Trade
-	 * Places. The archetype's own pair leaves Current as it is: the designer never changed it, or saved the screen since, which drops the pair.
-	 */
-	inline EInventoryPutOnItem GetPutOnAnotherItem(bool bSwapItems, bool bSwapPicksUpOther, bool bArchetypeSwapItems, bool bArchetypeSwapPicksUpOther,
-		EInventoryPutOnItem Current)
-	{
-		if (bSwapItems == bArchetypeSwapItems && bSwapPicksUpOther == bArchetypeSwapPicksUpOther)
-		{
-			return Current;
-		}
-		if (!bSwapItems)
-		{
-			return EInventoryPutOnItem::Refuse;
-		}
-		return bSwapPicksUpOther ? EInventoryPutOnItem::PickUpOther : EInventoryPutOnItem::TradePlaces;
-	}
-
-	/**
 	 * Whether After is the held item moving on from Before, for the Move Held sound: the same item, count and turn, aimed at another landing or
 	 * another container. Not a pick-up, a turn, a split or a put-down, which change the item, its count or its turn, and not an aim lost, with
 	 * nothing aimed at after.

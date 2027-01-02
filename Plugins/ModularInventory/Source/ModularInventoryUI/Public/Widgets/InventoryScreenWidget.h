@@ -56,8 +56,6 @@ enum class EInventoryActionAvailability : uint8
 	 * Can't Place.
 	 */
 	ByMode,
-	/** No longer offered: a screen saved with it works as By Item does. */
-	ByTarget UMETA(Hidden),
 	/**
 	 * Each item action only for an item it works on, as most inventories show them: Select, Move and Item Menu over an item, Split over a stack
 	 * that can split, Transfer over an item that can go across, and while an item is held, Rotate for one that turns, wherever it's aimed.
@@ -97,10 +95,6 @@ class MODULARINVENTORYUI_API UInventoryScreenWidget : public UModularActivatable
 
 public:
 	UInventoryScreenWidget(const FObjectInitializer& ObjectInitializer);
-
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
 
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
@@ -184,13 +178,6 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Screen")
 	UInventoryItemWidget* FindItemWidgetAt(const FVector2D& ScreenPosition) const;
-
-	/**
-	 * Gives focus to where the highlight starts, or comes back to, once it's drawn: it shows there while the player steps with the keys or a
-	 * gamepad, and with Always Show Highlight. Nothing while an item is held.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Inventory|Screen", meta = (DeprecatedFunction, DeprecationMessage = "The highlight starts by itself as the screen opens, where Start On Last Highlight says, and comes back by itself as menus close and pages show. This still gives focus to that spot."))
-	void AimAtStart();
 
 	/**
 	 * Where focus goes as a page of Tab List shows: for a page showing the items, where the highlight was on it, the spot Get Focus Return Target
@@ -738,14 +725,4 @@ private:
 	 * Common UI Input Data, so the screen leaves Back as it is until it's constructed again.
 	 */
 	bool bBackBindingRefused = false;
-
-#if WITH_EDITORONLY_DATA
-	// Replaced by the base's Input Config. Loaded only so PostLoad can carry a screen's setting over.
-	UPROPERTY()
-	bool bGameKeepsInput_DEPRECATED = false;
-
-	// Replaced by the base's Default Description. Loaded only so PostLoad can carry a screen's text over.
-	UPROPERTY()
-	FText IdleHint_DEPRECATED;
-#endif
 };

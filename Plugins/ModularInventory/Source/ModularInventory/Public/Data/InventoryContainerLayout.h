@@ -94,10 +94,6 @@ class MODULARINVENTORY_API UInventoryContainerLayout : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 	/** INDEX_NONE when the layout has no such slot. */
 	int32 FindSlot(const FGameplayTag& SlotTag) const;
 	int32 GetSlotCount() const { return Type == EInventoryContainerType::Slots ? Slots.Num() : 0; }
@@ -205,11 +201,4 @@ public:
 	/** Copied onto each new container as its own state. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fragments")
 	TArray<FInstancedStruct> InstanceFragments;
-
-private:
-#if WITH_EDITORONLY_DATA
-	/** Replaced by Player Access. Loaded only so PostLoad can carry a layout's setting over. */
-	UPROPERTY()
-	bool bReadOnlyInUI_DEPRECATED = false;
-#endif
 };

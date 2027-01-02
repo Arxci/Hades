@@ -18,7 +18,6 @@
 #include "InventoryUISubsystem.h"
 #include "InventoryWidgetHelpers.h"
 #include "ModularActivatableWidget.h"
-#include "ModularInventory.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUISettings.h"
@@ -219,20 +218,6 @@ namespace
 #endif
 }
 
-void UInventoryCellWidget::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Mouse Style is gone, and its value with it as the cell is next saved: a cell that had one is named, once as its class loads, until then.
-	if (MouseStyle_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
-	{
-		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s has a Mouse Style, which is gone: the pointer moves the highlight now, so no cell has a look of its own under the pointer. Put the look of a cell that isn't the highlight in Style, with its Normal Hovered the same as its Normal Base, and the lit look in Highlight Style. Save the widget to stop this warning."),
-			*GetPathNameSafe(GetClass()));
-	}
-#endif
-}
-
 #if WITH_EDITOR
 void UInventoryCellWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
 {
@@ -316,13 +301,6 @@ void UInventoryCellWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileL
 			break;
 		}
 	}
-
-#if WITH_EDITORONLY_DATA
-	if (MouseStyle_DEPRECATED)
-	{
-		CompileLog.Warning(LOCTEXT("MouseStyleGone", "Mouse Style is set, and it's gone: the pointer moves the highlight now, so no cell has a look of its own under the pointer. Put the look of a cell that isn't the highlight in Style, with its Normal Hovered the same as its Normal Base, and the lit look in Highlight Style. Its value is dropped as the widget is saved."));
-	}
-#endif
 }
 #endif
 
@@ -488,12 +466,6 @@ bool UInventoryCellWidget::IsPointerOn() const
 		return Grid->IsPointerOn(*this);
 	}
 	return IsHovered();
-}
-
-bool UInventoryCellWidget::IsAimedByFocus() const
-{
-	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
-	return bHasFocus && IsTargeted() && CursorSubsystem && CursorSubsystem->IsStepping();
 }
 
 // Highlight: the cell with focus shows the highlight while the player steps to it, points at it, or with Always Show Highlight, whatever put

@@ -139,21 +139,6 @@ UModularBoundActionBar::UModularBoundActionBar(const FObjectInitializer& ObjectI
 #endif
 }
 
-void UModularBoundActionBar::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Num Designer Preview Entries came before Designer Preview Entries. A bar saved with a count of its own draws that many buttons still,
-	// each as the button's own designer has it, and saves with the entries from then on.
-	if (NumDesignerPreviewEntries_DEPRECATED != INDEX_NONE)
-	{
-		DesignerPreviewEntries.SetNum(FMath::Clamp(NumDesignerPreviewEntries_DEPRECATED, 0, 8));
-		NumDesignerPreviewEntries_DEPRECATED = INDEX_NONE;
-	}
-#endif
-}
-
 #if WITH_EDITOR
 const FText UModularBoundActionBar::GetPaletteCategory()
 {

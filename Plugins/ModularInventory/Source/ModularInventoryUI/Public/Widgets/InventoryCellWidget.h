@@ -38,10 +38,6 @@ class MODULARINVENTORYUI_API UInventoryCellWidget : public UCommonButtonBase
 	GENERATED_BODY()
 
 public:
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 	UFUNCTION(BlueprintCallable, Category = "Inventory|Cell")
 	void SetPlacement(FInventoryContainerHandle InContainer, const FInventoryPlacement& InPlacement);
 
@@ -73,10 +69,6 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Inventory|Cell")
 	bool IsHighlighted() const { return bHighlighted; }
-
-	/** Whether focus is on the cell, aiming here, while the player steps with the keys or a gamepad. */
-	UFUNCTION(BlueprintPure, Category = "Inventory|Cell", meta = (DeprecatedFunction, DeprecationMessage = "The inventory follows Modular UI's highlight rule now: use Is Highlighted, and the Modular UI Cursor Subsystem's Is Stepping."))
-	bool IsAimedByFocus() const;
 
 	/**
 	 * Whether the pointer is on the cell: for a grid cell, the grid says the pointer is over it, the half of a gap that's its, or any cell of
@@ -241,11 +233,4 @@ private:
 	FDelegateHandle NavigationInputHandle;
 	FDelegateHandle GameWindowHandle;
 	TWeakObjectPtr<UModularUICursorSubsystem> WatchedCursor;
-
-#if WITH_EDITORONLY_DATA
-	// Removed: no cell has a look of its own under the pointer any more, as the pointer moves the highlight. Loaded only so a cell that had
-	// one is warned about. Its value is dropped as the cell is next saved.
-	UPROPERTY()
-	TSubclassOf<UCommonButtonStyle> MouseStyle_DEPRECATED;
-#endif
 };

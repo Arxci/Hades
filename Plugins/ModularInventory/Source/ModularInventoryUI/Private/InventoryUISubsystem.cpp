@@ -985,18 +985,6 @@ void UInventoryUISubsystem::ReportHighlightLeft(const UObject& Spot)
 	}
 }
 
-bool UInventoryUISubsystem::IsFocusAiming() const
-{
-	const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(GetLocalPlayer());
-	return Cursor && Cursor->IsStepping();
-}
-
-bool UInventoryUISubsystem::IsKeyboardAiming() const
-{
-	const UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(GetLocalPlayer());
-	return Cursor && Cursor->GetNavigationInput() == EModularNavigationInput::Keys;
-}
-
 // Selection
 void UInventoryUISubsystem::SetSelectedItem(FInventoryItemHandle Item)
 {

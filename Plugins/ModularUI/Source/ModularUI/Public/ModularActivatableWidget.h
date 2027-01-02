@@ -83,10 +83,6 @@ class MODULARUI_API UModularActivatableWidget : public UCommonActivatableWidget
 public:
 	UModularActivatableWidget(const FObjectInitializer& ObjectInitializer);
 
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 	//~ Begin UCommonActivatableWidget Interface
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 	//~ End UCommonActivatableWidget Interface
@@ -851,11 +847,4 @@ private:
 	/** It's closing, or has closed and its close still shows. See Is Closing. */
 	bool bClosing = false;
 	bool bPauseRequested = false;
-
-#if WITH_EDITORONLY_DATA
-	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, for every menu at once. Loaded only so a widget
-	// that had it off is warned about.
-	UPROPERTY()
-	bool bKeepLastDescription_DEPRECATED = true;
-#endif
 };

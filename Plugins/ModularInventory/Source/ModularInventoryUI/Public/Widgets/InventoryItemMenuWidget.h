@@ -62,10 +62,6 @@ class MODULARINVENTORYUI_API UInventoryItemMenuWidget : public UModularContextMe
 	GENERATED_BODY()
 
 public:
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
@@ -249,20 +245,4 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInventoryItemActionButton>> MadeActionButtons;
-
-#if WITH_EDITORONLY_DATA
-	// Replaced by the context menu's Right Click and Input Config. Loaded only so PostLoad can carry a menu's settings over.
-	UPROPERTY()
-	EModularMenuOutsideClick RightPressOutside_DEPRECATED = EModularMenuOutsideClick::PassThrough;
-
-	UPROPERTY()
-	bool bCloseOnRightPress_DEPRECATED = true;
-
-	UPROPERTY()
-	bool bGameKeepsInput_DEPRECATED = false;
-
-	// Renamed Show Description On Screen, now the context menu's. Loaded only so PostLoad can carry a menu's setting over.
-	UPROPERTY()
-	bool bShowHintOnScreen_DEPRECATED = true;
-#endif
 };

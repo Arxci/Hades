@@ -1,19 +1,5 @@
 #include "Data/InventoryContainerLayout.h"
 
-void UInventoryContainerLayout::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Layouts saved with Read Only In UI keep their meaning.
-	if (bReadOnlyInUI_DEPRECATED)
-	{
-		PlayerAccess = EInventoryPlayerAccess::ReadOnly;
-		bReadOnlyInUI_DEPRECATED = false;
-	}
-#endif
-}
-
 int32 UInventoryContainerLayout::FindSlot(const FGameplayTag& SlotTag) const
 {
 	if (Type != EInventoryContainerType::Slots)

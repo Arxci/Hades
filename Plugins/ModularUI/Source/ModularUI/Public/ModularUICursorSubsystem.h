@@ -199,18 +199,6 @@ public:
 	/** On Gamepad Disconnected, for C++. */
 	FSimpleMulticastDelegate OnGamepadDisconnectedNative;
 
-	/** Whether the keyboard steps the highlight now. */
-	UFUNCTION(BlueprintPure, Category = "Modular UI|Navigation", meta = (DeprecatedFunction, DeprecationMessage = "Use Get Navigation Input, which is Keys while the keyboard steps the highlight, or Is Stepping, which a gamepad stepping makes true too."))
-	bool IsKeyboardNavigating() const { return State.GetInput() == EModularNavigationInput::Keys; }
-
-	/** Sets the navigation input to Keys. */
-	UFUNCTION(BlueprintCallable, Category = "Modular UI|Navigation", meta = (DeprecatedFunction, DeprecationMessage = "Modular UI sets the navigation input itself, from the keys and the mouse. This still sets it to Keys, until the mouse moves or presses."))
-	void BeginKeyboardNavigation();
-
-	/** Sets the navigation input to Pointer while it's Keys. */
-	UFUNCTION(BlueprintCallable, Category = "Modular UI|Navigation", meta = (DeprecatedFunction, DeprecationMessage = "Modular UI sets the navigation input itself, from the keys and the mouse. This still sets it to Pointer while it's Keys."))
-	void EndKeyboardNavigation();
-
 private:
 	friend class FModularUICursorProcessor;
 

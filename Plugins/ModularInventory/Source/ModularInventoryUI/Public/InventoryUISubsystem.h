@@ -331,14 +331,6 @@ public:
 	 */
 	FInventoryUIHoveredItemHighlightChangedNativeSignature OnHoveredItemHighlightChanged;
 
-	/** Whether the player steps the highlight with the keys or a gamepad now, rather than pointing with the mouse. */
-	UFUNCTION(BlueprintPure, Category = "Inventory UI", meta = (DeprecatedFunction, DeprecationMessage = "The inventory follows Modular UI's highlight rule now: use the Modular UI Cursor Subsystem's Is Stepping."))
-	bool IsFocusAiming() const;
-
-	/** Whether the player steps the highlight with the keys now. */
-	UFUNCTION(BlueprintPure, Category = "Inventory UI", meta = (DeprecatedFunction, DeprecationMessage = "The inventory follows Modular UI's highlight rule now: use the Modular UI Cursor Subsystem's Get Navigation Input, which is Keys while the keys step the highlight."))
-	bool IsKeyboardAiming() const;
-
 	// Selection: the item acted on, such as the one whose item menu is open, or the one another item is being chosen for, such as to combine
 	// with it. Never the highlight, which is the hovered item. Item widgets show it with Selected Marker, Highlight When Selected and On Selected
 	// Changed.

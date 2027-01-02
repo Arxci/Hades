@@ -176,24 +176,6 @@ void UModularUICursorSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UModularUICursorSubsystem::BeginKeyboardNavigation()
-{
-	const EModularNavigationInput Previous = State.GetInput();
-	State.SetInput(EModularNavigationInput::Keys);
-	FinishInputChange(Previous);
-}
-
-void UModularUICursorSubsystem::EndKeyboardNavigation()
-{
-	if (State.GetInput() != EModularNavigationInput::Keys)
-	{
-		return;
-	}
-	const EModularNavigationInput Previous = State.GetInput();
-	State.SetInput(EModularNavigationInput::Pointer);
-	FinishInputChange(Previous);
-}
-
 bool UModularUICursorSubsystem::HandleKeyDown(const FKeyEvent& KeyEvent)
 {
 	// Only the game's own keys: never another player's, nor the editor's while the game plays in it.

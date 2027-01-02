@@ -67,10 +67,6 @@ public:
 	/** The actions shown, in order. */
 	const TArray<FUIActionBindingHandle>& GetShownActions() const { return ShownHandles; }
 
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 	//~ Begin UVisual Interface
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	//~ End UVisual Interface
@@ -254,10 +250,5 @@ private:
 
 	/** What each preview button showed as it was made. The bar reuses its buttons from one preview to the next. */
 	TMap<TWeakObjectPtr<UUserWidget>, FPreviewButtonDefaults> PreviewButtonDefaults;
-
-	// The count that came before Designer Preview Entries. Loaded only so PostLoad can give a bar saved with a count of its own that many
-	// entries. INDEX_NONE when the bar was saved without one.
-	UPROPERTY()
-	int32 NumDesignerPreviewEntries_DEPRECATED = INDEX_NONE;
 #endif
 };

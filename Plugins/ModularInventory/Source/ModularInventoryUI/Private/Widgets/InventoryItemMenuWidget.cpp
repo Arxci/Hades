@@ -31,48 +31,6 @@
 #include "Widgets/InventoryShortcutMenuWidget.h"
 #include "Widgets/ModularButton.h"
 
-void UInventoryItemMenuWidget::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Menus saved before Right Click replaced Right Press Outside and Close On Right Press. Only what was changed from their defaults is
-	// carried over, so a menu saved since keeps its Right Click.
-	if (RightPressOutside_DEPRECATED != EModularMenuOutsideClick::PassThrough || !bCloseOnRightPress_DEPRECATED)
-	{
-		if (RightPressOutside_DEPRECATED == EModularMenuOutsideClick::PassThrough)
-		{
-			RightClick = EModularMenuRightClick::PassThrough;
-		}
-		else if (bCloseOnRightPress_DEPRECATED || RightPressOutside_DEPRECATED == EModularMenuOutsideClick::Close)
-		{
-			RightClick = EModularMenuRightClick::Back;
-		}
-		else
-		{
-			RightClick = EModularMenuRightClick::Ignore;
-		}
-		RightPressOutside_DEPRECATED = EModularMenuOutsideClick::PassThrough;
-		bCloseOnRightPress_DEPRECATED = true;
-	}
-
-	// Game Keeps Input became an input mode of its own.
-	if (bGameKeepsInput_DEPRECATED)
-	{
-		InputConfig = EModularUIInputMode::GameAndMenu;
-		GameMouseCaptureMode = EMouseCaptureMode::NoCapture;
-		bGameKeepsInput_DEPRECATED = false;
-	}
-
-	// Show Hint On Screen was renamed Show Description On Screen.
-	if (!bShowHintOnScreen_DEPRECATED)
-	{
-		bShowDescriptionOnScreen = false;
-		bShowHintOnScreen_DEPRECATED = true;
-	}
-#endif
-}
-
 #if WITH_EDITOR
 #define LOCTEXT_NAMESPACE "InventoryItemMenuWidget"
 

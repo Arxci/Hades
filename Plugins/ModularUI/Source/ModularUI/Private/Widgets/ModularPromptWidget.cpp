@@ -30,20 +30,6 @@ UModularPromptWidget::UModularPromptWidget(const FObjectInitializer& ObjectIniti
 	bIsBackActionDisplayedInActionBar = true;
 }
 
-void UModularPromptWidget::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Dialogs saved before Right Click replaced Right Click Cancels. Only a dialog that turned it off saved it, so only that's carried over.
-	if (!bRightClickCancels_DEPRECATED)
-	{
-		RightClick = EModularPromptRightClick::Ignore;
-		bRightClickCancels_DEPRECATED = true;
-	}
-#endif
-}
-
 #if WITH_EDITOR
 void UModularPromptWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
 {

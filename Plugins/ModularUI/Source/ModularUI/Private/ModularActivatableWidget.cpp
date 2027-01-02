@@ -142,21 +142,6 @@ UModularActivatableWidget::UModularActivatableWidget(const FObjectInitializer& O
 	CloseTransition.bSlide = false;
 }
 
-void UModularActivatableWidget::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITORONLY_DATA
-	// Keep Last Description became Always Show Highlight, one setting for every menu, so there's nothing to carry over: a widget that had it off
-	// is named, once as its class loads, until it's saved again, which drops the old value.
-	if (!bKeepLastDescription_DEPRECATED && HasAnyFlags(RF_ClassDefaultObject))
-	{
-		UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] %s had Keep Last Description off. It's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, decides it for every menu. Off, the description line goes back to Default Description while the pointer is over nothing. Save the widget to stop this warning."),
-			*GetPathNameSafe(GetClass()));
-	}
-#endif
-}
-
 TOptional<FUIInputConfig> UModularActivatableWidget::GetDesiredInputConfig() const
 {
 	switch (InputConfig)
@@ -300,13 +285,6 @@ void UModularActivatableWidget::ValidateCompiledDefaults(IWidgetCompilerLog& Com
 	{
 		CompileLog.Note(LOCTEXT("PauseWithGameInput", "Pause Game is on while Input Config is Game And Menu, so the world stops while the game still takes input: the player can't move while this is open. Use Input Config Menu for a widget that pauses, or turn Pause Game off for one the player keeps playing through."));
 	}
-
-#if WITH_EDITORONLY_DATA
-	if (!bKeepLastDescription_DEPRECATED)
-	{
-		CompileLog.Warning(LOCTEXT("KeepLastDescriptionGone", "Keep Last Description was off on this widget, and it's gone: Always Show Highlight, in Project Settings > Plugins > Modular UI > Highlight, decides it for every menu now. Off, the description line goes back to Default Description while the pointer is over nothing; on, it keeps describing the highlight. Save the widget to stop this warning."));
-	}
-#endif
 }
 #endif
 

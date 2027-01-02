@@ -22,11 +22,6 @@ UHadesInventoryScreen::UHadesInventoryScreen(const FObjectInitializer& ObjectIni
 	InteractionStyle.bSnapHeldItem = true;
 	InteractionStyle.PutOnAnotherItem = EInventoryPutOnItem::MakeRoom;
 	InteractionStyle.bMakeRoomAnywhereInGrid = true;
-#if WITH_EDITORONLY_DATA
-	// Before Put On Another Item replaced Swap Picks Up Other, this class turned it on, and its Blueprints were saved against that. With it on
-	// here too, one saved with Swap Items ticked and Swap Picks Up Other unticked loads as Trade Places, as it played, not as Make Room.
-	InteractionStyle.bSwapPicksUpOther_DEPRECATED = true;
-#endif
 
 	// The highlight starts on the first cell each time, for every input, so the player finds it without looking for it, whatever was picked up or
 	// moved since. Whether the mouse sees it lit is the project's Always Show Highlight (Project Settings > Plugins > Modular UI > Highlight).

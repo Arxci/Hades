@@ -55,10 +55,6 @@ class MODULARUI_API UModularPromptWidget : public UModularActivatableWidget
 public:
 	UModularPromptWidget(const FObjectInitializer& ObjectInitializer);
 
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 	//~ Begin UModularActivatableWidget Interface
 	virtual UWidget* FindFocusTarget() const override;
 	//~ End UModularActivatableWidget Interface
@@ -211,12 +207,6 @@ private:
 
 	/** What a right-click does for the question asked now, from Set Right Click For Question. Unset uses Right Click. */
 	TOptional<EModularPromptRightClick> RightClickForQuestion;
-
-#if WITH_EDITORONLY_DATA
-	// Replaced by Right Click. Loaded only so PostLoad can carry a dialog's setting over.
-	UPROPERTY()
-	bool bRightClickCancels_DEPRECATED = true;
-#endif
 
 	/** Gives an answer, by its place among the question's, or INDEX_NONE as the dialog closes without one. */
 	void GiveAnswer(int32 Answer, bool bClose);

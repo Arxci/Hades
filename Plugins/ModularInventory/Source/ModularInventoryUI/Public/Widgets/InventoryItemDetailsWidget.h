@@ -32,10 +32,6 @@ class MODULARINVENTORYUI_API UInventoryItemDetailsWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	//~ End UObject Interface
-
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
@@ -155,11 +151,4 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInventoryStatWidget>> StatRows;
-
-#if WITH_EDITORONLY_DATA
-	// Replaced by Project Settings > Plugins > Modular UI > Highlight > Always Show Highlight, which keeps the highlight, and the panel with it,
-	// on the last item. Loaded only so a panel that had it on is warned about.
-	UPROPERTY()
-	bool bKeepLastItem_DEPRECATED = false;
-#endif
 };
