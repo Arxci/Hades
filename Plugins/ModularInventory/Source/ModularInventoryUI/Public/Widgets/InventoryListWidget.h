@@ -28,7 +28,7 @@ struct FInventoryChangeSet;
  * What the arrow keys, a gamepad, Tab and Shift+Tab do at the list's ends is Entry Panel's Navigation, set in the designer: Wrap goes round
  * to the other end, and Stop keeps the highlight on the entry at the end.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|List"))
 class MODULARINVENTORYUI_API UInventoryListWidget : public UUserWidget
 {
 	GENERATED_BODY()

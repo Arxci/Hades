@@ -274,6 +274,13 @@ void UInventoryItemWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepri
 		CompileLog.Note(NSLOCTEXT("InventoryItemWidget", "SelectedMarkerWithHighlight", "The widget has a Selected Marker, and Highlight When Selected is on, so the item acted on shows Highlight as well, the same look as the item the player points at or steps to. Untick Highlight When Selected, so the two never look alike."));
 	}
 }
+
+bool UInventoryItemWidget::ShowsHighlight() const
+{
+	return ModularUI::HasInDesigner(*this, GET_MEMBER_NAME_CHECKED(UInventoryItemWidget, Highlight))
+		|| GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UInventoryItemWidget, OnHighlightChanged))
+		|| GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UInventoryItemWidget, OnHoveredChanged));
+}
 #endif
 
 void UInventoryItemWidget::RefreshTagTint()

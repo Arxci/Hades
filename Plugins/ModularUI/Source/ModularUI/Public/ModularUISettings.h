@@ -67,17 +67,9 @@ public:
 
 	// Highlight
 	/**
-	 * A menu that takes input always has one highlight, the one thing lit, as console menus keep one: its start as it opens, with the mouse
-	 * too; the last thing the player pointed at or stepped to while the pointer is over nothing, such as a gap between buttons; and its
-	 * highlight again once a menu or dialog over it closes. Description lines keep describing it, and Accept acts on it. So every menu, with
-	 * Input Config Menu or Default, takes back focus it loses to nothing, the game viewport or itself, as its Keep Focus would, whatever Keep
-	 * Focus says, and a press on it that nothing uses, such as on its empty space or a gap, leaves focus where it is. Off, as desktop menus
-	 * do: while the player points with the mouse, only what's under the pointer is highlighted, so nothing is as a menu opens with the mouse,
-	 * or while the pointer is over nothing; then the highlight's look and the description line clear together, and Accept does nothing until
-	 * the pointer is on something. Either way, once a menu or dialog over a menu closes while the player points, focus comes back where it
-	 * was, then whatever on that menu the still pointer is on takes it, without a sound, as the player pointed there last; over nothing, focus
-	 * stays where it came back, lit with this on and unlit with it off. The keys and a gamepad always show it. Modular Buttons show it with
-	 * their Highlight Style. First Press Shows Highlight only applies while this is off.
+	 * On, as console menus do: an open menu always has one thing highlighted, with the mouse too, and keeps it while the pointer is over nothing.
+	 * Off, as desktop menus do: with the mouse, only what's under the pointer is highlighted. On, every menu also keeps its focus, whatever its
+	 * own Keep Focus says; more in Modular UI's README, The highlight.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Highlight", meta = (DisplayName = "Always Show Highlight"))
 	bool bAlwaysShowHighlight = true;
@@ -93,39 +85,25 @@ public:
 
 	// Input
 	/**
-	 * Keys that go Back on a Modular Activatable Widget that handles Back, besides Common UI's own Back keys, such as Right Mouse Button for a
-	 * game where the right mouse button means Back. They go Back where Common UI's Back would: on the widget taking input, never on one under
-	 * a menu or dialog. Whatever is under the cursor, or has focus, gets the press first: a widget that uses it, such as a quick slot that
-	 * clears on a right-click, still does, and only a press nothing used goes Back. A quick second press goes Back too, and Consume Pointer
-	 * Input doesn't stop them. During a drag with the mouse, pressing one goes Back on the menu under the pointer, and letting it go doesn't
-	 * end the drag. For a press on a screen's empty space to reach the screen, something there has to take clicks, such as a background
-	 * image. Context menus and prompts have a Right Click setting of their own, whose Project Default follows this list. Where no widget
-	 * handles Back, such as in gameplay, the keys keep their own use. Back's own keys are Common UI's: its Default Back Action's, fixed in
-	 * that data table row, or, while Enhanced Input support is on and an Enhanced Input Back Action is set, the keys Input Mapping Contexts
-	 * map to that action. Extra Back Keys are fixed whichever Back is used: they aren't Enhanced Input actions, and they never show in action
-	 * bars. Back Icon Keys shows one in Back's place.
+	 * Keys that go Back in menus, besides Common UI's own, such as Right Mouse Button: players can't rebind them, and action bars never show
+	 * them. What's under the cursor gets the press first, and a context menu or a prompt goes by its own Right Click. More in Modular UI's
+	 * README, The highlight.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Input")
 	TArray<FKey> ExtraBackKeys;
 
 	/**
-	 * Keys shown as Back's icon instead of Back's own key, in every Modular Action Widget and Modular Input Key Widget that shows Back: the
-	 * first key here that belongs to the input method in use. A gamepad key belongs to a gamepad, and any other key but a touch to the mouse
-	 * and keyboard. For example, with Right Mouse Button here, Back shows it while the mouse and keyboard are in use, and a gamepad still
-	 * shows Back's own key. List only keys that go Back, such as those in Extra Back Keys: this changes Back's icon, not its keys. A key shows
-	 * only where the platform's controller data, in Project Settings > Game > Common Input Settings, has an icon for it in its Input Brush
-	 * Data Map; without one, Back's own key shows. A Common Action Widget that isn't a Modular Action Widget, such as the one an action bar's
-	 * button has by default, keeps showing Back's own key. Empty: Back's own key shows everywhere.
+	 * Keys shown as Back's icon in place of Back's own key, such as Right Mouse Button: the first one here that belongs to the device in use. It
+	 * only changes the icon, so list keys that do go Back, such as those in Extra Back Keys. It needs a Modular Action Widget in the action bar's
+	 * button, and an icon for the key in the controller data; more in Modular UI's README, Action bars.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Input")
 	TArray<FKey> BackIconKeys;
 
 	/**
-	 * What goes on in the game when its key was held all through a menu: the Input Actions of whatever the player does for as long as they
-	 * hold a key, such as walking, running and aiming. As the last menu closes, their keys count as pressed again. Every other key still down
-	 * then does nothing in the game until it's let go and pressed again, so the key that closed a menu, held a moment too long, never makes the
-	 * player duck or fire. That goes for these actions' keys too, when they closed the menu. A key pressed once the menu has closed always
-	 * counts, and sticks go on by themselves. Empty: every key waits.
+	 * Input actions the player does for as long as a key is held, such as walking, running and aiming: with the key held all through a menu, they
+	 * go on in the game as the last menu closes. Every other key still down has to be let go and pressed again first, and so has the key that
+	 * closed the menu, even one of these. More in Modular UI's README, Screens.
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Input")
 	TArray<TSoftObjectPtr<UInputAction>> ActionsHeldThroughMenus;

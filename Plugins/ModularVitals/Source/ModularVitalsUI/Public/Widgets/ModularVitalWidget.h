@@ -140,4 +140,7 @@ private:
 
 	/** The pawn's Vitals Component doesn't have the vital yet, such as before its Begin Play, so the widget looks again each frame. */
 	bool bWaitingForVital = false;
+
+	/** The log said so, once its Begin Play was over and it still didn't. */
+	bool bLoggedMissingVital = false;
 };

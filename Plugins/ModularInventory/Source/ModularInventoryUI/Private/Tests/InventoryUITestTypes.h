@@ -12,6 +12,7 @@
 #include "InventoryUITypes.h"
 #include "Widgets/InventoryItemActionButton.h"
 #include "Widgets/InventoryItemWidget.h"
+#include "Widgets/InventoryListWidget.h"
 #include "Widgets/InventoryRecipeMenuWidget.h"
 #include "Widgets/InventoryShortcutButton.h"
 
@@ -65,6 +66,14 @@ class UInventoryUITestRecipeEntry : public UInventoryRecipeMenuEntry
 /** Shows an item, with nothing in its designer. */
 UCLASS(NotBlueprintable, HideDropdown)
 class UInventoryUITestItemWidget : public UInventoryItemWidget
+{
+	GENERATED_BODY()
+};
+
+
+/** A list of a game's own, which may find its container itself. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UInventoryUITestListWidget : public UInventoryListWidget
 {
 	GENERATED_BODY()
 };

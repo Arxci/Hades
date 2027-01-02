@@ -154,13 +154,17 @@ private:
  * says. Keys change at once, everywhere: action bars, key widgets and holds use them, and with Save On Change they're kept for next time.
  * Put it in a Scroll Box for long lists, on a screen whose Get Desired Focus Target returns Get First Slot, for gamepads.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("KeyBinding"))
 class MODULARUI_API UModularKeyBindingList : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
 	UModularKeyBindingList(const FObjectInitializer& ObjectInitializer);
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+#endif
 
 	/** Lists the actions again, as Enhanced Input's user settings have them now. It does this itself as keys change. */
 	UFUNCTION(BlueprintCallable, Category = "Key Binding")

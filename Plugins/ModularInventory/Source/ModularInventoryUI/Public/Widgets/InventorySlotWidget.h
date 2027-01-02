@@ -25,7 +25,7 @@ struct FInventoryChangeSet;
  * putting it down there would do.
  * An Inventory Stat Widget placed in the designer shows a stat of the slot's item by itself, such as its count in a column of a list's rows.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Slot", "Style"))
 class MODULARINVENTORYUI_API UInventorySlotWidget : public UInventoryCellWidget
 {
 	GENERATED_BODY()
@@ -33,6 +33,7 @@ class MODULARINVENTORYUI_API UInventorySlotWidget : public UInventoryCellWidget
 public:
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 
 	/** Points the slot at a container yourself, instead of finding Container Tag on the player. */

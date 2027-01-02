@@ -32,7 +32,7 @@ class UModularUICursorSubsystem;
  * at there, and the grid's Horizontal Navigation Edge and Vertical Navigation Edge act once no such spot is left in the grid that way. On an
  * inventory screen, the first of them after the mouse may only show the highlight, as Modular UI's First Press Shows Highlight says.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Style"))
 class MODULARINVENTORYUI_API UInventoryCellWidget : public UCommonButtonBase
 {
 	GENERATED_BODY()
@@ -138,12 +138,9 @@ protected:
 	TObjectPtr<UWidget> LockedMarker;
 
 	/**
-	 * The look of the one cell showing the highlight, used instead of Style: the empty cell, slot or list entry the player steps to or points
-	 * at, or a slot or list entry with its item. Never on a grid cell under an item, whose item's own Highlight shows it, and never while an
-	 * item is held. Give its Normal Base and Normal Hovered the lit look alike, as the pointer, or the cursor Modular UI hides on the highlight,
-	 * is often on it, and keep Style's Normal Hovered the same as its Normal Base, so only the highlight lights. Make the change easy to see:
-	 * at least 3:1 contrast with Style, over at least a 2-pixel outline or a fill. Leave its Hovered sound empty: the screen's Hover Item and
-	 * Hover Empty Spot play as the highlight moves. Empty, a cell shows the highlight only through Style's hovered look.
+	 * The look of the cell with the highlight, used in place of Style while nothing is held: an empty cell, or a slot or list entry. A grid cell
+	 * under an item never shows it, as the item's own Highlight does. Give it the lit look in Normal Base and Normal Hovered alike, and no
+	 * Hovered Sound; more in Modular Inventory's README, The highlight's look.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Style")
 	TSubclassOf<UCommonButtonStyle> HighlightStyle;

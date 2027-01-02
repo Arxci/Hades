@@ -43,7 +43,7 @@ class UTexture2D;
  * while another item is chosen for it.
  * Its numbers, such as a stack's count, are shown by Inventory Stat Widgets placed in its designer, which it gives its item.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Item"))
 class MODULARINVENTORYUI_API UInventoryItemWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -193,6 +193,9 @@ public:
 
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+
+	/** Whether its Blueprint shows that it's lit: with a widget named Highlight, or through On Highlight Changed or On Hovered Changed. */
+	bool ShowsHighlight() const;
 #endif
 
 protected:
@@ -320,13 +323,9 @@ protected:
 	TObjectPtr<UTextBlock> NameText;
 
 	/**
-	 * How much of the item still shows where it was, in its grid, slot or list entry, while the whole stack is held, as a fraction of its
-	 * opacity: 0, the default, leaves the spot empty, as the held item itself is drawn where it would land, or under the cursor in a drag
-	 * visual; 1 leaves it as it is, such as to show where Cancel puts it back. It isn't the held item's own look: that's the widget standing in
-	 * for it, which gets On Held Item Shown. While only part of the stack is held, the spot shows what's left, as it is, whatever this says, and
-	 * a widget that only shows the item elsewhere, such as a shortcut slot or an equipped item's display, shows it as it is. With the inventory
-	 * screen's Make Room, the spot in a grid is empty while the held item is aimed at that grid, whatever this says, as the items in its way may
-	 * move into it.
+	 * How much of the item still shows in its own spot while the whole stack is held: 0, the default, leaves the spot empty, and 1 leaves it as
+	 * it is, such as to show where Cancel puts it back. With the screen's Make Room, its spot in a grid is empty while it's aimed at that grid,
+	 * whatever this says, as other items may move into it. More in Modular Inventory's README, Inventory Item Widget.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Item|Moving", meta = (ClampMin = "0", ClampMax = "1"))
 	float LeftBehindOpacity = 0.0f;

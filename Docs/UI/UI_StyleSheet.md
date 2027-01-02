@@ -4,7 +4,7 @@ The one place that says how this game's UI looks and how it is built: colours, t
 
 **Where this file lives:** `Docs/UI/UI_StyleSheet.md`, in the folder that holds the `.uproject`.
 
-**The file next to it:** `Docs/UI/UI_PlayerSettings.md` says which settings the player gets, what they are called and how the settings menu works.
+**The files next to it:** `Docs/UI/UI_PlayerSettings.md` says which settings the player gets, what they are called and how the settings menu works. `Docs/UI/README.md` says which document to open for what.
 
 **How to use it with Claude:** start a UI request with "Read `Docs/UI/UI_StyleSheet.md` first and stay inside it", then fill in the briefing in section 17. When a design is approved or a value changes, this file is updated in the same piece of work, and a line is added to the change log at the bottom.
 
@@ -19,9 +19,9 @@ All sizes are pixels on a 1920 x 1080 screen. All colours are the six characters
 | Inventory screen: panel, tabs, grid, item details, condition, footer | Designed and built. You reported the steps done. |
 | Item menu, with its shadow | Designed and built. You reported the steps done. |
 | Text styles and button styles in sections 6 and 9 | Built. You deleted the old ones. |
-| Low health, the quick slots, the quick slot menu, the pause menu, the question, and the frame and the objective that the inventory shares with the pause menu | Designed anew (section 10). You approved the page on 2026-12-26. The code, the textures, the sounds and every step in the editor were tried in a copy of your project in Unreal 5.7.4 on 2026-12-27. Not confirmed in your project. |
-| Input icons, second set: keyboard, mouse, Xbox, PlayStation, Switch | Drawn and delivered: 191 textures, one for every keyboard, mouse and gamepad key the engine has. Not confirmed in the engine. |
-| Item descriptions | Eight written to the rule in section 10, five of them from your own text. Not confirmed in the engine. |
+| Low health, the quick slots, the quick slot menu, the pause menu, the question, and the frame and the objective that the inventory shares with the pause menu | Designed anew (section 10). You approved the page on 2026-12-26. Built, and seen in the game. |
+| Input icons, second set: keyboard, mouse, Xbox, PlayStation, Switch | Drawn: 191 textures, one for every keyboard, mouse and gamepad key the engine has. Those of the keyboard, the mouse and the Xbox gamepad are seen in the game. PlayStation's are on their keys, but nobody has looked at them in the game. Switch's are on no keys yet (read on 2027-01-02). |
+| Item descriptions | Eight written to the rule in section 10, five of them from your own text. Seen in the game. |
 | Crosshairs, the ammo counter, and how they come and go | Designed and built (section 10). Your assets have them (read on 2026-12-26). |
 | Messages: hints, notices, pickups and the objective. The band and the green of the ammo counter | Designed (section 11). You approved the picture and the motion on 2026-12-26. The code and the two textures are built. The steps in the editor were tried on copies of your assets in Unreal 5.7.4 on 2026-12-26. Your assets have them (read on 2026-12-26). |
 | The Controls screen, the item box, world markers | Not designed as a set. They use the tokens and styles below. |
@@ -45,7 +45,7 @@ How design work on this project is done. These came out of the first round and a
 
 | Principle | What it means in practice |
 |---|---|
-| Quiet and monochrome | Black, five greys and one white. Colour appears only to carry a state: good, caution, bad. The blood and the red light at low health are such a state, too (section 10). |
+| Quiet and monochrome | Black, eight greys and one white. Colour appears only to carry a state: good, caution, bad. The blood and the red light at low health are such a state, too (section 10). |
 | One highlight | Exactly one thing on screen is lit: a white tile or a white row with black text. Glow belongs to an item: to the lit tile, and to the lit row of a weapon. The lit row of a menu has none. On the HUD, two small things of a message glow for a moment: a key that was pressed, and the diamond of an objective (section 11). |
 | Square and thin | Square corners on panels, tiles, keys and menus. Lines are 1 pixel, on a small screen, too: each is a Modular Line (section 15). Circles are kept for things that are round in the hand: gamepad buttons, sticks, the hold ring. There are three exceptions: crosshairs (section 10), the small diamond above an objective (section 11), and the joint, a dot 6 wide where two lines of a panel meet (section 10). |
 | Texture, not decoration | Grime and scratches sit over the picture. No gradients, except inside the highlighted tile, at the two ends of a band, and at the ends of the line under an objective (section 11) and of the four lines of a question (section 10). No rounded cards, no coloured fills. |
@@ -81,6 +81,7 @@ You decided on 2026-12-22: the inventory screen is the style point. Every other 
 | Text dim | `868686` | captions, closed tabs, prompt names, secondary values, the word Empty of a free quick slot, and an action of the item menu that cannot run, whose row is this grey while it is lit; the plus sign between two keys, the line under an objective, the joints of a panel | 5.8 | 4.6 |
 | Text | `B4B4B4` | sentences, button text, legends of input icons, menu row icons, spare rounds; the title of an objective that is done | 10.1 | 8.0 |
 | Text bright | `E4E4E4` | headings, open tab, single-line labels, counts, loaded rounds, the lines of a crosshair, the diamond of an objective | 16.5 | 13.1 |
+| Cell lit | `D3D3D3` | only the Tint over the picture of an empty cell while it is lit. Nothing is drawn in it by itself | | |
 | White | `F8F8F8` | the highlight: lit tile, lit row; the dot of a crosshair; a notice for a moment, when it is sent again | 19.8 | 15.7 |
 | Good | `40E778` | healthy status, full count: a full gun in the ammo counter, on a tile and in its row, and a full stack | 12.9 | 10.3 |
 | Caution | `E0B04A` | middle status | 10.5 | 8.3 |
@@ -175,7 +176,7 @@ A label that sits straight on the game picture, with no dark band behind it, may
 | Quick slot menu | its middle is 665 from the left edge and 460 from the top, half way between the edge and the inventory's panel. The weapon's picture, 15, its caption and name; 30; the four rows; 30; the sentence. With larger text it starts below the objective behind it when it needs the room. The cover stops at the footer strip, so the prompts stay bright |
 | Question | 740 wide, and as high as its words: 300 with a title, one line and two answers, and 54 more for each further answer. Inner padding 48, 42, 48, 40. 8 between the title and the sentence, 30 between the sentence and the answers. An answer is 644 wide and at least 54 high. The four lines go on for 1200 to the sides, and for 700 up and down |
 
-Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 48, 64, and for messages 36, 56 and 88. Pick from these before adding another.
+Spacing steps in use: 3 to 16, 18, 20, 21, 22, 24, 28, 30, 32, 40, 42, 48, 60, 64, 72, and for messages 36, 56 and 88. Pick from these before adding another.
 
 ## 8. Textures
 
@@ -188,7 +189,9 @@ Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 
 | `T_UI_CellLocked` | 192 x 192 | Image | | 96, 96 | locked cell |
 | `T_UI_MenuPanel` | 16 x 16 | Box | 0.25 | | item menu background with its 1 pixel border |
 | `T_UI_MenuShadow` | 176 x 176 | Box | 0.4545 | | shadow around the item menu, slot padding -40, -28, -40, -52 |
-| `Icons/T_UI_ItemAction_*` | 32 x 32 | Image | | 28, 28 | the icons of the item menu, and the mark on the tile of the weapon in hand. White, with a black border of 0.5 and a small soft shadow in black, blur 0.5. Exported from Figma at 1x, not at double size: the game leaves out lines this thin when it draws a texture at less than half its size |
+| `Icons/T_UI_ItemAction_*` | 32 x 32; Store and Transfer 64 x 64 | Image | | 28, 28 | the icons of the item menu, and the mark on the tile of the weapon in hand. White, with a black border of 0.5 and a small soft shadow in black, blur 0.5. Exported from Figma at 1x, not at double size: the game leaves out lines this thin when it draws a texture at less than half its size. Store and Transfer, the icons of Store and Take, have no border |
+| `Inventory/T_UI_CornerBadge` | 125 x 100 | Image | | 36, 24 | behind the count on a tile, in `W_ItemStat` |
+| `Icons/T_UI_Icon_ChevronLeft`, `Icons/T_UI_Icon_ChevronRight` | 64 x 64 | Image | | 14, 14 | the two arrows beside the inventory's tabs, with Tint `868686` |
 | `T_UI_RowHighlight` | 8 x 40 | Image | | 8, 40; in `W_RowHighlight` 16, 16 | lit row of a menu; white row, Fill Brush of `W_RowHighlight` |
 | `T_UI_RowGlow` | 112 x 96 | Box | 0.4375 | 16, 16 | its glow, Glow Brush of `W_RowHighlight` |
 | `T_UI_LineFade` | 128 x 128 | Image | | 128, 1 or 1, 128 | the four lines of a question. It is white and fades toward all four edges; Tint `3D3D3D` |
@@ -199,6 +202,10 @@ Spacing steps in use: 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 24, 30, 32, 40, 42, 
 | `T_UI_Band` | 128 x 8 | Box | L 0.4375, T 0, R 0.4375, B 0 | 128, 8; in the ammo counter 193, 50 | band behind every message, the ammo counter, the quick slots, and the objective in a menu. It is white, and Color and Opacity makes it `000000C7`. Its soft ends are 56 wide. With Draw As Image and 128, 1, it is the line under an objective, in `868686` |
 | `T_UI_DiamondGlow` | 192 x 192 | Image | | 48, 48 | glow around the diamond of an objective, slot padding -18.5; Color and Opacity `E4E4E4` |
 | `Masks/T_BackgroundMask` | 128 x 128 | Image | | 54, 54 | your own texture: the light behind a key that was pressed, slot padding -9 |
+| `Icons/T_WorldMarker_Interactable` | 256 x 256 | Image | | 55.7, 55.7 | the ring of a world marker |
+| `T_UI_Marker_Flash` | 384 x 384 | Image | | 72, 72 | the flash behind a world marker as it appears |
+| `T_UI_Marker_LabelPlate` | 384 x 168 | Box | 0 | 96, 42 | the plate behind a world marker's words |
+| `Icons/T_UI_Icon_ChevronDown` | 64 x 64 | Image | | 16.5, 16.5 | the arrow of a world marker at the edge of the screen |
 
 Import settings for every UI texture: Compression Settings Uncompressed (RGBA8), Mip Gen Settings NoMipmaps, Texture Group UI, sRGB on. (Older versions of Unreal call that compression UserInterface2D (RGBA).)
 
@@ -212,7 +219,7 @@ Rules:
 
 ## 9. Button styles
 
-Every style has Single Material off.
+They lie in `/Game/_/UI/Styles/ButtonStyles`. Every style has Single Material off.
 
 | Style | Brushes | Button Padding | Min Height | Text styles |
 |---|---|---|---|---|
@@ -240,7 +247,7 @@ While a button is lit, its Highlight Style takes the place of its Style, sizes i
 | `W_BoundActionButton` | `BS_Button_Action` | it has no such field |
 | `W_MenuButton` by itself: the Controls screen. Its child `W_PromptAnswer`, with Min Height 54: the answers of `W_PromptConfirm` | `BS_Button_Menu` | `BS_Button_Menu_Highlight` |
 | rows of `W_PauseMenu` (`W_MenuButton`) | `BS_Button_Large` | `BS_Button_Large_Highlight` |
-| rows of `W_ItemMenu` (`W_MenuButton`) | `BS_Button_ContextMenu`; Unavailable Style `BS_Button_ContextMenu_Unavailable` | `BS_Button_ContextMenu_Highlight`; Unavailable Highlight Style `BS_Button_ContextMenu_Unavailable_Highlight` |
+| `W_ItemMenuButton`, a child of `W_MenuButton`: the eight rows of `W_ItemMenu` | `BS_Button_ContextMenu`; Unavailable Style `BS_Button_ContextMenu_Unavailable` | `BS_Button_ContextMenu_Highlight`; Unavailable Highlight Style `BS_Button_ContextMenu_Unavailable_Highlight` |
 | `W_GridCell` | `BS_InventoryCell` | `BS_InventoryCell_Highlight`; Holding Style `BS_InventoryCell` |
 | `W_QuickSlotMenuEntry` | `BS_QuickSlot` | none; the look is drawn by the row inside it, `W_QuickSlot`, which is no button |
 
@@ -248,13 +255,16 @@ While a button is lit, its Highlight Style takes the place of its Style, sizes i
 
 ### Item tile (`W_GridItem`)
 
-| Part (the names the code requires) | Draws |
+| Part | Draws |
 |---|---|
+| `Icon` | the item's picture |
 | `Background` | `T_UI_CellFilled`, as a box: the dark tile with its inner shadow |
 | `Highlight` | `W_TileHighlight`: the white tile and the glow, shown while the item is highlighted or its menu is open |
 | `EquippedMarker` | `T_UI_ItemAction_Equip`, top right, 28 x 28: the picture of Equip in the item menu |
 | `QuickSlotKeyWidget` | `W_InputKey` at 70 percent, top left: the key of the item's quick slot |
 | `CornerStat` | `W_ItemStat`, bottom right: the count (section 6) |
+
+The code needs none of these parts. It fills the ones it finds by their names, so a part with another name simply shows nothing. Only `CornerStat` can have any name.
 
 | State | Look |
 |---|---|
@@ -296,6 +306,8 @@ The row is at least 55 high, with or without a hold: Min Height on `W_BoundActio
 
 What is around every full-screen menu: the blur and the cover over the game, the grime, the footer strip with its line, the prompts, and the scratches over it all. The inventory and the pause menu are built in it, and a new full-screen menu starts with it. Everything dark in it goes on to the edge of the window.
 
+**A new full-screen menu** is a Widget Blueprint with the parent **Modular Activatable Widget**, and this frame goes into it. `Plugins/ModularUI/README.md` has every step: section 2.1, Make your first screen.
+
 | Setting on the copy in a menu | Inventory | Pause menu |
 |---|---|---|
 | Blur Strength | 0 | 5 |
@@ -311,7 +323,7 @@ The strip's height is in one widget, `W_MenuFooter`: at least 102, and higher wi
 
 ### Item menu (`W_ItemMenu`)
 
-Black panel with a 1 pixel border, at least 236 wide, soft shadow around it. Rows are 40 high. The lit row is white with black text; other rows have `B4B4B4` text and icons. The icon on the lit row keeps its own colors, white with black lines. Only Store and Take turn black there: they have no border, so in white nobody would see them. It opens to the right of the item, 8 away, level with its top.
+Black panel with a 1 pixel border, at least 236 wide, soft shadow around it. Each row is a `W_ItemMenuButton`, which has what all eight share: their styles, and the colours of their icons. A copy in the menu sets only its icon and its words, Discard also its hold, and Store and Take the black of their lit icon. Rows are 40 high. The lit row is white with black text; other rows have `B4B4B4` text and icons. The icon on the lit row keeps its own colors, white with black lines. Only Store and Take turn black there: they have no border, so in white nobody would see them. It opens to the right of the item, 8 away, level with its top.
 
 You decided on 2027-01-01 how an action looks that cannot run now, such as Use at full health: it stays in its place, in grey. Its text and icon are `868686`. While it is lit, its row is `868686` instead of white, with black text and icon, and the sentence above the prompts says why it cannot run. A press does nothing but answer: the row shakes once, and a short sound plays.
 
@@ -372,6 +384,18 @@ The box is black, on the cover. Its four lines go on past the corners and fade o
 `Cancel` is lit first, so a key that was pressed by mistake changes nothing. The keys for back mean `Cancel`, too. A click beside the box does nothing.
 
 With any number of answers, the last one is lit first, and back means it. A question that doesn't end with `Cancel` can name another one for both. How to ask one is in `Plugins/ModularUI/README.md`, section 7.
+
+### Sounds of the menus
+
+| When | Sound |
+|---|---|
+| The inventory opens; closes | `UI_Fader_01_Cue`; `UI_Esc_07_Cue` |
+| The pause menu opens; closes | `UI_Fader_07_Cue`; `UI_Esc_07_Cue` |
+| The item menu, the quick slot menu, the Controls screen or a question opens; closes | `UI_Confirm_07_Cue`; `UI_Esc_05_Cue` |
+| The light moves to another row, button, item or cell, or the mouse comes onto a tab | `UI_Button_04_Cue` |
+| A press on an action of the item menu that cannot run | `UI_Confirm_07_Cue` |
+
+You decided on 2027-01-02: any other press is silent, because what it opens or closes has a sound already. A menu has its two in **Open Sound** and **Close Sound**, a button its one in **Highlight Sound**. A tab never takes the light, so its sound is in its style: **Hovered Sound** of `BS_Button_Tab`. What is heard as an item is moved is in **Sounds** on `W_InventoryScreen`.
 
 ### Low health
 
@@ -627,9 +651,9 @@ The set is complete when every keyboard, mouse and gamepad key in the engine's k
 | `InputIcons.csv` | the one list of which texture goes on which key: 128 lines for keyboard and mouse, 32 for each gamepad, 2 more for the PlayStation touchpad |
 | `SetInputIcons.py` | fills Input Brush Data Map on the controller data from that list, with Image Size 36, 36; sets the import settings of section 8 on the textures; compares with the engine's key list. It does not save |
 
-To add an icon: draw it to the first table, name it by the engine's name for the key, import it, add one line to `InputIcons.csv`, and run the script (Tools > Execute Python Script). A second run replaces and adds; it never makes a second row for a key. The build guide's section 10 has every click.
+To add an icon: draw it to the first table, name it by the engine's name for the key, import it, add one line to `InputIcons.csv`, and run the script (Tools > Execute Python Script). A second run replaces and adds; it never makes a second row for a key.
 
-The first version of the script stopped in the editor at the first icon, before it had changed anything: it called the brush command `unreal.WidgetBlueprintLibrary`, and the editor's name is `unreal.WidgetLibrary` (checked against the editor's published Python interface for Unreal 5.6). The script in the build guide and in the zip has the right name since 2026-12-20, and you reported fixing your own copy. Its three Common Input names (`input_brush_data_map`, `key`, `key_brush`) are from memory: that interface does not list the plugin.
+**Neither file is in the project** (looked on 2027-01-02): they came with the icons, in a zip. Put them into `Tools/InputIcons`, beside the `.uproject` file, so that they are there for the next icon. Three names in the script are from memory, those of Common Input (`input_brush_data_map`, `key`, `key_brush`): the editor's published Python interface does not list that plugin.
 
 ## 13. Motion
 
@@ -642,6 +666,9 @@ The first version of the script stopped in the editor at the first icon, before 
 | Crosshair | fades in and out within 0.18 seconds. How it closes and opens is in section 10 |
 | Ammo counter | waits 0.1 seconds, fades in within 0.25, stays 2, fades out within 0.17 |
 | Quick slots on the HUD | fade in within 0.15 seconds, stay 2, fade out within 0.25 |
+| Inventory | fades in within 0.25 seconds. What is in its panel starts 0.05 later and takes 0.2: it fades in, slides 16 from the right and grows from 97 percent. Fades out within 0.15 |
+| Item menu | fades in within 0.15 seconds, while it slides 20 away from its item. Goes the same way |
+| An item that gets a new place in the grid | glides there in about 0.06 seconds: Glide Speed 50 on `W_InventoryGrid` |
 | Pause menu | fades in within 0.22 seconds. Its parts start 0.03 later and slide 16 into place: the rows and the objective from the left, the condition from the right. Fades out within 0.15 |
 | Quick slot menu | fades in within 0.12 seconds, and goes the same way |
 | An action that cannot run, when it is pressed | its row shakes once within 0.25 seconds, 4 pixels to a side at most. `Shake` in `W_MenuButton` |
@@ -668,10 +695,13 @@ Motion is short and tied to an action. Nothing moves for decoration. The glow of
 | What | Where |
 |---|---|
 | Text styles | `/Game/_/UI/Styles/TextStyle`, flat, no subfolders |
+| Button styles | `/Game/_/UI/Styles/ButtonStyles`, flat, too |
+| Fonts | `/Game/_/UI/Fonts`, with a folder for the files of each |
 | Messages | `/Game/_/UI/Messages`. The hints are in its folder `Hints` |
-| UI textures | `/Game/_/UI/Textures` |
+| UI textures | `/Game/_/UI/Textures`, with the folders `Icons`, `Inventory`, `Masks`, `Menu`, `Overlays` and `Tabs` |
 | UI materials | `/Game/_/UI/Materials` |
 | Widgets of the HUD | `/Game/_/UI/HUD`; the HUD itself is `/Game/_/UI/W_HUDLayout` |
+| What the HUD and every menu lie in, and the notices over them all | `/Game/_/UI/W_RootLayout` |
 | Full-screen menus | `/Game/_/UI/Screens` |
 | The question and its answers | `/Game/_/UI/Prompts` |
 | What different menus or folders share: the frame, its footer, the menu button, the keys, the footer prompt, the tabs, the lights, the condition, the objective in a menu, a weapon's row and the rounds in it | `/Game/_/UI/Foundation` |
@@ -682,14 +712,14 @@ Motion is short and tied to an action. Nothing moves for decoration. The glow of
 | Shader files | `Shaders`, beside the `.uproject` file. A material includes one as `/Project/<name>.ush` |
 | Input icons | `/Game/_/Input/Icons/<set>` |
 | Controller data | `/Game/_/Input` |
-| `InputIcons.csv` and `SetInputIcons.py` | `Tools/InputIcons`, beside the `.uproject` file. A suggestion: they are not part of the game, so any folder outside Content works |
+| `InputIcons.csv` and `SetInputIcons.py` | not in the project yet (section 12). `Tools/InputIcons`, beside the `.uproject` file, is the place for them, as they are not part of the game |
 | This file, and reference pictures if you keep any | `Docs/UI` |
 
-What widgets of different folders use lies in `Foundation`. What only the widgets of one folder use stays in that folder. `Screens` is for the menus themselves, not for their parts: a part that different menus share, such as `W_Condition`, lies in `Foundation`, and a part of only one lies in the folder named for it, such as `Options` for Controls. The inventory and the item box count as one menu, so `W_ItemMenu` and `W_ItemDetails` stay in `Inventory`. The three lights lie together in `Foundation`, although only tiles use `W_TileHighlight`.
+What widgets of different folders use lies in `Foundation`. What only the widgets of one folder use stays in that folder. `Screens` is for the menus themselves, not for their parts: a part that different menus share, such as `W_Condition`, lies in `Foundation`, and a part of only one lies in the folder named for it, such as `Options` for Controls. The inventory and the item box count as one menu, so `W_ItemMenu`, its `W_ItemMenuButton` and `W_ItemDetails` stay in `Inventory`. The three lights lie together in `Foundation`, although only tiles use `W_TileHighlight`.
 
 A widget is named for where it belongs, then for what it is: `W_GridCell`, `W_GridItem`, `W_ListSlot`, `W_ItemBoxRow`.
 
-A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It never keeps the name Unreal gives it, such as `SizeBox_0`.
+A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. Don't keep the name Unreal gives it, such as `SizeBox_0`. Some older widgets still have such names: rename them when you work on one.
 
 ## 15. Rules for adding or changing anything
 
@@ -704,7 +734,7 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 9. A new input icon is a texture, a line in `InputIcons.csv` and a run of the script. Rows are not typed into the controller data by hand, so the list and the engine cannot drift apart.
 10. A line of 1 pixel is a **Modular Line** from the Palette, never an Image: a small screen can lose an Image that thin.
 11. A row or a box with text in it gets a least size (Min Desired Height), not a fixed one (Height Override), so larger text and longer words fit.
-12. A text is a **Modular Text** from the Palette, never a Common Text or a Text: only a Modular Text grows with the player's setting Text Size.
+12. A text is a **Modular Text** from the Palette, never a Common Text or a Text: only a Modular Text grows with the player's setting Text Size. **Compile** names each one that isn't.
 13. A new menu is looked at with the largest text, too: `Hades.TextSize 2` in the console, and `Hades.TextSize 1` for the usual one. Nothing is cut off without "…", lies on other words, or leaves the screen.
 
 ## 16. Engine behaviour this relies on
@@ -765,8 +795,7 @@ Anything fixed that you must not change:
 | Quit to Main Menu | It is in the pause menu, but hidden, until there is a main menu. |
 | Low health on an HDR screen | Not looked at. Its colours are made for a normal screen. |
 | Box textures at 4K | Made for 1080p; slightly soft when doubled. |
-| PlayStation and Switch icon switching | Icons exist. The engine set-up is written from memory and not confirmed. |
-| `SetInputIcons.py` in the editor | You reported fixing the wrong command name yourself. The log of the working run was not sent. Until it shows the lines of the build guide's step 10.7, treat the icons as not confirmed. |
+| PlayStation and Switch icon switching | PlayStation's icons are on their keys, in `BP_GamepadControllerData_PlayStation`, but nobody has looked at them in the game. Switch's have no controller data yet. |
 | Item descriptions | The names of the handgun's ammunition and of the two injectors, and what the injectors do, are assumed. The box that shows a recipe's result in the crafting menu was not measured. |
 | The engine's key list | 128 keyboard and mouse keys and 34 gamepad keys, from memory. The script's two `with no icon` lines settle it. |
 
@@ -791,3 +820,4 @@ Anything fixed that you must not change:
 | 2026-12-30 | Round 4 of the UI review: names and folders. The shortcut menu is called quick slot menu, as the player reads Quick Slot everywhere. Section 14: which folder a widget lies in, the three folders that were missing, and how a widget is named. Section 10: one light with a child for tiles and one for rows, one row of tabs for every menu, and the footer prompt without its empty box. Section 13: the two other lights that pulse as fast. Section 16: where an animation ends. |
 | 2026-12-30 | Round 5 of the UI review: room for larger text, and questions with more than two answers. Every text is a Modular Text and grows with the setting Text Size: sections 6 and 15. The footer strip grows with its texts, everything above it goes by it, and `W_MenuFooter` is the one place for its height: sections 7 and 10. Your decisions: the inventory's condition stands at the bottom left, and an item's description gets the rest of the column and ends with "…" where that isn't enough: sections 5, 7 and 10. The question has as many answers as it needs, each a `W_PromptAnswer`: sections 7, 9 and 10. Section 16: how a text is cut, and the room for a part that isn't there. Section 18: the messages and the menus were looked at with larger text, so two items are gone, and Inspect is new. |
 | 2027-01-01 | Round 6 of the UI review. An action of the item menu that cannot run is grey, as you decided, says why, and answers a press with a shake and a sound: sections 5, 9, 10, 13 and 14. So section 18 has one item less. A weapon's row is one widget on the HUD and in the quick slot menu, `W_QuickSlot` in the folder Foundation: sections 9, 10, 14 and 15. |
+| 2027-01-02 | Round 7 of the UI review. Your decisions: a tab makes a sound under the mouse, the quick slot menu and the Controls screen have the sounds of the item menu, and a press stays silent. New in section 10: the sounds of the menus, and what a new menu starts from. New in section 15: **Compile** names a text that isn't a Modular Text. The rows of the item menu are `W_ItemMenuButton`: sections 9, 10 and 14. Corrected, because the game has it that way: what is confirmed (section 1), the greys and the tint of a lit cell (3 and 5), the spacing steps (7), seven textures (8), the parts of a tile (10), how the inventory and the item menu open (13), and where the button styles, the fonts and the root layout lie (14). Section 12 no longer tells how the script's first version went wrong, and says that its files are not in the project. |

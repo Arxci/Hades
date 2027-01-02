@@ -35,6 +35,7 @@
 #include "InventoryWidgetHelpers.h"
 #include "Layers/ModularUISubsystem.h"
 #include "ModularInventory.h"
+#include "ModularUICompile.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUIInput.h"
@@ -289,7 +290,7 @@ void UInventoryScreenWidget::PostLoad()
 	// saved against, which may have set them itself, so only a pair other than the archetype's is carried over, and a screen saved since keeps
 	// its Put On Another Item. The pair is then set to the archetype's, as a screen saved since loads it. A screen Blueprint made from another
 	// screen Blueprint is the exception: what it didn't save comes from that one, carried over or not, depending on which loaded first, so it
-	// can come out wrong where either holds an old pair, and has to be checked by hand, as the README says.
+	// can come out wrong where either holds an old pair, and has to be checked by hand.
 	const UInventoryScreenWidget* ScreenArchetype = Cast<UInventoryScreenWidget>(GetArchetype());
 	const bool bArchetypeSwapItems = ScreenArchetype ? ScreenArchetype->InteractionStyle.bSwapItems_DEPRECATED : true;
 	const bool bArchetypeSwapPicksUpOther = ScreenArchetype ? ScreenArchetype->InteractionStyle.bSwapPicksUpOther_DEPRECATED : false;
@@ -348,6 +349,14 @@ void UInventoryScreenWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluep
 		// It still starts somewhere: the first cell of the page that opens.
 		CompileLog.Note(LOCTEXT("NoFocusTarget", "No grid is named MainGrid and Get Desired Focus Target isn't implemented, so the highlight starts on the first grid cell, list entry or slot of the page that opens, in designer order. Name the main grid MainGrid to start on its first cell."));
 	}
+
+	// Only where the Blueprint has a designer of its own: one made from another screen's Blueprint shows that one's.
+	const bool bHasItemMenuStack = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryScreenWidget, ItemMenuStack)) != nullptr;
+	const bool bOpensItemMenus = ItemMenuClass || ModularUI::IsCalledInGraph(GetClass(), FindFunction(GET_FUNCTION_NAME_CHECKED(UInventoryScreenWidget, OpenItemMenu)));
+	if (BlueprintWidgetTree.RootWidget && bOpensItemMenus && !ItemMenuLayer.IsValid() && !bHasItemMenuStack)
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("NoPlaceForItemMenu", "The screen's item menu has nowhere to open, so an item that's asked for its menu does nothing. Set Item Menu Layer to a layer above the screen's own, such as UI.Layer.Modal, or add a Common Activatable Widget Stack that fills the screen, and name it ItemMenuStack."), CompileLog);
+	}
 }
 
 void UInventoryScreenWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
@@ -396,13 +405,19 @@ void UInventoryScreenWidget::ValidateCompiledDefaults(IWidgetCompilerLog& Compil
 		InteractionStyle.LeftClick, InteractionStyle.RightClick, InteractionStyle.Accept, InteractionStyle.DoubleClick, InteractionStyle.LongPress
 	};
 	bool bAnyDefaultActionPress = false;
+	bool bAnyItemMenuPress = ItemMenuInputAction != nullptr;
 	for (const EInventoryItemPress Press : Presses)
 	{
 		bAnyDefaultActionPress |= Press == EInventoryItemPress::DefaultAction;
+		bAnyItemMenuPress |= Press == EInventoryItemPress::OpenItemMenu;
 	}
 	if (bAnyDefaultActionPress && (!DefaultActions || DefaultActions->Actions.IsEmpty()))
 	{
 		CompileLog.Warning(LOCTEXT("NoDefaultActions", "Interaction Style sets a press to Default Action, but Default Actions has no actions, so that press does nothing. Give Default Actions an action set, such as one with Use, then Equip, or set the press to something else."));
+	}
+	if (bAnyItemMenuPress && !ItemMenuClass && !GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UInventoryScreenWidget, OnItemMenuRequested)))
+	{
+		CompileLog.Note(LOCTEXT("NoItemMenuClass", "Item Menu Class is empty, and On Item Menu Requested isn't used, so a press or a key that asks for an item's menu does nothing. Set Item Menu Class to an item menu, or open a menu of your own in On Item Menu Requested."));
 	}
 
 	// The keys that order by tags order nothing without them.

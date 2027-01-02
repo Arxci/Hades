@@ -25,6 +25,14 @@ void UInventorySlotWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepri
 	// A stat widget placed in the designer shows a stat of the slot's item by itself, so one that could show nothing is named here.
 	UInventoryStatWidget::ValidatePlacedStatWidgets(BlueprintWidgetTree, CompileLog);
 }
+
+void UInventorySlotWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	InventoryWidgets::ReportNoContainer(*this, StaticClass(), ContainerTag,
+		{ GET_FUNCTION_NAME_CHECKED(UInventorySlotWidget, SetContainer), GET_FUNCTION_NAME_CHECKED(UInventorySlotWidget, SetContainerPlacement) }, CompileLog);
+}
 #endif
 
 void UInventorySlotWidget::NativeConstruct()
@@ -102,7 +110,7 @@ UInventoryItemWidget* UInventorySlotWidget::GetItemWidget(FInventoryItemHandle I
 
 void UInventorySlotWidget::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
 {
-	SetContainer(InventoryWidgets::FindPawnContainer(NewPawn, ContainerTag));
+	SetContainer(InventoryWidgets::FindPawnContainer(*this, NewPawn, ContainerTag));
 }
 
 void UInventorySlotWidget::Refresh()

@@ -170,7 +170,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FModularMenuEntryChosenSignature,
  * Give the root a full-screen, hit-testable border, which can be a dim backdrop for a modal menu, so presses off the menu reach it and
  * nothing behind it can be hovered while it's open. Put Menu Panel in a Canvas Panel filling the screen, with Size To Content ticked.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, PrioritizeCategories = ("ContextMenu|Placement", "ModularUI|Input"))
 class MODULARUI_API UModularContextMenuWidget : public UModularActivatableWidget
 {
 	GENERATED_BODY()
@@ -304,6 +304,9 @@ protected:
 	virtual void RegisterConfirmAction() override;
 	virtual void AddRevealParts(FModularUIReveal& InReveal) override;
 	virtual FText GetDescriptionOf(const UWidget& Widget) const override;
+#if WITH_EDITOR
+	virtual bool HasDescriptionWidget(const UWidgetTree& BlueprintWidgetTree) const override;
+#endif
 	virtual void NativeOnNavigationInputChanged(EModularNavigationInput NavigationInput) override;
 	virtual void NativeOnGameWindowActiveChanged(bool bActive) override;
 	virtual bool KeepsPressFromContent(const FPointerEvent& MouseEvent) const override;
@@ -586,11 +589,9 @@ protected:
 	FModularUITransition OpenTransition;
 
 	/**
-	 * The menu comes out from behind what it opened beside, rather than over it, as a drawer pulled out from under it: Menu Panel clips Menu
-	 * Content, which slides out of Menu Panel's edge nearest the anchor, from all the way behind it, so nothing of the menu ever covers the
-	 * anchor. Open Transition's timing, easing, fade and growth still apply, and its slide covers the menu's whole width or height, whatever
-	 * its Slide Distance. Needs Menu Content inside Menu Panel; without it, the menu slides as Open Transition says. Where the menu has a
-	 * Menu Clip, that clips in Menu Panel's place, so a shadow beside it can reach past the menu's edge.
+	 * The menu slides out from behind what it opened beside, as a drawer does, rather than appearing over it. It needs Menu Content inside Menu
+	 * Panel, and then slides by the menu's own size, whatever Open Transition's Slide Distance says; the rest of Open Transition still applies.
+	 * More in Modular UI's README, Context menus.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Transition")
 	bool bSlideFromBehindAnchor = false;

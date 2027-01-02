@@ -1,5 +1,6 @@
 ﻿#include "Messages/ModularMessageFeed.h"
 
+#include "Algo/AnyOf.h"
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
@@ -17,6 +18,7 @@
 #include "Messages/ModularMessageKeyBar.h"
 #include "Messages/ModularMessageSubsystem.h"
 #include "ModularUI.h"
+#include "ModularUICompile.h"
 #include "Widgets/ModularWipeBox.h"
 
 #define LOCTEXT_NAMESPACE "ModularMessageFeed"
@@ -131,14 +133,21 @@ void UModularMessageFeed::ValidateCompiledWidgetTree(const UWidgetTree& Blueprin
 		CompileLog.Warning(LOCTEXT("MovesWithoutBox", "Newest First or Entry Move Time is set, and EntryPanel isn't a Vertical Box or Horizontal Box, so the entries show in the order EntryPanel puts them, and move at once. Make EntryPanel a Vertical Box or Horizontal Box, or untick Newest First and set Entry Move Time to 0."));
 	}
 
-	// The feed's own message widgets show only without entries; each entry has its own.
+	// The feed's own message widgets show only without entries; each entry has its own. The settings for them hide with an Entry Class.
 	if (EntryClass)
 	{
-		if (bHideCountOfOne || bKeepIconShape)
-		{
-			CompileLog.Warning(LOCTEXT("SingleSettingsWithEntries", "Hide Count Of One or Keep Icon Shape is on under Single Message, and Entry Class is set, so the feed doesn't show its message itself and they do nothing. Set them on the Entry Class instead."));
-		}
 		return;
+	}
+	const FName OwnParts[] =
+	{
+		GET_MEMBER_NAME_CHECKED(UModularMessageFeed, TitleText), GET_MEMBER_NAME_CHECKED(UModularMessageFeed, MessageText),
+		GET_MEMBER_NAME_CHECKED(UModularMessageFeed, IconImage), GET_MEMBER_NAME_CHECKED(UModularMessageFeed, CountText),
+		GET_MEMBER_NAME_CHECKED(UModularMessageFeed, KeyBar)
+	};
+	const bool bHasOwnPart = Algo::AnyOf(OwnParts, [&BlueprintWidgetTree](const FName Part) { return BlueprintWidgetTree.FindWidget(Part) != nullptr; });
+	if (!bHasOwnPart && !GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularMessageFeed, OnMessageShown)))
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("ShowsNothing", "Entry Class is empty, and the designer has none of the widgets the feed shows a message in itself, such as a Text Block named TitleText or MessageText, so messages come and nothing of them shows. Set an Entry Class and name a panel EntryPanel, or add a Text Block named MessageText."), CompileLog);
 	}
 	const UImage* Icon = Cast<UImage>(BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularMessageFeed, IconImage)));
 	if (bKeepIconShape && !Icon)

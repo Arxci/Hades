@@ -16,7 +16,7 @@ class UCommonActivatableWidgetContainerBase;
  * with the Modular UI Subsystem go onto it. Set it as Root Layout Class in Project Settings > Plugins > Modular UI, and the subsystem makes
  * one for each player and keeps it on their screen. Lay anything else that should show over every layer in it too, such as message feeds.
  */
-UCLASS(Abstract, meta = (DisableNativeTick))
+UCLASS(Abstract, PrioritizeCategories = ("Layers"), meta = (DisableNativeTick))
 class MODULARUI_API UModularRootLayout : public UCommonUserWidget
 {
 	GENERATED_BODY()

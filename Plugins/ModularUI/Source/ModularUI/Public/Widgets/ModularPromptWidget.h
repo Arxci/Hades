@@ -47,7 +47,7 @@ enum class EModularPromptRightClick : uint8
  * Give the root a full-screen, hit-testable backdrop, so nothing behind the dialog can be pressed while it's open, and lay the dialog
  * itself out in Prompt Panel, so a click off it can cancel it.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, PrioritizeCategories = ("Prompt", "ModularUI|Input"))
 class MODULARUI_API UModularPromptWidget : public UModularActivatableWidget
 {
 	GENERATED_BODY()
@@ -62,6 +62,10 @@ public:
 	//~ Begin UModularActivatableWidget Interface
 	virtual UWidget* FindFocusTarget() const override;
 	//~ End UModularActivatableWidget Interface
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+#endif
 
 	/** Shows the question. Call it before the dialog shows, such as from the push's initializer, or after to change it. */
 	UFUNCTION(BlueprintCallable, Category = "Prompt")

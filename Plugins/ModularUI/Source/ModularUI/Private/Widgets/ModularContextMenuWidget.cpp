@@ -27,6 +27,7 @@
 
 #include "Layers/ModularUISubsystem.h"
 #include "ModularUI.h"
+#include "ModularUICompile.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUISettings.h"
@@ -165,6 +166,13 @@ void UModularContextMenuWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bl
 {
 	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
 
+	// The menu is moved beside its anchor through its slot in the canvas.
+	const UWidget* Panel = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, MenuPanel));
+	if (Panel && Placement != EModularMenuPlacement::AsDesigned && !Cast<UCanvasPanelSlot>(Panel->Slot))
+	{
+		CompileLog.Warning(LOCTEXT("PanelOutsideCanvas", "MenuPanel isn't directly in a Canvas Panel, so Placement, Menu Gap and Screen Padding do nothing: the menu opens where the designer has it, rather than beside what it's for. Put MenuPanel in a Canvas Panel that fills the screen, or set Placement to As Designed."));
+	}
+
 	// A menu laid out in its parent class has no widgets of its own here, and one that asks in a dialog needs none for it.
 	const bool bAsksInDialog = PromptPresentation == EModularPromptPresentation::Dialog && PromptClass && PromptLayer.IsValid();
 	if (!BlueprintWidgetTree.RootWidget || bAsksInDialog)
@@ -193,6 +201,21 @@ void UModularContextMenuWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bl
 		CompileLog.Warning(FText::Format(LOCTEXT("CannotAsk", "The menu has some of the widgets that ask a question, but none named {0}, so it can't ask one: what asks first, such as throwing something away, happens at once, as if the player had said yes. Give it a widget of that name, or remove the others if it never asks."),
 			FText::FromName(bHasPanel ? ConfirmButtonName : PromptPanelName)));
 	}
+
+	// Without a Confirm Button it still asks the questions that list their answers, so a misspelled one only shows in what happens unasked.
+	const bool bMayHaveMisnamed = bHasPanel && bListsAnswers && !Has(ConfirmButtonName);
+	const UCommonButtonBase* Misnamed = bMayHaveMisnamed ? ModularUI::FindUnheardButton(BlueprintWidgetTree.FindWidget(PromptPanelName), GetClass()) : nullptr;
+	if (Misnamed)
+	{
+		CompileLog.Warning(FText::Format(LOCTEXT("MisnamedConfirmButton", "{0}, a button in PromptPanel, does nothing, and no button there is named {1}, so the menu only asks the questions that list their answers: what asks for a plain yes or no, such as throwing something away, happens at once, as if the player had said yes. If {0} says yes, name it {1}. If it's for something else, give it an On Clicked event in the graph."),
+			FText::FromName(Misnamed->GetFName()), FText::FromName(ConfirmButtonName)));
+	}
+}
+
+bool UModularContextMenuWidget::HasDescriptionWidget(const UWidgetTree& BlueprintWidgetTree) const
+{
+	// The screen the menu opened from says what its entries do.
+	return bShowDescriptionOnScreen || Super::HasDescriptionWidget(BlueprintWidgetTree);
 }
 
 void UModularContextMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const

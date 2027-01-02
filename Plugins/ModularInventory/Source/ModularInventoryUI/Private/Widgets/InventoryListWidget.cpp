@@ -27,6 +27,13 @@ void UInventoryListWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileL
 		CompileLog.Warning(FText::Format(NSLOCTEXT("InventoryListWidget", "EntryWithOwnPlace", "Entry Class {0} has a Container Tag or a Slot Tag, so its entries find that place again as the player's pawn changes, over the one the list gave them. Clear both on the entry class: the list gives each entry its place."),
 			FText::FromString(EntryClass->GetName())));
 	}
+	if (!EntryClass)
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), FText::Format(NSLOCTEXT("InventoryListWidget", "NoEntryClass", "{0} has no Entry Class, so it lists no items. Set it to a widget whose parent class is Inventory Slot Widget."),
+			ModularUI::GetNameInMessage(*this)), CompileLog);
+	}
+
+	InventoryWidgets::ReportNoContainer(*this, StaticClass(), ContainerTag, { GET_FUNCTION_NAME_CHECKED(UInventoryListWidget, SetContainer) }, CompileLog);
 }
 #endif
 
@@ -65,7 +72,7 @@ void UInventoryListWidget::SetContainer(FInventoryContainerHandle InContainer)
 
 void UInventoryListWidget::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
 {
-	SetContainer(InventoryWidgets::FindPawnContainer(NewPawn, ContainerTag));
+	SetContainer(InventoryWidgets::FindPawnContainer(*this, NewPawn, ContainerTag));
 }
 
 UInventorySlotWidget* UInventoryListWidget::GetEntryWidget(int32 Index) const

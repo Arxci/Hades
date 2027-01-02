@@ -21,6 +21,7 @@
 #endif
 
 #include "ModularActivatableWidget.h"
+#include "ModularUICompile.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
 #include "ModularUISettings.h"
@@ -75,6 +76,20 @@ void UModularButton::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidg
 {
 	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
 
+	// Only a Common Text takes a text style, and a label of any other kind is left as it is, without a word.
+	const UWidget* LabelPart = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularButton, Label));
+	const auto HasTextStyle = [](const UCommonButtonStyle* Look)
+	{
+		return Look && (Look->NormalTextStyle || Look->NormalHoveredTextStyle || Look->SelectedTextStyle || Look->SelectedHoveredTextStyle || Look->DisabledTextStyle);
+	};
+	const bool bHasTextStyle = HasTextStyle(GetStyle()) || HasTextStyle(HighlightStyle.GetDefaultObject()) || HasTextStyle(UnavailableStyle.GetDefaultObject())
+		|| HasTextStyle(UnavailableHighlightStyle.GetDefaultObject());
+	if (LabelPart && !LabelPart->IsA<UCommonTextBlock>() && bHasTextStyle)
+	{
+		CompileLog.Warning(FText::Format(LOCTEXT("LabelWithoutStyle", "Label is a {0}, which takes no text style, so its words keep the designer's look whatever the button's styles say, such as white words on a highlight that turns white. Replace it with a Common Text, or a Modular Text."),
+			LabelPart->GetClass()->GetDisplayNameText()));
+	}
+
 	// Highlight shows only while the button is the highlight, so on a button that never is, it would never show, without a word.
 	const bool bHasHighlightWidget = HasHighlightWidget(BlueprintWidgetTree);
 	if (!CanBeHighlighted())
@@ -102,6 +117,21 @@ bool UModularButton::HasHighlightWidget(const UWidgetTree& BlueprintWidgetTree) 
 void UModularButton::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
 {
 	Super::ValidateCompiledDefaults(CompileLog);
+
+	// Only a widget named Label shows Label Text, unless a graph of the button's own takes it from Get Label Text.
+	if (!LabelText.IsEmpty() && !ModularUI::HasInDesigner(*this, GET_MEMBER_NAME_CHECKED(UModularButton, Label))
+		&& !ModularUI::IsCalledInGraph(GetClass(), FindFunction(GET_FUNCTION_NAME_CHECKED(UModularButton, GetLabelText))))
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), FText::Format(LOCTEXT("LabelShownNowhere", "{0} has a Label Text, but its Blueprint has no widget named Label in the designer, so the button shows no words. Add a Modular Text there and name it Label, or clear Label Text."),
+			ModularUI::GetNameInMessage(*this)), CompileLog);
+	}
+
+	// Common UI takes how long to hold from Hold Data, or else from the project. With neither, no hold is ever long enough, and it says nothing.
+	if (GetRequiresHold() && !HoldData && !ICommonInputModule::GetSettings().GetDefaultHoldData())
+	{
+		CompileLog.Warning(FText::Format(LOCTEXT("NoHoldData", "{0} has Requires Hold ticked and no Hold Data, which says how long to hold, and the project's Common UI Input Data has no Default Hold Data either, so the button can never be pressed. Set one of the two, or untick Requires Hold."),
+			ModularUI::GetNameInMessage(*this)));
+	}
 
 	if (!CanBeHighlighted())
 	{

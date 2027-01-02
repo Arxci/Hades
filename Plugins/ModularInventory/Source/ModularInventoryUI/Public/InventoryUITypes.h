@@ -93,26 +93,17 @@ struct MODULARINVENTORYUI_API FInventoryUISounds
 	TObjectPtr<USoundBase> PickUp;
 
 	/**
-	 * The held item moved on to other cells, or to another slot or entry, as it's aimed: once for each step, such as a tick for each cell it
-	 * moves, with the mouse, the keys or a gamepad, once a frame at most, and with the mouse and a gamepad at most once each Move Held Interval.
-	 * Not as it's picked up, turned or split, which play their own sounds, nor as it goes with the highlight to the still pointer once a menu
-	 * over the screen closes. While an item is held, this is the only sound a step plays: Hover Item and Hover Empty Spot play again once it's
-	 * put down. None, the default, plays nothing, as grids played with the mouse are often silent.
+	 * The held item moved on to other cells, or to another slot or entry, as it's aimed: once for each step, such as a tick for each cell. While
+	 * an item is held, it's the only sound a step plays, and with the mouse and a gamepad it waits for Move Held Interval. None, the default, is
+	 * silent; more in Modular Inventory's README, Sounds.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<USoundBase> MoveHeld;
 
 	/**
-	 * The least time, in seconds, from one Move Held to the next while the mouse or a gamepad's D-pad or stick moves the held item: a quick
-	 * sweep with the mouse can cross a cell each frame, and a diagonal, with the mouse across a cell's corner or with the stick, steps through
-	 * the cell beside it first, so without it their ticks run together. A step sooner than this after the last Move Held moves the held item
-	 * without the sound. Each press of the keys that moves the held item plays Move Held, however soon, so a held key plays it at the pace of the
-	 * system's key repeat, about 30 a second by default on Windows. With any input, steps in the same frame play it once. 0 plays it for each
-	 * step, once a frame at most. Above 0.1, how often the engine repeats a held D-pad direction by default, a held D-pad plays it on fewer
-	 * steps, and above 0.125, how often the engine repeats a stick pushed all the way, so does such a stick. Each Move Held plays to its end,
-	 * so a sound longer than the time from one to the next plays over itself, such as a double tick in a sweep, or most sounds at a held key's
-	 * pace: give the sound a Sound Concurrency with Max Count 1, Resolution Rule Stop Oldest and Retrigger Time 0, so each Move Held cuts off
-	 * the one before and the concurrency adds no pace of its own.
+	 * The least time from one Move Held to the next with the mouse or a gamepad, so a quick sweep doesn't run its ticks together: a step sooner
+	 * than this is silent. The keys never wait for it, and 0 plays every step. Give a sound longer than a tick a Sound Concurrency, as Modular
+	 * Inventory's README says under Sounds.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0", UIMax = "0.2", Units = "s", EditCondition = "MoveHeld != nullptr", EditConditionHides))
 	float MoveHeldInterval = 0.06f;
@@ -271,11 +262,9 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 	float LongPressTime = 0.5f;
 
 	/**
-	 * While browsing, an empty grid cell, slot or list entry the pointer moves onto takes the highlight, as a step of the keys or a gamepad onto
-	 * one does. Off, only items take the highlight from the pointer, as many inventories played with the mouse do: over an empty spot the
-	 * highlight stays where it was while Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight), and nothing is
-	 * highlighted there while it's off. A click on an empty spot highlights it either way, and while an item is held, the pointer aims it at the
-	 * spot under it, empty or not.
+	 * The mouse highlights an empty grid cell, slot or list entry too, as the keys and a gamepad do. Off, it highlights only items, and over an
+	 * empty spot Always Show Highlight decides whether the last one stays lit; a click highlights the spot either way. More in Modular
+	 * Inventory's README, Interaction Style.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bPointerHighlightsEmptySpots = true;
@@ -288,30 +277,24 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 #endif
 
 	/**
-	 * How a mouse drag shows the held item. On, grids draw it on the cells it would land on, it stays on the last cells aimed at as the pointer
-	 * leaves them, and the drag let go anywhere puts it there. Off, a drag visual carries it under the cursor, it stops being aimed as the
-	 * pointer leaves an inventory widget, and the drag let go over nothing fires On Dropped Outside and puts it back. Every other hold, by the
-	 * keys, a gamepad, a click, the Move action or a split, is always drawn on the cells it would land on and keeps its aim, whatever this says.
+	 * How a mouse drag shows the held item: on, it's drawn on the cells it would land on, and letting go anywhere puts it there; off, it hangs
+	 * under the cursor, and letting go over nothing fires On Dropped Outside and puts it back. Only a drag goes by it: an item held any other way
+	 * is always drawn on the cells. More in Modular Inventory's README, Interaction Style.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bSnapHeldItem = false;
 
 	/**
-	 * What putting the held item down on other items does: Refuse; Trade Places, the default, where the two swap spots; Pick Up Other, which
-	 * trades places and then holds the other item, to put down somewhere else; or Make Room, where the items in its way move into the space it
-	 * leaves, as grids show while it's aimed, with Make Room Anywhere In Grid shown below it. Whatever it says, a stack of the same kind with
-	 * room for the held item is joined first, and an equipment slot makes way, sending what was in it to its owner's storage. With Make Room,
-	 * the held item's own spot in its grid is drawn empty while it's aimed at that grid, whatever the item widget's Left Behind Opacity says, so
-	 * the items moving into it are never drawn over it. Snap Held Item works with every value.
+	 * What putting the held item down on other items does: Refuse; Trade Places; Pick Up Other, which trades places and then holds the other
+	 * item; or Make Room, where the items in its way move into the space it leaves. Whatever it says, a stack of the same kind with room is
+	 * joined first, and an equipment slot makes way. More in Modular Inventory's README, Making room.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	EInventoryPutOnItem PutOnAnotherItem = EInventoryPutOnItem::TradePlaces;
 
 	/**
-	 * Items in the held item's way that don't fit in the space it leaves go to the nearest free spot in their grid instead, nearest to where each
-	 * was, as do the items in its way in a grid it doesn't come from, and when only part of a stack is held, which leaves no space behind. Off,
-	 * they only go into the space it leaves, so it can go only where they fit there. Items moved aside never leave their grid, turn or join a
-	 * stack. Shown while Put On Another Item is Make Room, the only value that reads it.
+	 * Items in the held item's way that don't fit in the space it leaves go to the nearest free spot in their grid instead. Off, they only go
+	 * into the space it leaves, so it can go only where they fit there. More in Modular Inventory's README, Making room.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (EditCondition = "PutOnAnotherItem == EInventoryPutOnItem::MakeRoom", EditConditionHides))
 	bool bMakeRoomAnywhereInGrid = false;
@@ -329,13 +312,9 @@ struct MODULARINVENTORYUI_API FInventoryInteractionStyle
 #endif
 
 	/**
-	 * What a right-click does while an item is held, during a mouse drag too. Put Back and Rotate work anywhere on an inventory screen, a quick
-	 * slot included. Put Back puts the held item back as the button goes down, and ends a mouse drag that carried it, so letting go of the left
-	 * button then drops nothing. Rotate turns the held item, and a mouse drag goes on. With Rotate, the right button turns the held item rather
-	 * than putting it back, while Modular UI's Back Icon Keys, with Right Mouse Button in it, still shows that button as Back's key in action
-	 * bars, named by the screen's Put Back Display Name while an item is held. Letting go of the right button never puts the held item down
-	 * while the screen takes input: during a mouse drag, Modular UI then keeps the right button's press and release from Slate, which would end
-	 * the drag as a drop at the release.
+	 * What a right-click does while an item is held, during a mouse drag too: As Usual, what Right Click says; Put Back; or Rotate. Put Back and
+	 * Rotate win over everything else the right mouse button does on an inventory screen, such as clearing a quick slot, or Back with Modular
+	 * UI's Extra Back Keys. More in Modular Inventory's README, Interaction Style.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	EInventoryHeldRightClick HeldRightClick = EInventoryHeldRightClick::AsUsual;
@@ -424,6 +403,7 @@ struct MODULARINVENTORYUI_API FInventoryTagColor
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FGameplayTag Tag;
 
+	/** The color for items with Tag. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FLinearColor Color = FLinearColor::White;
 };
@@ -566,6 +546,7 @@ struct MODULARINVENTORYUI_API FInventoryTagLabel
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FGameplayTag Tag;
 
+	/** What the details say for an item with Tag, such as Two-Handed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	FText Label;
 };
@@ -606,6 +587,7 @@ struct MODULARINVENTORYUI_API FInventoryItemPreview
 	 */
 	bool Matches(const FInventoryItemQuery& Filter) const;
 
+	/** The item it draws. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	TObjectPtr<UInventoryItemDefinition> Definition;
 
@@ -617,9 +599,11 @@ struct MODULARINVENTORYUI_API FInventoryItemPreview
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "0"))
 	FIntPoint Cell = FIntPoint::ZeroValue;
 
+	/** Turned a quarter turn, as the player turns an item in a grid. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI")
 	bool bRotated = false;
 
+	/** How many are in its stack. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory UI", meta = (ClampMin = "1"))
 	int32 Count = 1;
 

@@ -11,6 +11,7 @@
 
 #include "InventorySubsystem.h"
 #include "ModularInventory.h"
+#include "ModularUICompile.h"
 #include "ModularUIFocus.h"
 #include "Widgets/InventoryEquippedItemWidget.h"
 #include "Widgets/InventoryItemDetailsWidget.h"
@@ -77,16 +78,7 @@ void UInventoryStatWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bluepri
 	const bool bHasEvent = GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UInventoryStatWidget, OnStatChanged));
 	if (!bHasValueText && !bHasLabelText && !bHasDifferenceText && !bHasBar && !bHasEvent)
 	{
-		// A Blueprint made from a game's own stat widget class, which may show the stat in C++, gets a note rather than a warning.
-		const FText Message = LOCTEXT("StatShownNowhere", "The designer has no Text Block named ValueText, LabelText or DifferenceText and no Progress Bar named Bar, and On Stat Changed isn't used, so the widget shows nothing of a stat. Name a Text Block ValueText for the number, or a Progress Bar Bar for a meter.");
-		if (GetParentNativeClass(GetClass()) == UInventoryStatWidget::StaticClass())
-		{
-			CompileLog.Warning(Message);
-		}
-		else
-		{
-			CompileLog.Note(Message);
-		}
+		ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("StatShownNowhere", "The designer has no Text Block named ValueText, LabelText or DifferenceText and no Progress Bar named Bar, and On Stat Changed isn't used, so the widget shows nothing of a stat. Name a Text Block ValueText for the number, or a Progress Bar Bar for a meter."), CompileLog);
 		return;
 	}
 

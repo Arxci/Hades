@@ -48,7 +48,7 @@ struct FInventoryChangeSet;
  * Locked Marker if it has one, and take no focus. A grid that grows to fit also draws a free row below its last, or as many as the held
  * item is tall, for the player to put items in.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Grid"))
 class MODULARINVENTORYUI_API UInventoryGridWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -170,23 +170,19 @@ protected:
 	float GlideSpeed = 0.0f;
 
 	/**
-	 * What Left and Right, on the arrow keys or a gamepad, do at the grid's left and right edges: Leave, the default, goes on to whatever is
-	 * beside the grid, such as equipment slots; Wrap goes round to the other end of the row; Stop stays on the edge. As a screen's Navigation
-	 * Edge does for the whole screen, under Modular UI > Navigation. While an item is held, Left and Right move it to the next spot that way
-	 * where it's drawn somewhere new and covers no locked cell, and this acts once no such spot is left in the row: Leave goes on to what's
-	 * beside the grid; Wrap goes round to the first such spot from the row's other end, or keeps the held item where it is if there's none;
-	 * Stop keeps it where it is.
+	 * What Left and Right, on the arrow keys or a gamepad, do at the grid's left and right edges: Leave goes on to what's beside the grid, such
+	 * as equipment slots, Wrap goes round to the other end of the row, and Stop stays. The grid answers before its screen: only Leave passes the
+	 * press on to the screen's own Navigation Edge. A held item steps as far as it can first; more in Modular Inventory's README, Stepping a held
+	 * item.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Grid|Navigation")
 	EModularNavigationEdge HorizontalNavigationEdge = EModularNavigationEdge::Leave;
 
 	/**
-	 * What Up and Down, on the arrow keys or a gamepad, do at the grid's top and bottom: Leave, the default, goes on to whatever is above or
-	 * below the grid; Wrap goes round to the other end of the column; Stop stays on the edge. Tab and Shift+Tab follow it too, at the grid's
-	 * last and first cells: Wrap goes round to its other end, and Stop keeps them in the grid. While an item is held, Up and Down move it to
-	 * the next spot that way where it's drawn somewhere new and covers no locked cell, and this acts once no such spot is left in the column:
-	 * Leave goes on to what's above or below the grid; Wrap goes round to the first such spot from the column's other end, or keeps the held
-	 * item where it is if there's none; Stop keeps it where it is.
+	 * What Up and Down, on the arrow keys or a gamepad, do at the grid's top and bottom, and Tab and Shift+Tab at its last and first cells: Leave
+	 * goes on to what's beside the grid, Wrap goes round to the other end, and Stop stays. The grid answers before its screen: only Leave passes
+	 * the press on to the screen's own Navigation Edge. A held item steps as far as it can first; more in Modular Inventory's README, Stepping a
+	 * held item.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Grid|Navigation")
 	EModularNavigationEdge VerticalNavigationEdge = EModularNavigationEdge::Leave;

@@ -97,7 +97,7 @@ struct MODULARINVENTORYUI_API FInventoryRecipeView
 
 
 /** One ingredient in a recipe menu's entry: its icon, how many one craft takes, and how many the player has. */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Recipe"))
 class MODULARINVENTORYUI_API UInventoryRecipeIngredientWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -146,6 +146,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Recipe")
 	bool bTintWhenMissing = true;
 
+	/** Count Text's color while the player hasn't enough for one craft. Only with Tint When Missing. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Recipe", meta = (EditCondition = "bTintWhenMissing"))
 	FLinearColor MissingColor = FLinearColor(FColor(217, 83, 79));
 
@@ -162,7 +163,7 @@ private:
  * Highlight Style. A recipe that can't be made now locks it: it shows Unavailable Style, as every locked Modular Button does, and can still be
  * highlighted, so the player sees why.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Recipe", "ModularButton"))
 class MODULARINVENTORYUI_API UInventoryRecipeMenuEntry : public UModularButton
 {
 	GENERATED_BODY()
@@ -225,6 +226,9 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Recipe", meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> IngredientPanel;
 
+	/**
+	 * The widget made in Ingredient Panel for each ingredient, whose parent class is Inventory Recipe Ingredient Widget. Without one, none shows.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Recipe")
 	TSubclassOf<UInventoryRecipeIngredientWidget> IngredientClass;
 
@@ -268,13 +272,18 @@ private:
  * Lay Recipe Panel out inside Menu Panel. The menu stays open after a craft, showing the new counts, until Close On Craft, or until the item
  * is used up.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, PrioritizeCategories = ("RecipeMenu|Recipes", "ItemMenu|Actions", "ContextMenu|Placement", "ModularUI|Input"))
 class MODULARINVENTORYUI_API UInventoryRecipeMenuWidget : public UInventoryItemMenuWidget
 {
 	GENERATED_BODY()
 
 public:
 	UInventoryRecipeMenuWidget(const FObjectInitializer& ObjectInitializer);
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+#endif
 
 	/**
 	 * Lists Book's recipes that take the item, checked with Context Tags on top of the menu's own, such as a workbench's. The Craft action

@@ -100,7 +100,7 @@ struct FModularMessagePlace
  * took its place and has gone, unless it was hidden meanwhile. With the log category LogModularUI at Verbose, the log says as each message
  * shows and goes, and why it goes.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("MessageFeed"))
 class MODULARUI_API UModularMessageFeed : public UUserWidget
 {
 	GENERATED_BODY()
@@ -204,14 +204,14 @@ protected:
 
 	/**
 	 * The newest entry first in Entry Panel, at its top or left, the others moving along to make room for it. Off, the newest is last. For
-	 * an Entry Panel that's a Vertical Box or Horizontal Box holding only the entries.
+	 * an Entry Panel that's a Vertical Box or Horizontal Box; anything else in it stays before the entries.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Message Feed|Entries")
 	bool bNewestFirst = false;
 
 	/**
 	 * How long entries take to move, easing out, as one goes and they close up the gap it leaves, or one comes in and pushes them along. 0
-	 * moves them at once. For an Entry Panel that's a Vertical Box or Horizontal Box holding only the entries.
+	 * moves them at once. For an Entry Panel that's a Vertical Box or Horizontal Box; anything else in it stays before the entries.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Message Feed|Entries", meta = (ClampMin = "0", Units = "s"))
 	float EntryMoveTime = 0.0f;
@@ -245,26 +245,30 @@ protected:
 	TObjectPtr<UModularMessageKeyBar> KeyBar;
 
 	/** What Count Text says. {Count} is the message's count. */
-	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "EntryClass == nullptr", EditConditionHides))
 	FText CountFormat = INVTEXT("x{Count}");
 
 	/** Count Text shows nothing for a count of 1, only for 2 and up. */
-	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "EntryClass == nullptr", EditConditionHides))
 	bool bHideCountOfOne = false;
 
 	/** Each icon keeps its own shape, as large as fits inside Icon Image's Image Size. Center Icon Image in a box of that size. */
-	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "EntryClass == nullptr", EditConditionHides))
 	bool bKeepIconShape = false;
 
 	/** How the message comes in, on Message Panel or the feed. */
-	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "EntryClass == nullptr", EditConditionHides))
 	FModularUITransition ShowTransition;
 
 	/** The message goes by playing Show Transition backwards. Off, it plays Hide Transition. */
-	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message")
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "EntryClass == nullptr", EditConditionHides))
 	bool bHideReversesShow = false;
 
-	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "!bHideReversesShow", EditConditionHides))
+	/**
+	 * How the message goes, on Message Panel or the feed. Shown while Hide Reverses Show is off, which would play Show Transition backwards
+	 * instead.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Message Feed|Single Message", meta = (EditCondition = "EntryClass == nullptr && !bHideReversesShow", EditConditionHides))
 	FModularUITransition HideTransition;
 
 	/**

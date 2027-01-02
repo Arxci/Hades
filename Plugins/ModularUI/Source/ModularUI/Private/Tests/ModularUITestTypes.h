@@ -26,14 +26,11 @@
 #include "Styling/CoreStyle.h"
 #include "UObject/UnrealType.h"
 
-#if WITH_EDITOR
-#include "Editor/WidgetCompilerLog.h"
-#endif
-
 #include "Messages/ModularMessageFeed.h"
 #include "Messages/ModularMessageKeyWidget.h"
 #include "ModularActivatableWidget.h"
 #include "ModularUIGameplayTags.h"
+#include "Tests/ModularUITestBlueprint.h"
 #include "Widgets/ModularButton.h"
 #include "Widgets/ModularContextMenuWidget.h"
 #include "Widgets/ModularInputKeyWidget.h"
@@ -73,23 +70,6 @@ struct FModularUITestEvents
 private:
 	TArray<FString> Events;
 };
-
-
-#if WITH_EDITOR
-/** Keeps what a widget says as its Blueprint is compiled. */
-class FModularUITestCompilerLog : public IWidgetCompilerLog
-{
-public:
-	virtual ~FModularUITestCompilerLog() = default;
-
-	virtual TSubclassOf<UUserWidget> GetContextClass() const override { return UUserWidget::StaticClass(); }
-
-	TArray<FString> Said;
-
-protected:
-	virtual void InternalLogMessage(TSharedRef<FTokenizedMessage>& Message) override { Said.Add(Message->ToText().ToString()); }
-};
-#endif
 
 
 /** A gray text style of 20, and a black one of 28, as a button has one for each of its states. */
@@ -702,6 +682,10 @@ public:
 		AnswerButtonClass = UModularUITestButton::StaticClass();
 		OpenTransition.Duration = 0.0f;
 	}
+
+	/** A button of its own, as a game's menu may have one that lowers the amount. Nothing is there while nobody places it. */
+	UPROPERTY()
+	TObjectPtr<UModularButton> MinusButton;
 
 	TArray<UModularUITestButton*> GetAnswers() const { return FindModularUITestAnswers(*AnswerPanel); }
 

@@ -19,7 +19,7 @@ enum class ECommonInputType : uint8;
  * once. It shows the keys the player has bound, for the device in use, and follows as either changes. Keys without an icon in the platform's
  * Common Input controller data are left out, and it's collapsed while there's none to show.
  */
-UCLASS(meta = (DisplayName = "Modular Message Key Bar"))
+UCLASS(PrioritizeCategories = ("MessageKeys"), meta = (DisplayName = "Modular Message Key Bar"))
 class MODULARUI_API UModularMessageKeyBar : public UWidget
 {
 	GENERATED_BODY()

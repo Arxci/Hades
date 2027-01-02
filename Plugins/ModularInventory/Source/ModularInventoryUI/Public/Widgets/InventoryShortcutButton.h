@@ -18,7 +18,7 @@ class UInventoryShortcutWidget;
  * back where it was, as the slot only points at it; dropping a dragged item on it does the same. A right-click empties the slot, as Right Click
  * Clears says. It's a Common UI button: style it like the cells.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Shortcut"))
 class MODULARINVENTORYUI_API UInventoryShortcutButton : public UCommonButtonBase
 {
 	GENERATED_BODY()

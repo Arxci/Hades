@@ -45,7 +45,7 @@ private:
  * fading. Wipe In runs it from where it is to all of the content at Wipe Speed, in real time, so it runs while the game is paused. It never
  * changes the content's size or place, only how much of it is drawn.
  */
-UCLASS(meta = (DisplayName = "Modular Wipe Box"))
+UCLASS(PrioritizeCategories = ("Wipe"), meta = (DisplayName = "Modular Wipe Box"))
 class MODULARUI_API UModularWipeBox : public UContentWidget
 {
 	GENERATED_BODY()

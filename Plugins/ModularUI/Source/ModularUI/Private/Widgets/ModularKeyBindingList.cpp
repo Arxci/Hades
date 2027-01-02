@@ -11,7 +11,12 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameplayTagContainer.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 #include "ModularUI.h"
+#include "ModularUICompile.h"
 #include "Widgets/ModularKeyBindingSlot.h"
 #include "Widgets/ModularKeyCapture.h"
 
@@ -165,6 +170,23 @@ UModularKeyBindingList::UModularKeyBindingList(const FObjectInitializer& ObjectI
 {
 	CancelKeys = { EKeys::Escape, EKeys::Gamepad_Special_Right };
 }
+
+#if WITH_EDITOR
+#define LOCTEXT_NAMESPACE "ModularKeyBindingList"
+
+void UModularKeyBindingList::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	if (!RowClass)
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), FText::Format(LOCTEXT("NoRowClass", "{0} has no Row Class, so it lists no keys. Set it to a widget whose parent class is Modular Key Binding Row."),
+			ModularUI::GetNameInMessage(*this)), CompileLog);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
+#endif
 
 void UModularKeyBindingList::NativePreConstruct()
 {

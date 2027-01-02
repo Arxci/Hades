@@ -57,7 +57,7 @@ namespace ModularUI
  * - Set Scalar and Set Color ease any other parameter toward a value, at an Ease Rate, so a change reads as a transition rather than a jump.
  * It runs while it's constructed and visible, and keeps still in the designer.
  */
-UCLASS(meta = (DisplayName = "Modular Driven Image"))
+UCLASS(PrioritizeCategories = ("DrivenImage"), meta = (DisplayName = "Modular Driven Image"))
 class MODULARUI_API UModularDrivenImage : public UImage
 {
 	GENERATED_BODY()

@@ -211,6 +211,24 @@ void UModularActivatableWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bl
 			FText::FromName(Wrong->GetFName()), Wrong->GetClass()->GetDisplayNameText()));
 	}
 
+	// What a button says it does shows in Description Text, or for a button on a page, in that of the screen the page is on.
+	UWidget* const* Described = Placed.FindByPredicate([](const UWidget* Widget)
+	{
+		const UModularButton* Button = Cast<UModularButton>(Widget);
+		return Button && !Button->GetDescription().IsEmpty();
+	});
+	if (Described && !HasDescriptionWidget(BlueprintWidgetTree) && !GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularActivatableWidget, OnDescriptionChanged)))
+	{
+		CompileLog.Note(FText::Format(LOCTEXT("DescriptionShownNowhere", "{0} has a Description, but the designer has no Text Block named DescriptionText to say it in, so it never shows. Add one, such as along the bottom. A page on a screen that has one needs none of its own."),
+			FText::FromName((*Described)->GetFName())));
+	}
+
+	// A menu that forgets its Input Config opens like any other, and then nothing on it works. A page on another widget leaves it alone on purpose.
+	if (InputConfig == EModularUIInputMode::Default && !GetDesiredInputConfig().IsSet())
+	{
+		CompileLog.Note(LOCTEXT("DefaultInputConfig", "Input Config is Default, so this widget leaves the input to whatever had it: opened over the game, no key works on it, not even Back, and the game goes on getting them. Set it to Menu for a menu. Default is right for a page placed on another widget, which has an Input Config of its own."));
+	}
+
 	// Only menus need somewhere for gamepad focus to start, and a menu without one starts on its first control. Subclasses in C++, such as
 	// context menus, usually find it themselves.
 	if (InputConfig != EModularUIInputMode::Menu || GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularActivatableWidget, BP_GetDesiredFocusTarget)))
@@ -218,6 +236,11 @@ void UModularActivatableWidget::ValidateCompiledWidgetTree(const UWidgetTree& Bl
 		return;
 	}
 	CompileLog.Note(LOCTEXT("NoFocusTarget", "Get Desired Focus Target isn't implemented, so the keys and a gamepad start on this menu's first button, slider or other control, in the designer's order, looking inside the user widgets on it too. Implement it to start somewhere else. If its C++ parent finds a start of its own, that one is used."));
+}
+
+bool UModularActivatableWidget::HasDescriptionWidget(const UWidgetTree& BlueprintWidgetTree) const
+{
+	return BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularActivatableWidget, DescriptionText)) != nullptr;
 }
 
 void UModularActivatableWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const

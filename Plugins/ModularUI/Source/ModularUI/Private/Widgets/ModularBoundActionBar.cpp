@@ -21,8 +21,13 @@
 #include "Input/UIActionBinding.h"
 #include "InputAction.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 #include "ModularActivatableWidget.h"
 #include "ModularUI.h"
+#include "ModularUICompile.h"
 #include "ModularUIFocus.h"
 #include "ModularUIInput.h"
 
@@ -153,6 +158,17 @@ void UModularBoundActionBar::PostLoad()
 const FText UModularBoundActionBar::GetPaletteCategory()
 {
 	return LOCTEXT("PaletteCategory", "Modular UI");
+}
+
+void UModularBoundActionBar::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	if (!ActionButtonClass)
+	{
+		CompileLog.Warning(FText::Format(LOCTEXT("NoActionButtonClass", "{0} has no Action Button Class, so it shows no actions. Set it to a button that shows a bound action, such as a widget whose parent class is Common Bound Action Button."),
+			ModularUI::GetNameInMessage(*this)));
+	}
 }
 #endif
 

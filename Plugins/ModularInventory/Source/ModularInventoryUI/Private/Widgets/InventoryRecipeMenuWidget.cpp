@@ -1,5 +1,6 @@
 ﻿#include "Widgets/InventoryRecipeMenuWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "CommonTextBlock.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
@@ -7,12 +8,17 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 #include "Crafting/InventoryRecipe.h"
 #include "Data/InventoryItemDefinition.h"
 #include "InventoryComponent.h"
 #include "InventorySubsystem.h"
 #include "InventoryWidgetHelpers.h"
 #include "ModularInventory.h"
+#include "ModularUICompile.h"
 #include "Widgets/InventoryItemWidget.h"
 
 #define LOCTEXT_NAMESPACE "InventoryRecipeMenuWidget"
@@ -204,6 +210,29 @@ UInventoryRecipeMenuWidget::UInventoryRecipeMenuWidget(const FObjectInitializer&
 	UncraftableReason = LOCTEXT("Uncraftable", "That can't be made now.");
 	CraftPromptText = LOCTEXT("CraftPrompt", "Make how many?");
 }
+
+#if WITH_EDITOR
+void UInventoryRecipeMenuWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// Only where the Blueprint has a designer of its own: one made from another recipe menu's Blueprint shows that one's.
+	if (BlueprintWidgetTree.RootWidget && !BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryRecipeMenuWidget, RecipePanel)))
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("NoRecipePanel", "The designer has no panel named RecipePanel, so the menu lists no recipes. Add one inside MenuPanel, such as a Vertical Box, and name it RecipePanel."), CompileLog);
+	}
+}
+
+void UInventoryRecipeMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	if (!RecipeEntryClass)
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("NoRecipeEntryClass", "Recipe Entry Class is empty, so the menu lists no recipes. Set it to a widget whose parent class is Inventory Recipe Menu Entry."), CompileLog);
+	}
+}
+#endif
 
 void UInventoryRecipeMenuWidget::SetRecipeSource(const UInventoryRecipeBook* Book, const FGameplayTagContainer& InContextTags)
 {

@@ -37,7 +37,7 @@ enum class EModularInputKeyShowOn : uint8
  * out, while no key is bound for the device, or for a key the controller data has no icon for. In the designer it stays as laid out, so it
  * can be seen and placed, and draws the icon of its Design Time Key when it has one.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("InputKey"))
 class MODULARUI_API UModularInputKeyWidget : public UUserWidget
 {
 	GENERATED_BODY()

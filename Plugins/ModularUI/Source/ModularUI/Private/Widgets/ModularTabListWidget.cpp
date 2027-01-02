@@ -9,9 +9,14 @@
 #include "Engine/Texture2D.h"
 #include "Input/CommonUIInputTypes.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
 #include "InputAction.h"
 #include "ModularActivatableWidget.h"
 #include "ModularUI.h"
+#include "ModularUICompile.h"
 #include "ModularUIFocus.h"
 #include "ModularUIInput.h"
 #include "Widgets/ModularPageSwitcher.h"
@@ -33,6 +38,36 @@ UModularTabListWidget::UModularTabListWidget(const FObjectInitializer& ObjectIni
 {
 	bAutoListenForInput = true;
 }
+
+#if WITH_EDITOR
+#define LOCTEXT_NAMESPACE "ModularTabListWidget"
+
+void UModularTabListWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledDefaults(CompileLog);
+
+	// Tabs are often set where the tab list is placed, so one without any is no mistake.
+	if (!TabButtonClass && !Tabs.IsEmpty())
+	{
+		CompileLog.Warning(FText::Format(LOCTEXT("NoTabButtonClass", "{0} has Tabs but no Tab Button Class, so none of its tabs show. Set it to a widget whose parent class is Modular Tab Button."),
+			ModularUI::GetNameInMessage(*this)));
+	}
+
+	TSet<FName> TabIds;
+	for (int32 Index = 0; Index < Tabs.Num(); ++Index)
+	{
+		const FName TabId = MakeTabId(Index);
+		if (TabIds.Contains(TabId))
+		{
+			CompileLog.Warning(FText::Format(LOCTEXT("SameTabId", "{0} has more than one tab with the Tab Id {1}. Only the first of them shows, so the other's page can't be opened. Give each tab a Tab Id of its own, or leave it None."),
+				ModularUI::GetNameInMessage(*this), FText::FromName(TabId)));
+		}
+		TabIds.Add(TabId);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE
+#endif
 
 int32 UModularTabListWidget::GetOpenTabIndex() const
 {

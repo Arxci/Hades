@@ -50,6 +50,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vitals")
 	void UninitializeFromAbilitySystem();
 
+	/** Whether it runs on an ability system now, so Has Vital says which vitals the actor has. */
+	bool HasStarted() const { return AbilitySystem != nullptr; }
+
 	// Queries. Each takes the vital's tag, such as Vital.Health.
 	/** Whether the actor has the vital: an attribute set on its ability system declares it. False until the component has started. */
 	UFUNCTION(BlueprintPure, Category = "Vitals")

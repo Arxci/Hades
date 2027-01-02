@@ -63,6 +63,30 @@ void UHadesHUDLayout::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWid
 	{
 		CompileLog.Warning(LOCTEXT("NoPauseMenuClass", "Pause Menu Class, in Class Defaults, is empty, so the player can't pause the game. Set it to the pause menu, such as W_PauseMenu."));
 	}
+	if (InventoryScreenClass.IsNull())
+	{
+		CompileLog.Warning(LOCTEXT("NoInventoryScreenClass", "Inventory Screen Class, in Class Defaults, is empty, so the player can't open the inventory. Set it to the inventory screen, such as W_InventoryScreen."));
+	}
+
+	struct FKeyField
+	{
+		const UInputAction* InputAction;
+		FText FieldName;
+		FText Opens;
+	};
+	const FKeyField KeyFields[] =
+	{
+		{ PauseInputAction, LOCTEXT("PauseField", "Pause Input Action"), LOCTEXT("PauseOpens", "the pause menu") },
+		{ InventoryInputAction, LOCTEXT("InventoryField", "Inventory Input Action"), LOCTEXT("InventoryOpens", "the inventory") },
+		{ CraftingInputAction, LOCTEXT("CraftingField", "Crafting Input Action"), LOCTEXT("CraftingOpens", "the crafting tab") }
+	};
+	for (const FKeyField& Field : KeyFields)
+	{
+		if (!Field.InputAction)
+		{
+			CompileLog.Warning(FText::Format(LOCTEXT("NoInputAction", "{0}, in Class Defaults, is empty, so no key opens {1}. Set it to the input action that does."), Field.FieldName, Field.Opens));
+		}
+	}
 }
 #endif
 

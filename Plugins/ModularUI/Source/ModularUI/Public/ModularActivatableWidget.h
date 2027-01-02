@@ -75,7 +75,7 @@ enum class EModularUIInputMode : uint8
  * second click of a double-click never presses anything on it as it opens, nor on what's under it as it closes.
  * For a widget with pages, such as an options menu, name a Modular Page Switcher Pages and a Modular Tab List TabList: it links the two.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, PrioritizeCategories = ("ModularUI|Input"))
 class MODULARUI_API UModularActivatableWidget : public UCommonActivatableWidget
 {
 	GENERATED_BODY()
@@ -380,6 +380,14 @@ protected:
 	 */
 	virtual FText GetDescriptionOf(const UWidget& Widget) const;
 
+#if WITH_EDITOR
+	/**
+	 * Whether the designer has a widget that shows descriptions: one named DescriptionText. Override it for a widget that shows them some other
+	 * way, such as from Native On Description Changed, so compiling doesn't say that nothing shows them.
+	 */
+	virtual bool HasDescriptionWidget(const UWidgetTree& BlueprintWidgetTree) const;
+#endif
+
 	/**
 	 * What the widget asks of the player now, such as "Select an area to place this item." while one is held, said in Description Text
 	 * ahead of what's highlighted, though after what Show Description and menus over it say. Empty, the default, lets what's highlighted
@@ -503,10 +511,9 @@ protected:
 	FText ConfirmDisplayName;
 
 	/**
-	 * Input actions that close this as Back does, such as the key that opened it, so the same key toggles it: I for an inventory, or M for a
-	 * map. Shown in action bars only with Show Close Input Actions. One on the left, right or middle mouse button never runs while a menu with
-	 * Input Config Menu is open, as Common UI then passes only the mouse's thumb buttons on as keys, so those work. To close with the right
-	 * mouse button, add it to the project's Extra Back Keys (Project Settings > Plugins > Modular UI > Input) instead.
+	 * Input actions that close this as Back does, such as the key that opened it, so the same key toggles it. The left, right and middle mouse
+	 * buttons never run one while a menu is open: for the right one, use the project's Extra Back Keys. Action bars show them only with Show
+	 * Close Input Actions; more in Modular UI's README, Screens.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Input")
 	TArray<TObjectPtr<const UInputAction>> CloseInputActions;
@@ -520,14 +527,9 @@ protected:
 	bool bShowCloseInputActions = false;
 
 	/**
-	 * While it's on top and only the UI takes input, keyboard and gamepad focus stays on it, so the arrow keys, Tab and the gamepad always
-	 * reach something: when focus is lost to nothing, to the game viewport, to this widget itself rather than anything on it, or to a widget
-	 * under it, such as after a click on a tab, which takes no focus, focus goes back where it was on it, as Get Focus Return Target says,
-	 * once that's drawn. A press on it that nothing uses, such as on its empty space or a gap, leaves focus where it is. Focus that something
-	 * else takes, such as a dialog over it, or another window, such as the editor's, is left there; while the game plays in the editor, focus
-	 * lost to nothing comes back only while the cursor is over the game. It doesn't move the mouse's hover. Only for Input Config Menu, or
-	 * Default over a menu. It matters only while Always Show Highlight is off (Project Settings > Plugins > Modular UI > Highlight): with it
-	 * on, every menu keeps its focus this way, so one highlight always shows. Off, focus stays wherever Slate and Common UI leave it.
+	 * While it's open and only the UI takes input, focus stays on it, so the arrow keys, Tab and a gamepad always reach something: lost to
+	 * nothing, such as by a click on a tab, it comes back where it was. It matters only while Always Show Highlight is off (Project Settings >
+	 * Plugins > Modular UI > Highlight), as every menu keeps its focus with that on. More in Modular UI's README, Screens.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Modular UI|Navigation", meta = (EditCondition = "InputConfig == EModularUIInputMode::Menu || InputConfig == EModularUIInputMode::Default", EditConditionHides))
 	bool bKeepFocus = true;

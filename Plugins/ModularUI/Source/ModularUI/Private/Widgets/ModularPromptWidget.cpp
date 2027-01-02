@@ -1,5 +1,6 @@
 ﻿#include "Widgets/ModularPromptWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "CommonInputSubsystem.h"
 #include "Components/PanelWidget.h"
@@ -7,6 +8,11 @@
 #include "Components/TextBlock.h"
 #include "InputCoreTypes.h"
 
+#if WITH_EDITOR
+#include "Editor/WidgetCompilerLog.h"
+#endif
+
+#include "ModularUICompile.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUISettings.h"
 
@@ -37,6 +43,41 @@ void UModularPromptWidget::PostLoad()
 	}
 #endif
 }
+
+#if WITH_EDITOR
+void UModularPromptWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// A dialog laid out in its parent class has no widgets of its own here, and was checked as that one compiled.
+	if (!BlueprintWidgetTree.RootWidget)
+	{
+		return;
+	}
+
+	// A dialog whose questions all list their answers needs no Confirm Button, and has no Cancel Button either. A button of the game's own may
+	// answer yes by calling Confirm.
+	const auto Has = [&BlueprintWidgetTree](const FName Name) { return BlueprintWidgetTree.FindWidget(Name) != nullptr; };
+	const bool bListsAnswers = AnswerButtonClass && !Has(GET_MEMBER_NAME_CHECKED(UModularPromptWidget, CancelButton)) && Has(GET_MEMBER_NAME_CHECKED(UModularPromptWidget, AnswerPanel));
+	if (!Has(GET_MEMBER_NAME_CHECKED(UModularPromptWidget, ConfirmButton)) && !ModularUI::IsCalledInGraph(GetClass(), FindFunction(GET_FUNCTION_NAME_CHECKED(UModularPromptWidget, Confirm))))
+	{
+		if (!bListsAnswers)
+		{
+			ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("NoYes", "The designer has no button named ConfirmButton, so a question for a plain yes or no has no yes, and the player can only say no. Add a Modular Button named ConfirmButton. A dialog whose questions all list their own answers needs neither it nor a CancelButton, but a panel named AnswerPanel and an Answer Button Class."), CompileLog);
+		}
+		else if (const UCommonButtonBase* Misnamed = ModularUI::FindUnheardButton(BlueprintWidgetTree.RootWidget, GetClass()))
+		{
+			ModularUI::ReportMissing(*this, StaticClass(), FText::Format(LOCTEXT("MisnamedConfirmButton", "{0}, a button in the designer, does nothing, and none is named ConfirmButton, so a question for a plain yes or no has no yes, and the player can only say no. If {0} says yes, name it ConfirmButton. If it's for something else, give it an On Clicked event in the graph."),
+				FText::FromName(Misnamed->GetFName())), CompileLog);
+		}
+	}
+	if (!Has(GET_MEMBER_NAME_CHECKED(UModularPromptWidget, TitleText)) && !Has(GET_MEMBER_NAME_CHECKED(UModularPromptWidget, PromptText))
+		&& !GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularPromptWidget, OnRequestChanged)))
+	{
+		ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("NoQuestion", "The designer has no Text Block named TitleText or PromptText, so the player never reads what the question is. Add one of each: TitleText for the request's Title, and PromptText for its Message."), CompileLog);
+	}
+}
+#endif
 
 void UModularPromptWidget::SetRightClickForQuestion(EModularPromptRightClick InRightClick)
 {

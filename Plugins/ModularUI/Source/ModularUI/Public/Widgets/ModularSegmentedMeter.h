@@ -128,6 +128,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Meter", meta = (ClampMin = "0", ClampMax = "1", UIMin = "0", UIMax = "1"))
 	float Percent = 1.0f;
 
+	/** How many segments the meter has. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Meter", meta = (ClampMin = "1", ClampMax = "100"))
 	int32 SegmentCount = 10;
 
@@ -135,6 +136,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Meter", meta = (ClampMin = "0"))
 	float SegmentSpacing = 2.0f;
 
+	/** The end that fills first, and empties last. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Meter")
 	EModularMeterFill FillFrom = EModularMeterFill::LeftToRight;
 

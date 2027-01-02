@@ -11,6 +11,8 @@
 
 #include "ModularVitalDefinition.h"
 #include "ModularVitalRules.h"
+#include "ModularUICompile.h"
+#include "ModularVitals.h"
 #include "ModularVitalsComponent.h"
 #include "Widgets/ModularSegmentedMeter.h"
 
@@ -41,16 +43,7 @@ void UModularVitalWidget::ValidateCompiledWidgetTree(const UWidgetTree& Blueprin
 		|| GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UModularVitalWidget, OnStatusChanged));
 	if (!bHasValueText && !bHasStatusText && !bHasMeter && !bHasEvent)
 	{
-		// A Blueprint made from a game's own vital widget class, which may show the vital in C++, gets a note rather than a warning.
-		const FText Message = LOCTEXT("ShownNowhere", "The designer has no Text Block named ValueText or StatusText and no Modular Segmented Meter named Meter, and On Value Changed and On Status Changed aren't used, so the widget shows nothing. Name a Modular Segmented Meter Meter for a bar, or a Text Block ValueText for the numbers.");
-		if (GetParentNativeClass(GetClass()) == UModularVitalWidget::StaticClass())
-		{
-			CompileLog.Warning(Message);
-		}
-		else
-		{
-			CompileLog.Note(Message);
-		}
+		ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("ShownNowhere", "The designer has no Text Block named ValueText or StatusText and no Modular Segmented Meter named Meter, and On Value Changed and On Status Changed aren't used, so the widget shows nothing. Name a Modular Segmented Meter Meter for a bar, or a Text Block ValueText for the numbers."), CompileLog);
 	}
 }
 
@@ -132,6 +125,13 @@ void UModularVitalWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 			bWaitingForVital = false;
 			Refresh(false);
 		}
+		else if (Component->HasStarted() && !Component->GetDefinition(GetVitalTag()) && !bLoggedMissingVital)
+		{
+			// A listed vital that's missing has no attribute set, which the component has said as it started.
+			bLoggedMissingVital = true;
+			UE_LOG(LogVitals, Warning, TEXT("[Vitals] %s has nothing to show, as %s has no vital named %s. List its definition in Vitals, on the Vitals Component."),
+				*GetPathNameSafe(this), *GetNameSafe(Component->GetOwner()), *GetVitalTag().ToString());
+		}
 	}
 }
 
@@ -168,6 +168,7 @@ void UModularVitalWidget::BindVitalsComponent(UModularVitalsComponent* NewCompon
 		NewComponent->OnVitalChanged.AddUniqueDynamic(this, &ThisClass::HandleVitalChanged);
 	}
 	bWaitingForVital = NewComponent && GetVitalTag().IsValid() && !NewComponent->HasVital(GetVitalTag());
+	bLoggedMissingVital = false;
 
 	// A new pawn's vital shows as it is, without a trail from the last one's.
 	Refresh(false);

@@ -42,7 +42,7 @@ enum class EModularWorldMarkerEdgeFadeShape : uint8
  * Drawn over a Modular World Marker by the HUD's Modular World Marker Layer. The marker's owner drives it with state tags, progress and
  * one-shot event tags; subclasses react in the events below, such as showing a button prompt while the player is looking at its thing.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("WorldMarker|Screen"))
 class MODULARUI_API UModularWorldMarkerWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -146,6 +146,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen")
 	FVector2D ScreenOffset = FVector2D::ZeroVector;
 
+	/** What the marker does as its anchor nears the edge of the screen: None slides off with it, Fade fades out, and Clamp stays at the edge. */
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen")
 	EModularWorldMarkerEdgeMode EdgeMode = EModularWorldMarkerEdgeMode::None;
 
@@ -153,6 +154,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen", meta = (EditCondition = "EdgeMode == EModularWorldMarkerEdgeMode::Fade", EditConditionHides, ClampMin = "0"))
 	float EdgeFadeStart = 0.6f;
 
+	/** Where the fade that begins at Edge Fade Start is over and the marker is gone, measured the same way. */
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen", meta = (EditCondition = "EdgeMode == EModularWorldMarkerEdgeMode::Fade", EditConditionHides, ClampMin = "0"))
 	float EdgeFadeEnd = 0.95f;
 
@@ -167,6 +169,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Screen")
 	FMargin EdgePadding = FMargin(48.0f);
 
+	/** How long the marker takes to fade in as it appears. Show Animation plays in place of both fades. */
 	UPROPERTY(EditDefaultsOnly, Category = "World Marker|Visibility", meta = (ClampMin = "0", Units = "s"))
 	float FadeInTime = 0.15f;
 

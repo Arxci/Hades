@@ -50,7 +50,7 @@ enum class EModularButtonJustify : uint8
  * disabled: it can still be the highlight, so its screen can say why, and a press only calls On Lock Clicked. It shows Unavailable Style
  * meanwhile, or Unavailable Highlight Style while it's the highlight.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("ModularButton"))
 class MODULARUI_API UModularButton : public UCommonButtonBase
 {
 	GENERATED_BODY()
@@ -94,8 +94,9 @@ public:
 
 	/**
 	 * Whether the button can ever be the highlight. True by default; false for a button that never takes focus, such as a tab, which then
-	 * never shows Highlight Style, isn't asked for one, and never takes focus from the pointer.
+	 * never shows Highlight Style, isn't asked for one, and never takes focus from the pointer. The settings of the highlight hide on it.
 	 */
+	UFUNCTION()
 	virtual bool CanBeHighlighted() const { return true; }
 
 #if WITH_EDITOR
@@ -201,12 +202,15 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> Highlight;
 
+	/** The button's icon, shown in the Image named Icon. None shows no icon. */
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	TObjectPtr<UTexture2D> IconTexture;
 
+	/** What the button says, shown in the text block named Label. */
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	FText LabelText;
 
+	/** The icon's tint while the button is neither its menu's highlight nor selected. Otherwise, it takes Lit Icon Color. */
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	FLinearColor IconColor = FLinearColor::White;
 
@@ -218,27 +222,19 @@ protected:
 	FLinearColor LitIconColor = FLinearColor::Black;
 
 	/**
-	 * The look used instead of Style while the button is its menu's highlight, the one thing lit in a menu: while it has focus and the player
-	 * steps to it with the keys or a gamepad, points at it, or, with Always Show Highlight on (Project Settings > Plugins > Modular UI >
-	 * Highlight), whatever put focus on it, such as the menu opening on it. Never while another window has the keyboard. Give it the lit look
-	 * in Normal Base and Normal Hovered alike, as the pointer is often on the highlight, and give Style a Normal Hovered equal to its Normal
-	 * Base, so a button under a still pointer doesn't look lit without being the highlight. Make the change easy to see, as WCAG 2.4.13 asks:
-	 * at least 3:1 contrast between the two looks, over at least a 2-pixel outline around the button or a fill of it. Empty, the button shows
-	 * the highlight through a widget named Highlight, if it has one, and otherwise only through Style's hovered look, while the pointer, or
-	 * the cursor hidden on it while the keys or a gamepad step, is on it. Needs a Style, the look it goes back to.
+	 * The look used in place of Style while the button is the highlight, the one thing lit in its menu. Give it the lit look in Normal Base and
+	 * Normal Hovered alike, and give Style a Normal Hovered equal to its Normal Base, so a button the mouse only rests on never looks lit. It
+	 * works beside a widget named Highlight, and neither replaces the other; more in Modular UI's README, Buttons, tabs, keys and meters.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Modular Button")
+	UPROPERTY(EditAnywhere, Category = "Modular Button", meta = (EditCondition = "CanBeHighlighted()", EditConditionHides))
 	TSubclassOf<UCommonButtonStyle> HighlightStyle;
 
 	/**
-	 * Played once each time the player makes the button the highlight: the pointer moving onto it, the keys or a gamepad stepping to it, or,
-	 * with Always Show Highlight off, the pointer moving back onto it after leaving it for something that takes no highlight, such as a gap,
-	 * which put its highlight out. Never as the game puts the highlight there itself, such as as a menu opens on it, as focus comes back to it
-	 * after a dialog, or as a menu closing leaves the still pointer on it; and never as the pointer comes back onto it while it's still the
-	 * highlight, as with Always Show Highlight on. Use it for the tick of a step, rather than a Hovered sound in Style or Highlight Style,
-	 * which Common UI plays each time the cursor enters the button, the cursor hidden on the highlight included.
+	 * Played once each time the player moves the highlight onto the button, with the mouse, the keys or a gamepad, never as the game puts it
+	 * there, such as when a menu opens. Use it rather than the Hovered Sound of a style, which plays each time the cursor enters the button, so
+	 * one step could tick twice. More in Modular UI's README, Buttons, tabs, keys and meters.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Modular Button")
+	UPROPERTY(EditAnywhere, Category = "Modular Button", meta = (EditCondition = "CanBeHighlighted()", EditConditionHides))
 	TObjectPtr<USoundBase> HighlightSound;
 
 	/**
@@ -268,7 +264,7 @@ protected:
 	 * Used instead of Highlight Style while the button is locked and the highlight, such as Unavailable Style's greyed-out look with the
 	 * highlight's outline, so the player sees both. Empty uses Highlight Style.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Modular Button|Unavailable")
+	UPROPERTY(EditAnywhere, Category = "Modular Button|Unavailable", meta = (EditCondition = "CanBeHighlighted()", EditConditionHides))
 	TSubclassOf<UCommonButtonStyle> UnavailableHighlightStyle;
 
 	/**

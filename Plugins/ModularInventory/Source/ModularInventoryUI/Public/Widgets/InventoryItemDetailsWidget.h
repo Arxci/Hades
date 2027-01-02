@@ -26,7 +26,7 @@ struct FInventoryChangeSet;
  * equipped. Traits are tags named in words, such as Two-Handed or Quest Item, listed in Traits Text.
  * An Inventory Stat Widget placed in the designer shows a stat of the panel's item by itself, from its own Stats.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Details"))
 class MODULARINVENTORYUI_API UInventoryItemDetailsWidget : public UUserWidget
 {
 	GENERATED_BODY()

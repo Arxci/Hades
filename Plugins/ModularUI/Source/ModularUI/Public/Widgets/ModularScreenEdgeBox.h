@@ -65,7 +65,7 @@ private:
  * It's worked out as the box is drawn, so it holds in the same frame as the window changes size, or as the layout slides in. A widget around the box
  * whose Clipping cuts off what's past its bounds cuts off the content too. The designer has no player, so there the content is as big as the box.
  */
-UCLASS(meta = (DisplayName = "Modular Screen Edge Box"))
+UCLASS(PrioritizeCategories = ("ScreenEdges"), meta = (DisplayName = "Modular Screen Edge Box"))
 class MODULARUI_API UModularScreenEdgeBox : public UContentWidget
 {
 	GENERATED_BODY()

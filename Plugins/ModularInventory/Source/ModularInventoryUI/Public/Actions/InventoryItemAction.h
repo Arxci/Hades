@@ -228,6 +228,7 @@ class MODULARINVENTORYUI_API UInventoryItemActionSet : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	/** The actions, in the order a menu lists them. */
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category = "Actions")
 	TArray<TObjectPtr<UInventoryItemAction>> Actions;
 };

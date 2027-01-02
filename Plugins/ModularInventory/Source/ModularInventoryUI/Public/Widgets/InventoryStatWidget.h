@@ -24,7 +24,7 @@ struct FInventoryChangeSet;
  *
  * A details panel also makes one for each row of its own Stats, from its Stat Class, and fills those itself. Their own Stats stay empty.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Stat"))
 class MODULARINVENTORYUI_API UInventoryStatWidget : public UUserWidget
 {
 	GENERATED_BODY()

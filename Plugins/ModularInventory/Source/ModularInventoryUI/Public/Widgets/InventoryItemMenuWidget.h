@@ -56,7 +56,7 @@ enum class EInventoryMenuActionTiming : uint8
  * Double Click does something, and otherwise leaves the menu open.
  * Everything else, its placement, dismissing, highlight, prompts and transitions, it gets from Modular Context Menu.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, PrioritizeCategories = ("ItemMenu|Actions", "ContextMenu|Placement", "ModularUI|Input"))
 class MODULARINVENTORYUI_API UInventoryItemMenuWidget : public UModularContextMenuWidget
 {
 	GENERATED_BODY()

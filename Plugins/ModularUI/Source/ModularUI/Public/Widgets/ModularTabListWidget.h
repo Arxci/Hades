@@ -24,6 +24,7 @@ struct MODULARUI_API FModularTabDescriptor
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tab")
 	FName TabId;
 
+	/** What the tab's button says. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tab")
 	FText Label;
 
@@ -69,13 +70,17 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FModularTabPageShownSignature, FNam
  * Page Switcher says where focus was as each page is left. With another switcher, its Transition Duration keeps the old page up long enough
  * to see where focus was; without one, focus goes to the tab's Focus Widget instead.
  */
-UCLASS(Abstract, meta = (DisableNativeTick))
+UCLASS(Abstract, PrioritizeCategories = ("TabList"), meta = (DisableNativeTick))
 class MODULARUI_API UModularTabListWidget : public UCommonTabListWidgetBase
 {
 	GENERATED_BODY()
 
 public:
 	UModularTabListWidget(const FObjectInitializer& ObjectInitializer);
+
+#if WITH_EDITOR
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
+#endif
 
 	/** The open tab's index in Tabs, or -1. */
 	UFUNCTION(BlueprintPure, Category = "Tab List")
@@ -119,6 +124,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Tab List", meta = (TitleProperty = "Label"))
 	TArray<FModularTabDescriptor> Tabs;
 
+	/** The button made for each of Tabs, a widget whose parent class is Modular Tab Button. Without one, no tab shows. */
 	UPROPERTY(EditAnywhere, Category = "Tab List")
 	TSubclassOf<UModularTabButton> TabButtonClass;
 

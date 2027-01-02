@@ -52,7 +52,7 @@ struct FModularBoundActionPreviewEntry
  * Its buttons never take gamepad focus: a gamepad presses the key a button shows. With Clickable Buttons off, they don't take the mouse
  * either.
  */
-UCLASS(meta = (DisplayName = "Modular Bound Action Bar"))
+UCLASS(PrioritizeCategories = ("ActionBar"), meta = (DisplayName = "Modular Bound Action Bar"))
 class MODULARUI_API UModularBoundActionBar : public UDynamicEntryBoxBase
 {
 	GENERATED_BODY()
@@ -77,6 +77,7 @@ public:
 
 #if WITH_EDITOR
 	virtual const FText GetPaletteCategory() override;
+	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 
 protected:

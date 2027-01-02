@@ -86,6 +86,7 @@ struct MODULARUI_API FModularPromptRequest
 {
 	GENERATED_BODY()
 
+	/** What it asks: Confirm, a yes or no; or Quantity, a count, chosen with a slider. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prompt")
 	EModularPromptKind Kind = EModularPromptKind::Confirm;
 

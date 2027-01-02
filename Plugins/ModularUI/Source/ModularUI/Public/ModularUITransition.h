@@ -113,6 +113,7 @@ struct MODULARUI_API FModularUITransition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transition", meta = (EditCondition = "bSlide", EditConditionHides))
 	EModularUISlideUnit SlideUnit = EModularUISlideUnit::Pixels;
 
+	/** Which side it slides in from. From Origin slides it away from what it opened beside, or up if it opened beside nothing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transition", meta = (EditCondition = "bSlide", EditConditionHides))
 	EModularUISlide SlideFrom = EModularUISlide::FromOrigin;
 
@@ -127,6 +128,7 @@ struct MODULARUI_API FModularUITransition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transition", meta = (EditCondition = "bScale", EditConditionHides))
 	FVector2D ScaleFrom = FVector2D(0.9, 0.9);
 
+	/** The point it grows from: Origin is its corner nearest what it opened beside, and Center its middle. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Transition", meta = (EditCondition = "bScale", EditConditionHides))
 	EModularUIScaleOrigin ScaleOrigin = EModularUIScaleOrigin::Origin;
 };

@@ -253,17 +253,8 @@ void UInventoryCellWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileL
 	UCommonButtonStyle* BaseLook = GetStyle();
 	if (!BaseLook)
 	{
-		const UClass* NativeParent = GetParentNativeClass(GetClass());
-		const bool bPluginCell = NativeParent == UInventoryCellWidget::StaticClass() || NativeParent == UInventorySlotWidget::StaticClass();
-		const FText Message = LOCTEXT("NoStyle", "Style is empty, so the cell has no look of its own to go back to, and keeps whichever of Highlight Style and Holding Style it showed last. Give it a Style: the look of a cell that isn't the highlight.");
-		if (bPluginCell && !GetClass()->HasAnyClassFlags(CLASS_Abstract))
-		{
-			CompileLog.Warning(Message);
-		}
-		else
-		{
-			CompileLog.Note(Message);
-		}
+		const UClass* PluginClass = IsA<UInventorySlotWidget>() ? UInventorySlotWidget::StaticClass() : StaticClass();
+		ModularUI::ReportMissing(*this, PluginClass, LOCTEXT("NoStyle", "Style is empty, so the cell has no look of its own to go back to, and keeps whichever of Highlight Style and Holding Style it showed last. Give it a Style: the look of a cell that isn't the highlight."), CompileLog);
 	}
 
 	// Highlight Style shows the highlight, so a hover look in Style lights a cell under a still pointer that isn't the highlight, beside the

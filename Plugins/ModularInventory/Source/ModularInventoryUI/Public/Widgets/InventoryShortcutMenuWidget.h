@@ -23,7 +23,7 @@ class UInventoryShortcutWidget;
  * Placed straight in a Canvas Panel, it's drawn over the entries beside it while it's the highlight, so a look that reaches past it, such as a
  * glow, isn't covered by them.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("ShortcutMenuEntry", "ModularButton"))
 class MODULARINVENTORYUI_API UInventoryShortcutMenuEntry : public UModularButton
 {
 	GENERATED_BODY()
@@ -99,7 +99,7 @@ enum class EInventoryShortcutTakenSlot : uint8
  * anywhere inside Menu Panel but Entry Panel, each with its Slot Index, such as the spokes of a wheel. Don't put entries of your own inside
  * Entry Panel: it's emptied each time. It can list item actions too, under the slots.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, PrioritizeCategories = ("ShortcutMenu", "ItemMenu|Actions", "ContextMenu|Placement", "ModularUI|Input"))
 class MODULARINVENTORYUI_API UInventoryShortcutMenuWidget : public UInventoryItemMenuWidget
 {
 	GENERATED_BODY()

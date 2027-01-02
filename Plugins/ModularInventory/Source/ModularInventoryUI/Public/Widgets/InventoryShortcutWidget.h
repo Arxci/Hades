@@ -29,7 +29,7 @@ struct FInventoryChangeSet;
  * and one cell while it's empty.
  * Subclass it in C++ to show more of the slot, such as whether its item is the one in use, with Native On Refresh.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Inventory|Shortcut"))
 class MODULARINVENTORYUI_API UInventoryShortcutWidget : public UUserWidget
 {
 	GENERATED_BODY()

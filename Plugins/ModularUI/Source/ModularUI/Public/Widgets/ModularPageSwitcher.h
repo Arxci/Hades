@@ -22,7 +22,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FModularPageChangingSignature, UWidget* /*L
  * It's a Common Activatable Widget Switcher, so pages that are activatable widgets are activated as they show, and it links to a tab list as
  * any Common Animated Switcher does. Without a Page Transition, it changes pages with the switcher transition under Transition instead.
  */
-UCLASS(meta = (DisplayName = "Modular Page Switcher"))
+UCLASS(PrioritizeCategories = ("PageTransition"), meta = (DisplayName = "Modular Page Switcher"))
 class MODULARUI_API UModularPageSwitcher : public UCommonActivatableWidgetSwitcher
 {
 	GENERATED_BODY()

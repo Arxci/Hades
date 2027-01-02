@@ -19,7 +19,7 @@ class UModularKeyBindingRow;
  * Key Index. It's hidden, keeping its place, while the action has no key there in the Input Mapping Context. It's a Modular Button, so its
  * Description shows in the screen's description line while it's highlighted.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("KeyBinding", "ModularButton"))
 class MODULARUI_API UModularKeyBindingSlot : public UModularButton
 {
 	GENERATED_BODY()

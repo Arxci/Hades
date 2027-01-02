@@ -143,7 +143,7 @@ This gives a character health that empties into death, an effect that hurts, one
 
 **Step 6. Hear the death.** In the character's Event Graph, select the Vitals Component and click **+** beside **On Vital Emptied**. Connect a **Print String** that prints the event's Change › Vital.
 
-**Step 7. Add a health bar.** Create a Widget Blueprint whose parent class is **Modular Vital Widget**. Add a **Modular Segmented Meter** named `Meter` and a **Text Block** named `ValueText`. In its Class Defaults, set **Vital** to `DA_Vital_Health`. Add the widget to your HUD.
+**Step 7. Add a health bar.** Create a Widget Blueprint whose parent class is **Modular Vital Widget**. Add a **Modular Segmented Meter** named `Meter` and a **Text Block** named `ValueText`. In its Class Defaults, set **Vital** to `DA_Vital_Health`. Then put it on the screen: place it in your HUD's designer, or, without a HUD widget, make it in the character's Begin Play with **Create Widget**, and connect that to **Add to Viewport**. How the meter looks, such as its number of segments, their size and colors, and the trail behind a loss, is set on the meter: see [Segmented meters](../ModularUI/README.md#83-segmented-meters) in Modular UI's guide.
 
 **Step 8. Test.** Press Play. Open the console with the backquote key (`` ` ``) and type `ModularVitals.Add Health -30`. The bar drops to 70%. Type `ModularVitals.Set Health 0`: Print String shows `Vital.Health`, and the bar stays empty after `ModularVitals.Add Health 50`. Type `ModularVitals.Restore Health` to fill it again.
 
@@ -198,7 +198,7 @@ A data asset with one vital's rules. Create it with **Add > Miscellaneous > Data
 | Group | Setting | Default | What it does |
 | --- | --- | --- | --- |
 | Vital | Vital | none | Which vital these rules are for, such as `Vital.Health`. An attribute set must declare it. |
-| Vital | Display Name | empty | The name widgets show, such as Health. |
+| Vital | Display Name | empty | The vital's name, such as Health, for widgets of your own to show. The Modular Vital Widget doesn't show it: put the name in its designer as a text. |
 | Start | Max Value | `100` | The maximum it starts with. 0 leaves the maximum the attribute set or your own effects give it. |
 | Start | Start Fraction | `1` | How full it starts, from 0 to 1. Only used when Max Value is above 0. |
 | Start | When Max Changes | Keep Value | What the value does when the maximum changes ([4.2](#42-when-the-maximum-changes)). |
@@ -539,7 +539,7 @@ One set can hold several vitals: add an entry for each. Each vital should be dec
 | --- | --- | --- |
 | `ValueText` | Text Block | The numbers, as Value Format says. Empty while the pawn doesn't have the vital. |
 | `StatusText` | Text Block | The status's Display Name, in its Color. |
-| `Meter` | Modular Segmented Meter | The value out of the maximum. A change animates, with a trail behind what was lost. It is set at once when the widget first shows or the pawn changes. |
+| `Meter` | Modular Segmented Meter | The value out of the maximum. Its segments, colors and trail are [set on the meter](../ModularUI/README.md#83-segmented-meters). A change animates, with a trail behind what was lost. It is set at once when the widget first shows or the pawn changes. |
 
 | Event | Fires |
 | --- | --- |
@@ -692,7 +692,7 @@ The tests, under `ModularVitals.Rules`, check the rules' plain functions and the
 | Regeneration doesn't start | Rate 0, the delay after a loss, a blocking tag, the lock, or the vital is already full | Check each with `ModularVitals.List` and the definition |
 | An ability starts with too little stamina | The engine's cost check doesn't see a loss attribute | Block it with the Empty Tag or a status tag ([7.4](#74-an-ability-cost-in-stamina)) |
 | On Vital Lost doesn't fire for Set Value | Set Value isn't a loss | Use Apply Loss for a loss |
-| The widget shows nothing | Vital is unset, the designer has none of the named widgets, or the pawn has no Vitals Component | The compile checks name the first two. Add the component to the pawn |
+| The widget shows nothing | Vital is unset, the designer has none of the named widgets, the pawn has no Vitals Component, or the component doesn't list the vital | The compile checks name the first two, and the log the last. Add the component to the pawn, or the vital's definition to its Vitals |
 | The widget shows no status | The pawn's component lists no definition for the vital, or that definition has no statuses | List the definition in the component's Vitals |
 | A status never shows | Another status has the same Min Fraction and comes first | Data validation warns. Give each its own Min Fraction |
 | A value is lower than saved after loading | Apply Snapshot ran before the lasting effects that raise the maximum, so the value didn't fit | Apply the lasting effects again first, then Apply Snapshot ([11](#11-save-data)) |

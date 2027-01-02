@@ -72,21 +72,20 @@ void UInventoryGridWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileL
 		CompileLog.Note(NSLOCTEXT("InventoryGridWidget", "NoCellClass", "Cell Class is empty, so the grid has no cells: nothing in it takes the highlight, and the keys, a gamepad and the pointer can't reach its spots, so only its items show. Set a Cell Class, unless the grid only displays items; then put Grid Canvas in a Size Box."));
 	}
 
-	// Without Item Class, no item shows. A Blueprint that's only a base for other grids, or one made from a game's own grid class, which may
-	// set it in C++, gets a note rather than a warning.
 	if (!ItemClass)
 	{
-		const UClass* NativeParent = GetParentNativeClass(GetClass());
-		const FText Message = NSLOCTEXT("InventoryGridWidget", "NoItemClass", "Item Class is empty, so the grid draws no items, and no held item on the cells it would land on. Set an item widget class.");
-		if (NativeParent == UInventoryGridWidget::StaticClass() && !GetClass()->HasAnyClassFlags(CLASS_Abstract))
-		{
-			CompileLog.Warning(Message);
-		}
-		else
-		{
-			CompileLog.Note(Message);
-		}
+		ModularUI::ReportMissing(*this, StaticClass(), NSLOCTEXT("InventoryGridWidget", "NoItemClass", "Item Class is empty, so the grid draws no items, and no held item on the cells it would land on. Set an item widget class."), CompileLog);
 	}
+
+	// A cell under an item leaves the highlight's look to the item.
+	const UInventoryItemWidget* ItemDefaults = ItemClass && CellClass ? GetDefault<UInventoryItemWidget>(ItemClass) : nullptr;
+	if (ItemDefaults && !ItemDefaults->ShowsHighlight())
+	{
+		ModularUI::ReportMissing(*ItemDefaults, UInventoryItemWidget::StaticClass(), FText::Format(NSLOCTEXT("InventoryGridWidget", "ItemWithoutHighlight", "{0}, the Item Class, has no widget named Highlight, so nothing in the grid shows which item the player is on, which matters most with a gamepad. Add one to its designer, such as a border around the item, and name it Highlight."),
+			ItemClass->GetDisplayNameText()), CompileLog);
+	}
+
+	InventoryWidgets::ReportNoContainer(*this, StaticClass(), ContainerTag, { GET_FUNCTION_NAME_CHECKED(UInventoryGridWidget, SetContainer) }, CompileLog);
 }
 #endif
 
@@ -258,7 +257,7 @@ void UInventoryGridWidget::SetContainer(FInventoryContainerHandle InContainer)
 
 void UInventoryGridWidget::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
 {
-	SetContainer(InventoryWidgets::FindPawnContainer(NewPawn, ContainerTag));
+	SetContainer(InventoryWidgets::FindPawnContainer(*this, NewPawn, ContainerTag));
 }
 
 UInventoryCellWidget* UInventoryGridWidget::GetCellWidget(FIntPoint Cell) const

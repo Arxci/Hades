@@ -90,7 +90,7 @@ enum class EInventoryActionAvailability : uint8
  * again, as other pages get focus back where it was. On the others, whatever was held is put back. The screen opens on Opening Page, or on
  * the page Set Start Page names, such as for a key that opens it on its crafting page.
  */
-UCLASS(Abstract, Blueprintable)
+UCLASS(Abstract, Blueprintable, PrioritizeCategories = ("InventoryScreen|ItemMenus", "ModularUI|Input"))
 class MODULARINVENTORYUI_API UInventoryScreenWidget : public UModularActivatableWidget
 {
 	GENERATED_BODY()
@@ -369,11 +369,8 @@ protected:
 	TObjectPtr<UInventoryGridWidget> MainGrid;
 
 	/**
-	 * Where the highlight starts as the screen opens, for every input: on the spot highlighted when the screen last closed, the item wherever it
-	 * is now, or the empty spot, while it's still there on the page that opens, so the player picks up where they left off. Closed on a page
-	 * without items, the spot highlighted as the items were left counts. An item that went, such as one used up, starts on Main Grid's first
-	 * cell, as the screen does with this off. The highlight shows there at once while the player steps with the keys or a gamepad, and with
-	 * Always Show Highlight on (Project Settings > Plugins > Modular UI > Highlight) for the mouse too.
+	 * The screen opens with the highlight where it was as it last closed: on that item, wherever it is now, or that empty spot. Off, or once the
+	 * item is gone, it starts on Main Grid's first cell. More in Modular Inventory's README, Where the highlight starts and comes back.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory Screen|Navigation")
 	bool bStartOnLastHighlight = false;

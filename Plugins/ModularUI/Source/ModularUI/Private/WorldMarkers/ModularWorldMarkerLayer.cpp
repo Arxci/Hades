@@ -7,6 +7,7 @@
 #include "SceneView.h"
 #include "Widgets/Layout/SDPIScaler.h"
 
+#include "ModularUI.h"
 #include "WorldMarkers/ModularWorldMarker.h"
 #include "WorldMarkers/ModularWorldMarkerManagerComponent.h"
 #include "WorldMarkers/ModularWorldMarkerWidget.h"
@@ -244,6 +245,9 @@ void UModularWorldMarkerLayer::HandleMarkerAdded(UModularWorldMarker* Marker)
 	const TSoftClassPtr<UModularWorldMarkerWidget>& WidgetClass = Marker->GetWidgetClass();
 	if (WidgetClass.IsNull())
 	{
+		const UObject* MarkerContext = Marker->GetContextObject();
+		UE_LOG(LogModularUI, Warning, TEXT("[Modular UI] The world marker of %s has no Widget Class, so it doesn't show. Give it one with Set Widget Class before it's added."),
+			*GetPathNameSafe(MarkerContext ? MarkerContext : Marker));
 		return;
 	}
 

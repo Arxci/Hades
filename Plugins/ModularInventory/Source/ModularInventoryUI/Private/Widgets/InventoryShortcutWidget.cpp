@@ -6,7 +6,6 @@
 #include "GameFramework/PlayerController.h"
 
 #if WITH_EDITOR
-#include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Editor/WidgetCompilerLog.h"
 #endif
 
@@ -73,11 +72,8 @@ void UInventoryShortcutWidget::ValidateCompiledWidgetTree(const UWidgetTree& Blu
 
 bool UInventoryShortcutWidget::ShowsHighlight() const
 {
-	// Asked of one placed in another Blueprint's designer, which has no widgets of its own there, so its Blueprint's are looked through.
-	const UWidgetBlueprintGeneratedClass* WidgetClass = Cast<UWidgetBlueprintGeneratedClass>(GetClass());
-	const UWidgetBlueprintGeneratedClass* DesignedClass = WidgetClass ? WidgetClass->FindWidgetTreeOwningClass() : nullptr;
-	const UWidgetTree* Designer = DesignedClass ? DesignedClass->GetWidgetTreeArchetype() : nullptr;
-	return (Designer && Designer->FindWidget(GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, Highlight)))
+	// Asked of one placed in another Blueprint's designer, which has no widgets of its own there.
+	return ModularUI::HasInDesigner(*this, GET_MEMBER_NAME_CHECKED(UInventoryShortcutWidget, Highlight))
 		|| GetClass()->IsFunctionImplementedInScript(GET_FUNCTION_NAME_CHECKED(UInventoryShortcutWidget, OnHighlightChanged));
 }
 #endif

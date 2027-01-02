@@ -19,7 +19,9 @@
 #include "InputAction.h"
 #include "InventorySubsystem.h"
 #include "InventoryUISubsystem.h"
+#include "InventoryWidgetHelpers.h"
 #include "ModularInventory.h"
+#include "ModularUICompile.h"
 #include "ModularUIFocus.h"
 #include "ModularUIInput.h"
 #include "Widgets/InventoryDragDropOperation.h"
@@ -146,6 +148,29 @@ void UInventoryItemMenuWidget::ValidateCompiledWidgetTree(const UWidgetTree& Blu
 		{
 			CompileLog.Warning(FText::Format(LOCTEXT("ActionButtonNotFound", "{0}'s Button Name is {1}, but no button in the designer has that name, so the action goes on a button made in Action Panel instead. Rename the button, or clear Button Name."),
 				ActionName, FText::FromName(Action->ButtonName)));
+		}
+	}
+
+	// A menu made from another class of the plugin's lists something else, such as shortcut slots or recipes, whatever C++ class of a game's own
+	// comes between. And one without actions can have entries that Add Entry makes, or buttons that a graph of its own hears, apart from those of
+	// its question.
+	const UClass* PluginClass = GetParentNativeClass(GetClass());
+	while (PluginClass->GetPackage() != StaticClass()->GetPackage())
+	{
+		PluginClass = PluginClass->GetSuperClass();
+	}
+	if (BlueprintWidgetTree.RootWidget && Gathered.IsEmpty() && !EntryButtonClass && PluginClass == StaticClass())
+	{
+		TArray<UWidget*> Placed;
+		BlueprintWidgetTree.GetAllWidgets(Placed);
+		const FName PromptPanelName = GET_MEMBER_NAME_CHECKED(UInventoryItemMenuWidget, PromptPanel);
+		const bool bHasButton = Placed.ContainsByPredicate([this, &BlueprintWidgetTree, PromptPanelName](const UWidget* Widget)
+		{
+			return ModularUI::IsPressHeard(*Widget, GetClass()) && !InventoryWidgets::IsPlacedInside(BlueprintWidgetTree, Widget->GetFName(), PromptPanelName);
+		});
+		if (!bHasButton)
+		{
+			ModularUI::ReportMissing(*this, StaticClass(), LOCTEXT("NoActions", "The menu has no actions, so nothing in it can be picked. Add what the player can do with an item, such as Use and Discard, to Actions, or set an Action Set, in Class Defaults, Item Menu > Actions. A button that's for something else needs an On Clicked event in the graph."), CompileLog);
 		}
 	}
 }

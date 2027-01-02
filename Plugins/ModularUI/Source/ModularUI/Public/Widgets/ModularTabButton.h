@@ -12,7 +12,7 @@
  * any Common UI button, and its icon takes Lit Icon Color and grows. A tab with an icon shows its label only while open, unless Always
  * Show Label; a tab without one always shows it. Tabs take no focus, as their keys change them, so gamepad focus stays on the page.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Tab", "ModularButton"))
 class MODULARUI_API UModularTabButton : public UModularButton
 {
 	GENERATED_BODY()

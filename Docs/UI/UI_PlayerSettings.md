@@ -12,7 +12,7 @@ A number in brackets, such as [3] or [P3], is a source in section 12. **My pick*
 
 1. Few settings. No two of them do the same job.
 2. The name is the thing. The choices say when or how much. Off is always called Off.
-3. The HUD follows one pattern: Off, then the moment it shows, then Always.
+3. The HUD follows one pattern: Off, then the moment it shows, then Always. Only Crosshair and Hints have no Always.
 4. A change works at once, is saved by itself, and can be taken back.
 5. The player sees the result while changing it.
 6. One simple sentence explains every setting.
@@ -194,31 +194,33 @@ What the preview shows [8]:
 | Text Size, Subtitles, Sound Captions, Subtitle Background | A line of text at its real size, half on dark, half on bright |
 | Brightness | A test picture of its own. The paused game can't show it: it is gray and dark |
 | Field of View | The paused game behind the menu, without its gray look. The panel moves aside while the setting is changed. Not tried yet |
-| Camera Shake, Blood, Screen Effects, Motion Blur | None. While the game is paused, nothing shakes, pulses or blurs, and the blood is hidden |
+| Camera Shake, Blood, Screen Effects, Motion Blur | None. While the game is paused, nothing shakes or pulses, and the blood and the red light are hidden. Only the blur at the edges stays while health is low, and Screen Effects changes that |
 
 ## 7. The settings
 
 **Bold** choices are the default. Descriptions are the final texts for the menu.
 
-**One pattern for the HUD:** Off, then the moment it shows, then Always. Every part of the HUD that a player can switch follows it, also those added later. Always is for players who need longer to read [10].
+**To try a setting today,** type what its row says under Type this into the game's console, such as `Hades.AmmoCounter Always`. The words have no spaces there, and a percent is a number: 1 is 100%. So `Hades.ScreenEffects 50` isn't 50%: it's far too much, and becomes 1, which is 100%. A command alone, such as `Hades.ScreenEffects`, writes into the log what the setting is now. `Hades.ResetSettings` brings every default back.
+
+**One pattern for the HUD:** Off, then the moment it shows, then Always. Every part of the HUD that a player can switch follows it, also those added later. Two have no Always: Crosshair, because it belongs to aiming, and Hints, because a hint is only right at its moment. Always is for players who need longer to read [10].
 
 ### Interface
 
-| Setting | Choices | Description in the menu | Status |
-|---|---|---|---|
-| Text Size | **100%** to 200% in steps of 25% | Makes all text larger, in menus and on the HUD. | Built, `Hades.TextSize` |
-| Ammo Counter | Off, **When Used**, Always | Off: Hides the ammo counter. Your inventory still shows the rounds. When Used: Shows the ammo counter when you aim, shoot or reload. Always: Keeps the ammo counter on screen while you hold a gun. | Built, `Hades.AmmoCounter` |
-| Quick Slots | Off, **When Used**, Always | Off: Hides the quick slots. Their keys still work. When Used: Shows the quick slots for a moment when you use one or find a weapon. Always: Keeps the quick slots on screen. | Built, `Hades.QuickSlots` |
-| Hints | Off, **On** | Shows tips, such as which key heals you. | Built, `Hades.Hints` |
-| Message Time | **Normal**, 2x, 3x, 5x, 10x | Keeps messages on screen longer, so there is more time to read them. | Built, `Hades.MessageTime` |
-| Crosshair | Off, **While Aiming** | Shows the crosshair while you aim a weapon. | Built, `Hades.Crosshair` |
-| Center Dot | Off, **While Aiming**, Always | Off: Hides the dot. While Aiming: Shows the dot while you aim, as soon as your shot is most accurate. Always: Keeps the dot on screen, even without a gun. It can help with motion sickness. | Built, `Hades.CenterDot` |
-| Crosshair Color | **White**, Yellow, Green, Cyan, Pink | Changes the color of the crosshair and the center dot. | Built, `Hades.Crosshair.Color`. The colors are in section 8 |
-| Crosshair Size | **100%** to 200% in steps of 25% | Makes the crosshair and the center dot larger. | Built, `Hades.Crosshair.Size` |
-| Language | Every language in its own words: English, Deutsch | Changes the language of the game. | Later, with the first translation |
-| Subtitles | Off, **On** | Shows what people say as text. | Later, with the first voice |
-| Subtitle Background | 0% to 100% in steps of 25%, **75%** | Makes the dark band behind subtitles weaker or stronger. | Later, with Subtitles |
-| Sound Captions | **Off**, On | Shows important sounds as text, such as footsteps behind you. | Later, with the first sound a player has to hear |
+| Setting | Choices | Description in the menu | Type this | Status |
+|---|---|---|---|---|
+| Text Size | **100%** to 200% in steps of 25% | Makes all text larger, in menus and on the HUD. | `Hades.TextSize 1.5` for 150%, from 1 to 2 | Built |
+| Ammo Counter | Off, **When Used**, Always | Off: Hides the ammo counter. Your inventory still shows the rounds. When Used: Shows the ammo counter when you aim, shoot or reload. Always: Keeps the ammo counter on screen while you hold a gun. | `Hades.AmmoCounter`, then `Off`, `WhenUsed` or `Always` | Built |
+| Quick Slots | Off, **When Used**, Always | Off: Hides the quick slots. Their keys still work. When Used: Shows the quick slots for a moment when you use one or find a weapon. Always: Keeps the quick slots on screen. | `Hades.QuickSlots`, then `Off`, `WhenUsed` or `Always` | Built |
+| Hints | Off, **On** | Shows tips, such as which key heals you. | `Hades.Hints`, then `Off` or `On` | Built |
+| Message Time | **Normal**, 2x, 3x, 5x, 10x | Keeps messages on screen longer, so there is more time to read them. | `Hades.MessageTime 3` for 3x, from 1 to 10 | Built |
+| Crosshair | Off, **While Aiming** | Shows the crosshair while you aim a weapon. | `Hades.Crosshair`, then `Off` or `WhileAiming` | Built |
+| Center Dot | Off, **While Aiming**, Always | Off: Hides the dot. While Aiming: Shows the dot while you aim, as soon as your shot is most accurate. Always: Keeps the dot on screen, even without a gun. It can help with motion sickness. | `Hades.CenterDot`, then `Off`, `WhileAiming` or `Always` | Built |
+| Crosshair Color | **White**, Yellow, Green, Cyan, Pink | Changes the color of the crosshair and the center dot. | `Hades.Crosshair.Color`, then `White`, `Yellow`, `Green`, `Cyan` or `Pink` | Built. The colors are in section 8 |
+| Crosshair Size | **100%** to 200% in steps of 25% | Makes the crosshair and the center dot larger. | `Hades.Crosshair.Size 1.5` for 150%, from 1 to 2 | Built |
+| Language | Every language in its own words: English, Deutsch | Changes the language of the game. | | Later, with the first translation |
+| Subtitles | Off, **On** | Shows what people say as text. | | Later, with the first voice |
+| Subtitle Background | 0% to 100% in steps of 25%, **75%** | Makes the dark band behind subtitles weaker or stronger. | | Later, with Subtitles |
+| Sound Captions | **Off**, On | Shows important sounds as text, such as footsteps behind you. | | Later, with the first sound a player has to hear |
 
 The groups on the page: Text (Text Size, later Language and the three for subtitles and sounds), HUD (Ammo Counter, Quick Slots, Hints, Message Time), Crosshair (the last four that are built). In a survey of disabled players, larger text was wished for most [P6], so it comes first.
 
@@ -242,28 +244,28 @@ Crosshair Color and Crosshair Size can be used in all five cases, because they c
 
 ### The other pages
 
-| Page | Setting | Choices | Description in the menu | Status |
-|---|---|---|---|---|
-| Controls | Keys and buttons | | | The list is built: `ModularKeyBindingList` |
-| Controls | Mouse Sensitivity | 10% to 200% in steps of 10%, **100%** | Changes how fast the view turns with the mouse. | New |
-| Controls | Gamepad Sensitivity | 10% to 200% in steps of 10%, **100%** | Changes how fast the view turns with the stick. | New |
-| Controls | Aim Sensitivity | 10% to 200% in steps of 10%, **100%** | Changes how fast the view turns while you aim. | New |
-| Controls | Invert Look | **Off**, Up and Down, Left and Right, Both | Turns the view the opposite way from the mouse or the stick. | New |
-| Controls | Aim | **Hold**, Toggle | Hold: Aims while you hold the button. Toggle: Starts aiming with one press and stops with the next. | Built, `Hades.Aim` |
-| Controls | Run | **Hold**, Toggle | Hold: Runs while you hold the button. Toggle: Starts running with one press and stops with the next. | Built, `Hades.Run` |
-| Controls | Crouch | Hold, **Toggle** | Hold: Crouches while you hold the button. Toggle: Crouches with one press and stands up with the next. | Built, `Hades.Crouch` |
-| Controls | Button Icons | **Automatic**, Xbox, PlayStation, Switch | Changes which gamepad's buttons the game shows. | New. The icons are drawn |
-| Controls | Vibration | 0% to 100% in steps of 25%, **100%** | Changes how strongly the gamepad vibrates. | Later, with the first vibration |
-| Display | Brightness | A slider with **100%** in its middle. Its ends are found on a screen | Makes the picture darker or brighter. | New |
-| Display | Field of View | 70° to 100° in steps of 5°, **80°** | Changes how much you see to the sides. The right width can help with motion sickness. | New |
-| Display | Motion Blur | **Off**, On | Blurs the picture while you turn. Off can help with motion sickness. | New. The project has motion blur on (checked): open item 4 |
-| Display | Camera Shake | 0% to 100% in steps of 25%, **100%** | Changes how strongly the camera shakes. Less can help with motion sickness. | Built, `Hades.CameraShake` |
-| Display | Blood | Off, **On** | Shows blood at the edges when you're hurt, or gray stains when it's off. | Built, `Hades.Blood` |
-| Display | Screen Effects | 0% to 100% in steps of 25%, **100%** | Changes how strong the blood, the red light and the blur are when you're hurt. | Built, `Hades.ScreenEffects` |
-| Display | Resolution, Window Mode, Graphics | Graphics: Low, Medium, High, Highest | | New. Every PC game has them (from memory) |
-| Audio | Main Volume | 0% to 100% in steps of 5%, **100%** | Changes how loud everything is. | New |
-| Audio | Music Volume | 0% to 100% in steps of 5%, **100%** | Changes how loud the music is. | New |
-| Audio | Sound Volume | 0% to 100% in steps of 5%, **100%** | Changes how loud the sounds are. | New. Voice Volume comes with the first voice |
+| Page | Setting | Choices | Description in the menu | Type this | Status |
+|---|---|---|---|---|---|
+| Controls | Keys and buttons | | | | The list is built: `ModularKeyBindingList` |
+| Controls | Mouse Sensitivity | 10% to 200% in steps of 10%, **100%** | Changes how fast the view turns with the mouse. | | New |
+| Controls | Gamepad Sensitivity | 10% to 200% in steps of 10%, **100%** | Changes how fast the view turns with the stick. | | New |
+| Controls | Aim Sensitivity | 10% to 200% in steps of 10%, **100%** | Changes how fast the view turns while you aim. | | New |
+| Controls | Invert Look | **Off**, Up and Down, Left and Right, Both | Turns the view the opposite way from the mouse or the stick. | | New |
+| Controls | Aim | **Hold**, Toggle | Hold: Aims while you hold the button. Toggle: Starts aiming with one press and stops with the next. | `Hades.Aim`, then `Hold` or `Toggle` | Built |
+| Controls | Run | **Hold**, Toggle | Hold: Runs while you hold the button. Toggle: Starts running with one press and stops with the next. | `Hades.Run`, then `Hold` or `Toggle` | Built |
+| Controls | Crouch | Hold, **Toggle** | Hold: Crouches while you hold the button. Toggle: Crouches with one press and stands up with the next. | `Hades.Crouch`, then `Hold` or `Toggle` | Built |
+| Controls | Button Icons | **Automatic**, Xbox, PlayStation, Switch | Changes which gamepad's buttons the game shows. | | New. The icons are drawn |
+| Controls | Vibration | 0% to 100% in steps of 25%, **100%** | Changes how strongly the gamepad vibrates. | | Later, with the first vibration |
+| Display | Brightness | A slider with **100%** in its middle. Its ends are found on a screen | Makes the picture darker or brighter. | | New |
+| Display | Field of View | 70° to 100° in steps of 5°, **80°** | Changes how much you see to the sides. The right width can help with motion sickness. | | New |
+| Display | Motion Blur | **Off**, On | Blurs the picture while you turn. Off can help with motion sickness. | | New. The project has motion blur on (checked): open item 4 |
+| Display | Camera Shake | 0% to 100% in steps of 25%, **100%** | Changes how strongly the camera shakes. Less can help with motion sickness. | `Hades.CameraShake 0.5` for 50%, from 0 to 1 | Built |
+| Display | Blood | Off, **On** | Shows blood at the edges when you're hurt, or gray stains when it's off. | `Hades.Blood`, then `Off` or `On` | Built |
+| Display | Screen Effects | 0% to 100% in steps of 25%, **100%** | Changes how strong the blood, the red light and the blur are when you're hurt. | `Hades.ScreenEffects 0.5` for 50%, from 0 to 1 | Built |
+| Display | Resolution, Window Mode, Graphics | Graphics: Low, Medium, High, Highest | | | New. Every PC game has them (from memory) |
+| Audio | Main Volume | 0% to 100% in steps of 5%, **100%** | Changes how loud everything is. | | New |
+| Audio | Music Volume | 0% to 100% in steps of 5%, **100%** | Changes how loud the music is. | | New |
+| Audio | Sound Volume | 0% to 100% in steps of 5%, **100%** | Changes how loud the sounds are. | | New. Voice Volume comes with the first voice |
 
 - **Aiming ends a run.** A run with a held button goes on by itself once the aim is over. A run that was started with Toggle does not: the player presses again.
 - **Crouch starts as Toggle**, as in the Resident Evil 4 remake [P7]: a player sneaks for minutes, but runs for seconds.
@@ -431,3 +433,4 @@ The Xbox guidelines have moved to docs.xbox.com. The pages below are Microsoft's
 | 2026-12-26 | New setting: Message Time, in sections 6 and 7, and the sentence that explains why it is there. Section 5: how to write how many times as long, and the word Message. Section 7: what Hints hides. |
 | 2026-12-27 | New setting: Blood, in sections 1, 3, 5, 6 and 7, and the sentence that says why it isn't the same as Screen Effects. New texts for Screen Effects and for Quick Slots at When Used, because both do a little more now. |
 | 2026-12-30 | Text Size works, with a console command: sections 1, 7 and 11. New in section 7: what keeps its size, and that it waits for Inspect before it gets into the menu. |
+| 2027-01-02 | Round 7 of the UI review. Section 7: what to type for each setting, as the commands take other words and numbers than the menu will, and why Crosshair and Hints have no Always. Section 6: what the pause leaves of the low-health look. |

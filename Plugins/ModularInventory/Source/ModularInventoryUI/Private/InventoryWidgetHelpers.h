@@ -21,6 +21,8 @@
 #include "Data/InventoryItemDefinition.h"
 #include "InventoryComponent.h"
 #include "InventoryUITypes.h"
+#include "ModularInventory.h"
+#include "ModularUICompile.h"
 
 namespace InventoryWidgets
 {
@@ -72,16 +74,24 @@ namespace InventoryWidgets
 		}));
 	}
 
-	/** The container with Tag on the pawn's inventory component, for widgets that bind themselves. */
-	inline FInventoryContainerHandle FindPawnContainer(const APawn* Pawn, const FGameplayTag& Tag)
+	/** The container with Tag on the pawn's inventory component, for a widget that binds itself, and shows nothing without one. */
+	inline FInventoryContainerHandle FindPawnContainer(const UUserWidget& Widget, const APawn* Pawn, const FGameplayTag& Tag)
 	{
-		const UInventoryComponent* Inventory = UInventoryComponent::FindInventoryComponent(Pawn);
-		return Inventory && Tag.IsValid() ? Inventory->GetContainer(Tag) : FInventoryContainerHandle();
+		const UInventoryComponent* Inventory = Tag.IsValid() ? UInventoryComponent::FindInventoryComponent(Pawn) : nullptr;
+		const FInventoryContainerHandle Container = Inventory ? Inventory->GetContainer(Tag) : FInventoryContainerHandle();
+
+		// The component makes its containers as it begins play, so until then it's no mistake.
+		if (Inventory && !Container.IsSet() && Inventory->HasBegunPlay())
+		{
+			UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s shows nothing, as %s has no container tagged %s. Set its Container Tag to one of the Inventory Component's Containers."),
+				*GetPathNameSafe(&Widget), *GetNameSafe(Pawn), *Tag.ToString());
+		}
+		return Container;
 	}
 
 	inline FInventoryContainerHandle FindPlayerContainer(const UUserWidget& Widget, const FGameplayTag& Tag)
 	{
-		return FindPawnContainer(Widget.GetOwningPlayerPawn(), Tag);
+		return FindPawnContainer(Widget, Widget.GetOwningPlayerPawn(), Tag);
 	}
 
 	/** The color of the first entry whose tag is among the item's tags, or null. */
@@ -642,6 +652,41 @@ namespace InventoryWidgets
 		UWidget* InnerWidget = BlueprintWidgetTree.FindWidget(Inner);
 		UWidget* OuterWidget = BlueprintWidgetTree.FindWidget(Outer);
 		return InnerWidget && OuterWidget && InnerWidget->IsChildOf(OuterWidget);
+	}
+
+	/**
+	 * Says, as the Blueprint that Widget, a grid, a list or a slot, is placed in compiles, that it has no Container Tag, so it shows nothing until
+	 * it's given a container. Silent where a graph of that Blueprint, or of Widget's own, calls one of SetContainerFunctions, or a game's own C++
+	 * class has the widget as a part. Only a note for a variable, which another Blueprint can give one, and for a widget made from a game's own C++
+	 * class, which may find one itself. PluginClass is the class of Widget's that's asking.
+	 */
+	inline void ReportNoContainer(const UUserWidget& Widget, const UClass* PluginClass, const FGameplayTag& ContainerTag, TConstArrayView<FName> SetContainerFunctions, IWidgetCompilerLog& CompileLog)
+	{
+		const UClass* PlacedIn = CompileLog.GetContextClass();
+		const bool bPlaced = PlacedIn && !Widget.HasAnyFlags(RF_ClassDefaultObject);
+		const bool bGivenInGraph = bPlaced && SetContainerFunctions.ContainsByPredicate([&Widget, PlacedIn](const FName Function)
+		{
+			const UFunction* SetContainer = Widget.FindFunction(Function);
+			return ModularUI::IsCalledInGraph(PlacedIn, SetContainer) || ModularUI::IsCalledInGraph(Widget.GetClass(), SetContainer);
+		});
+		if (ContainerTag.IsValid() || !bPlaced || bGivenInGraph)
+		{
+			return;
+		}
+
+		const FProperty* Part = FindFProperty<FObjectPropertyBase>(PlacedIn, Widget.GetFName());
+		const UClass* PartOf = Part ? Part->GetOwnerClass() : nullptr;
+		const bool bPartOfPlugin = PartOf && PartOf->GetPackage() == PluginClass->GetPackage();
+		const FText Message = FText::Format(NSLOCTEXT("InventoryWidgets", "NoContainerTag", "{0} has no Container Tag, so it shows nothing. Set it to one of the containers of the player's Inventory Component, such as Container.Inventory. To show another container, such as a chest's, call Set Container on it."),
+			FText::FromString(Widget.GetName()));
+		if (!PartOf || bPartOfPlugin)
+		{
+			ModularUI::ReportMissing(Widget, PluginClass, Message, CompileLog);
+		}
+		else if (!PartOf->HasAnyClassFlags(CLASS_Native))
+		{
+			CompileLog.Note(Message);
+		}
 	}
 
 	/**

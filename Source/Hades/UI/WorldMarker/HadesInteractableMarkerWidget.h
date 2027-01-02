@@ -26,7 +26,7 @@ class UHadesInteractableComponent;
  * copies, frame by frame at 60 frames a second. Lay each named widget out as it looks fully shown: the code only sets Render Opacity, and the
  * render transforms of Flash, Picture Flash, Chevron and Key Size.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("InteractableMarker", "WorldMarker|Screen"))
 class HADES_API UHadesInteractableMarkerWidget : public UModularWorldMarkerWidget
 {
 	GENERATED_BODY()

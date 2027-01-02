@@ -21,7 +21,7 @@ class UWidgetAnimation;
  * collapsed while the message has nothing for it. It comes in with Show Transition, Show Animation and a wipe of Title Wipe, and goes with
  * Hide Transition, or the show reversed, and Hide Animation.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, PrioritizeCategories = ("Message", "Transition"))
 class MODULARUI_API UModularMessageEntryWidget : public UUserWidget
 {
 	GENERATED_BODY()
@@ -102,6 +102,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Transition")
 	bool bHideReversesShow = false;
 
+	/** How the entry goes. Shown while Hide Reverses Show is off, which would play Show Transition backwards instead. */
 	UPROPERTY(EditAnywhere, Category = "Transition", meta = (EditCondition = "!bHideReversesShow", EditConditionHides))
 	FModularUITransition HideTransition;
 

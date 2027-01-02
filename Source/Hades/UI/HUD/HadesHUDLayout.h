@@ -33,7 +33,8 @@ struct FStreamableHandle;
  * long they stay and how they go is set on the boxes. The player's Quick Slots and Ammo Counter settings can keep either on screen, or off it.
  * Center Dot is the dot of a player who wants one all the time.
  */
-UCLASS(Abstract, BlueprintType, Blueprintable)
+UCLASS(Abstract, BlueprintType, Blueprintable, PrioritizeCategories = ("HUD", "ModularUI|Input"),
+	HideCategories = ("ModularUI|Navigation", "ModularUI|Pause", "ModularUI|Transition", "ModularUI|Sound", "ModularUI|Description"))
 class HADES_API UHadesHUDLayout : public UModularActivatableWidget
 {
 	GENERATED_BODY()

@@ -32,7 +32,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vital", meta = (Categories = "Vital"))
 	FGameplayTag Vital;
 
-	/** The name widgets show, such as Health. */
+	/** The vital's name for widgets of your own to show, such as Health. Modular Vital Widget doesn't show it. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Vital")
 	FText DisplayName;
 
