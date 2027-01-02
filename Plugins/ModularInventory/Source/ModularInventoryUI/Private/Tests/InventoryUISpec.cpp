@@ -1312,27 +1312,27 @@ void FInventoryUISpec::Define()
 		});
 	});
 
-	Describe("The widget that shows a shortcut menu entry is the highlight", [this]()
+	Describe("The widget that shows a shortcut slot is lit", [this]()
 	{
-		using InventoryWidgets::EInventoryShortcutEntryHighlight;
+		using InventoryWidgets::EInventoryShortcutHighlight;
 
-		It("is Highlight for a filled and an empty slot alike, in an entry without an Empty Highlight", [this]()
+		It("is Highlight for a filled and an empty slot alike, without an Empty Highlight", [this]()
 		{
-			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutEntryHighlight(true, true, false) == EInventoryShortcutEntryHighlight::Highlight);
-			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutEntryHighlight(true, false, false) == EInventoryShortcutEntryHighlight::Highlight);
+			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutHighlight(true, true, false) == EInventoryShortcutHighlight::Highlight);
+			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutHighlight(true, false, false) == EInventoryShortcutHighlight::Highlight);
 		});
 
-		It("is Empty Highlight for an empty slot and Highlight for a filled one, in an entry with both, never the two at once", [this]()
+		It("is Empty Highlight for an empty slot and Highlight for a filled one, with both, never the two at once", [this]()
 		{
-			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutEntryHighlight(true, false, true) == EInventoryShortcutEntryHighlight::EmptyHighlight);
-			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutEntryHighlight(true, true, true) == EInventoryShortcutEntryHighlight::Highlight);
+			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutHighlight(true, false, true) == EInventoryShortcutHighlight::EmptyHighlight);
+			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutHighlight(true, true, true) == EInventoryShortcutHighlight::Highlight);
 		});
 
-		It("is neither while the entry isn't the highlight, whatever its slot holds", [this]()
+		It("is neither while the slot isn't lit, whatever it holds", [this]()
 		{
-			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutEntryHighlight(false, true, true) == EInventoryShortcutEntryHighlight::None);
-			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutEntryHighlight(false, false, true) == EInventoryShortcutEntryHighlight::None);
-			TestTrue(TEXT("An empty slot, without an Empty Highlight"), InventoryWidgets::GetShortcutEntryHighlight(false, false, false) == EInventoryShortcutEntryHighlight::None);
+			TestTrue(TEXT("A filled slot"), InventoryWidgets::GetShortcutHighlight(false, true, true) == EInventoryShortcutHighlight::None);
+			TestTrue(TEXT("An empty slot"), InventoryWidgets::GetShortcutHighlight(false, false, true) == EInventoryShortcutHighlight::None);
+			TestTrue(TEXT("An empty slot, without an Empty Highlight"), InventoryWidgets::GetShortcutHighlight(false, false, false) == EInventoryShortcutHighlight::None);
 		});
 	});
 

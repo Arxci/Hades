@@ -8,6 +8,7 @@
 #include "InventoryWidgetHelpers.h"
 #include "ModularUICursorSubsystem.h"
 #include "ModularUIFocus.h"
+#include "Widgets/InventoryItemWidget.h"
 
 void UInventoryDragDropOperation::FollowHold(ULocalPlayer* LocalPlayer, float InCellSize, float InCellGap)
 {
@@ -20,6 +21,7 @@ void UInventoryDragDropOperation::FollowHold(ULocalPlayer* LocalPlayer, float In
 	{
 		bOffsetRotated = Subsystem->IsHeldRotated();
 		Subsystem->OnHeldItemChanged.AddUniqueDynamic(this, &ThisClass::HandleHeldItemChanged);
+		Subsystem->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleTargetChanged);
 	}
 
 	// Alt+Tab mid-drag may end the drag at once, or only once the game's window is the active one again, so it's noted as it happens.
@@ -35,6 +37,7 @@ void UInventoryDragDropOperation::StopFollowingHold()
 	if (UInventoryUISubsystem* Subsystem = Interaction.Get())
 	{
 		Subsystem->OnHeldItemChanged.RemoveDynamic(this, &ThisClass::HandleHeldItemChanged);
+		Subsystem->OnTargetChanged.RemoveDynamic(this, &ThisClass::HandleTargetChanged);
 	}
 	if (UModularUICursorSubsystem* CursorSubsystem = WatchedCursor.Get())
 	{
@@ -46,6 +49,8 @@ void UInventoryDragDropOperation::StopFollowingHold()
 
 void UInventoryDragDropOperation::HandleHeldItemChanged()
 {
+	bMoved = true;
+
 	// A turn turns the cell the held item is held by with it, and the drag visual takes the turned size, so that cell goes back under the cursor.
 	const UInventoryUISubsystem* Subsystem = Interaction.Get();
 	if (Subsystem && Subsystem->IsHolding() && Subsystem->IsHeldRotated() != bOffsetRotated)
@@ -53,6 +58,12 @@ void UInventoryDragDropOperation::HandleHeldItemChanged()
 		bOffsetRotated = Subsystem->IsHeldRotated();
 		RefreshOffset();
 	}
+}
+
+void UInventoryDragDropOperation::HandleTargetChanged()
+{
+	const UInventoryUISubsystem* Subsystem = Interaction.Get();
+	bMoved |= !Subsystem || !Subsystem->IsHeldWhereItLies();
 }
 
 void UInventoryDragDropOperation::HandleGameWindowActiveChanged(bool bActive)
@@ -70,11 +81,25 @@ void UInventoryDragDropOperation::RefreshOffset()
 	}
 }
 
+bool UInventoryDragDropOperation::DropAsClick(const FPointerEvent& PointerEvent)
+{
+	// A pooled item widget may show another item by now.
+	UInventoryUISubsystem* Subsystem = Interaction.Get();
+	UInventoryItemWidget* ItemWidget = PressedItemWidget.Get();
+	const bool bSameItem = Subsystem && ItemWidget && Subsystem->IsHeldByDrag() && ItemWidget->GetItem() == Subsystem->GetHeldItem();
+	if (!bSameItem || bMoved || !Subsystem->IsHeldWhereItLies())
+	{
+		return false;
+	}
+
+	return ItemWidget->Click(PointerEvent, /*bEndsDrag*/ true);
+}
+
 void UInventoryDragDropOperation::Drop_Implementation(const FPointerEvent& PointerEvent)
 {
 	Super::Drop_Implementation(PointerEvent);
 
-	// The inventory widget it was let go over put the held item down.
+	// The inventory widget it was let go over put the held item down, or it was a click.
 	StopFollowingHold();
 }
 

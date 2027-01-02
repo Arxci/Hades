@@ -7,6 +7,7 @@
 #include "Components/EditableTextBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SpinBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/World.h"
 #include "EnhancedInputSubsystems.h"
@@ -38,6 +39,15 @@ BEGIN_DEFINE_SPEC(FModularUIMenusSpec, "ModularUI.Menus", EAutomationTestFlags::
 
 	/** Steps to a button, as the arrow keys do. */
 	void StepTo(UWidget& Widget);
+
+	/** One more button on a menu, as small as it is, at the left edge. */
+	static UModularUITestButton& AddSmallButton(UModularUITestMenu& To);
+
+	/** Opens a context menu over the menus, beside a widget, or beside what's lit without one. */
+	UModularUITestContextMenu& OpenBeside(UWidget* Anchor);
+
+	/** How far a context menu is from the right edge of what it opened beside, as both were drawn last. */
+	static int32 GetGap(const UModularUITestContextMenu& Menu, const UWidget& Anchor);
 
 	/** Clicks an action bar's button for one of a menu's actions, by the action's name. */
 	void ClickAction(const UModularUITestMenu& Of, const FText& ActionName);
@@ -75,6 +85,33 @@ FModularPromptRequest FModularUIMenusSpec::ListAnswers(const TArray<FName>& Name
 void FModularUIMenusSpec::StepTo(UWidget& Widget)
 {
 	TestTrue(TEXT("The player steps there"), UModularUICursorSubsystem::Get(&Menus->GetLocalPlayer())->StepTo(&Widget));
+}
+
+UModularUITestButton& FModularUIMenusSpec::AddSmallButton(UModularUITestMenu& To)
+{
+	UModularUITestButton& Button = To.MakeButton();
+	CastChecked<UVerticalBox>(To.First->GetParent())->AddChildToVerticalBox(&Button)->SetHorizontalAlignment(HAlign_Left);
+	return Button;
+}
+
+UModularUITestContextMenu& FModularUIMenusSpec::OpenBeside(UWidget* Anchor)
+{
+	return *Menus->GetSubsystem().PushWidgetToLayer<UModularUITestContextMenu>(ModularUIGameplayTags::UI_Layer_Modal, UModularUITestContextMenu::StaticClass(),
+		[Anchor](UModularUITestContextMenu& Opened)
+	{
+		Opened.ClearEntries();
+		Opened.AddEntry(FModularMenuEntry());
+		if (Anchor)
+		{
+			Opened.SetAnchorWidget(Anchor);
+		}
+	});
+}
+
+int32 FModularUIMenusSpec::GetGap(const UModularUITestContextMenu& Menu, const UWidget& Anchor)
+{
+	const FGeometry& Beside = Anchor.GetCachedGeometry();
+	return FMath::RoundToInt32(Menu.GetMenu().GetCachedGeometry().GetAbsolutePosition().X - Beside.LocalToAbsolute(Beside.GetLocalSize()).X);
 }
 
 void FModularUIMenusSpec::ClickAction(const UModularUITestMenu& Of, const FText& ActionName)
@@ -949,6 +986,125 @@ void FModularUIMenusSpec::Define()
 				Menus->PassFrame();
 			}
 		});
+	});
+
+	Describe("A context menu", [this]()
+	{
+		It("goes along with what it opens beside until that stands still, such as on a screen that slides in, and not again after that", [this]()
+		{
+			UModularUITestMenu& Sliding = Menus->OpenFully(UI_Layer_Menu);
+			UModularUITestButton& Anchor = AddSmallButton(Sliding);
+			for (const bool bSaysBesideWhat : { true, false })
+			{
+				// In from the right, where the menu has room beside it all the way.
+				Sliding.SetRenderTranslation(FVector2D(40.0, 0.0));
+				Menus->PassFrame();
+				StepTo(Anchor);
+				UModularUITestContextMenu& Menu = OpenBeside(bSaysBesideWhat ? &Anchor : nullptr);
+
+				// It only knows where it is itself once it has been drawn.
+				Menus->PassFrame([&Sliding]() { Sliding.SetRenderTranslation(FVector2D(30.0, 0.0)); });
+				FString Gaps;
+				for (const double Next : { 20.0, 10.0, 5.0, 0.0, 0.0, 100.0, 100.0 })
+				{
+					Menus->PassFrame([&]()
+					{
+						Gaps.Appendf(TEXT("%d "), GetGap(Menu, Anchor));
+						Sliding.SetRenderTranslation(FVector2D(Next, 0.0));
+					});
+				}
+				TestEqual(FString::Printf(TEXT("How far it is from %s in each picture"), bSaysBesideWhat ? TEXT("what it was told to open beside") : TEXT("what was lit")),
+					Gaps, TEXT("0 0 0 0 0 0 -100 "));
+				Menu.CloseMenuNow();
+				Menus->PassFrame();
+			}
+		});
+
+		It("opens beside where that is as the menu shows, a while after it was told, such as on a layer that first fades out what it showed before", [this]()
+		{
+			UModularUITestMenu& Under = Menus->OpenFully(UI_Layer_Menu);
+			UModularUITestButton& Anchor = AddSmallButton(Under);
+			Menus->PassFrame();
+			UModularUITestContextMenu& Menu = *CreateWidget<UModularUITestContextMenu>(&Under, UModularUITestContextMenu::StaticClass());
+			Menu.AddEntry(FModularMenuEntry());
+			Menu.SetAnchorWidget(&Anchor);
+			Menus->PassFrames(3);
+			Under.SetRenderTranslation(FVector2D(30.0, 0.0));
+			Menus->PassFrame();
+			Menus->GetSubsystem().GetLayer(UI_Layer_Modal)->AddWidgetInstance(Menu);
+			Menus->PassFrames(2);
+			TestEqual(TEXT("How far it is from what it opened beside"), GetGap(Menu, Anchor), 0);
+		});
+
+		It("comes to rest beside something that never stands still, such as a button that pulses", [this]()
+		{
+			UModularUITestMenu& Under = Menus->OpenFully(UI_Layer_Menu);
+			UModularUITestButton& Anchor = AddSmallButton(Under);
+			Menus->PassFrame();
+			UModularUITestContextMenu& Menu = OpenBeside(&Anchor);
+			TSet<int32> Places;
+			for (int32 Frame = 0; Frame < 50; ++Frame)
+			{
+				Menus->PassFrame([&]()
+				{
+					if (Frame >= 45)
+					{
+						Places.Add(FMath::RoundToInt32(Menu.GetMenu().GetCachedGeometry().GetAbsolutePosition().X));
+					}
+					Anchor.SetRenderTranslation(FVector2D(Frame % 2 ? 0.0 : 10.0, 0.0));
+				});
+			}
+			TestEqual(TEXT("Places it's drawn at after more than a second"), Places.Num(), 1);
+		});
+
+#if WITH_EDITOR
+		It("says as it's compiled that it can't ask, when it has some of what a question takes but not all, such as a misspelled button", [this]()
+		{
+			struct FCase { TArray<FName> Parts; bool bInDialog; FName Missing; };
+			const FName Panel = TEXT("PromptPanel");
+			const FName Confirm = TEXT("ConfirmButton");
+			const FName Cancel = TEXT("CancelButton");
+			const FName Answers = TEXT("AnswerPanel");
+			const TArray<FCase> Cases =
+			{
+				{ {}, false, NAME_None },
+				{ { Panel, Confirm, Cancel }, false, NAME_None },
+				{ { Panel, Confirm }, false, NAME_None },
+				{ { Panel, Answers }, false, NAME_None },
+				{ { Panel, Cancel, TEXT("ConfirmButon") }, false, Confirm },
+				{ { Panel, Cancel, Answers }, false, Confirm },
+				{ { Panel, TEXT("QuantitySlider") }, false, Confirm },
+				{ { Confirm, Cancel, TEXT("PromptPanle") }, false, Panel },
+				{ { TEXT("PromptText") }, false, Panel },
+				{ { Cancel }, true, NAME_None },
+			};
+			for (const FCase& Case : Cases)
+			{
+				const TStrongObjectPtr<UWidgetTree> Designer(NewObject<UWidgetTree>());
+				UVerticalBox* Root = Designer->ConstructWidget<UVerticalBox>();
+				Designer->RootWidget = Root;
+				FString Parts;
+				for (const FName Part : Case.Parts)
+				{
+					Root->AddChild(Designer->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), Part));
+					Parts += Part.ToString() + TEXT(" ");
+				}
+
+				const TStrongObjectPtr<UModularUITestContextMenu> Menu(NewObject<UModularUITestContextMenu>());
+				if (Case.bInDialog)
+				{
+					Menu->AskInDialog();
+				}
+				FModularUITestCompilerLog Log;
+				Menu->ValidateCompiledWidgetTree(*Designer, Log);
+				const FString* Said = Log.Said.FindByPredicate([](const FString& Message) { return Message.Contains(TEXT("can't ask")); });
+				const FString What = FString::Printf(TEXT("With %s%s, it says: %s"), Parts.IsEmpty() ? TEXT("nothing") : *Parts.TrimEnd(), Case.bInDialog ? TEXT(", asking in a dialog") : TEXT(""),
+					Said ? **Said : TEXT("nothing"));
+				TestEqual(What, Said != nullptr, !Case.Missing.IsNone());
+				TestTrue(What + TEXT(". It names the one that's missing"), !Said || Said->Contains(FString::Printf(TEXT("none named %s,"), *Case.Missing.ToString())));
+			}
+		});
+#endif
 	});
 
 	Describe("The game", [this]()

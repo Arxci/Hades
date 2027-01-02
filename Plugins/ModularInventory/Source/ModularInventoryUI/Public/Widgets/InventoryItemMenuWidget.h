@@ -45,9 +45,10 @@ enum class EInventoryMenuActionTiming : uint8
  * with the screen's Open Item Menu. While it's open the item is selected, and nothing is held. As it closes, the item is let go: by the
  * screen that opened it once the highlight shows again, with Always Show Highlight on or while the player steps, and otherwise at once.
  * It lists the item actions of its Action Set and Actions: each on the button placed in the designer under its Button Name, or else on a
- * button made for it in Action Panel. An action can ask first, to confirm or how many, as Prompt Presentation says: inline in place of the
- * actions, over the menu, or in a dialog of its own. Or it can confirm by its button being held instead, as its Confirm By, or else the
- * menu's Confirm Style, says. Description Text, the menu's and the screen's, says what the highlighted action does, or why it can't run.
+ * button made for it in Action Panel. The button of one that's listed though it can't run is locked. An action can ask first, to confirm or
+ * how many, as Prompt Presentation says: inline in place of the actions, over the menu, or in a dialog of its own. Or it can confirm by its
+ * button being held instead, as its Confirm By, or else the menu's Confirm Style, says. Description Text, the menu's and the screen's, says
+ * what the highlighted action does, or why it can't run.
  * Running an action closes the menu, unless the action keeps it open; an action that opens another menu in its place, such as Assign Shortcut,
  * closes it without its Close Sound, so only the new menu's Open Sound plays. It also closes by itself when its item leaves the inventory,
  * such as when it's used up, and when its screen closes, and focus comes back to its item's cell. A press passed through to another item
@@ -107,6 +108,7 @@ public:
 
 protected:
 	//~ Begin UUserWidget Interface
+	virtual void NativePreConstruct() override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -211,6 +213,11 @@ private:
 	void HandleScreenDeactivated();
 
 	// Actions
+	/** The button placed in the designer for the action, under its Button Name, if there is one. */
+	UCommonButtonBase* FindPlacedButton(const UInventoryItemAction& Action) const;
+
+	/** Shows the action's name and picture on a button placed for it, each where the action has one. */
+	static void ShowOnPlacedButton(const UInventoryItemAction& Action, UCommonButtonBase& Button);
 	void ClearActionButtons();
 	void HandleActionClicked(int32 Index);
 	void RunAction(UInventoryItemAction* Action, int32 Count);

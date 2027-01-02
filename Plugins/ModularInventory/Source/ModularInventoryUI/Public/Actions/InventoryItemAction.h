@@ -23,7 +23,10 @@ enum class EInventoryActionUnavailable : uint8
 {
 	/** Leaves it out, so the menu only lists what can be done. */
 	Hide,
-	/** Lists it disabled, with Get Unavailable Reason, so the player learns it exists and why it can't run, such as "Not enough space". */
+	/**
+	 * Lists it, with its button locked, so the player learns it exists, and Get Unavailable Reason says why it can't run, such as "Not enough
+	 * space". A Modular Button shows its Unavailable Style then.
+	 */
 	ShowDisabled
 };
 
@@ -104,7 +107,10 @@ public:
 	/** Text with {Item} replaced by the item's name and {Count} by the context's count, such as Prompt Text. */
 	FText FormatText(const FText& Text, const FInventoryItemActionContext& Context) const;
 
-	/** The entry's label, such as Use. Buttons made for the action show it; buttons placed in a menu keep their own. */
+	/**
+	 * The entry's label, such as Use. It goes on the button made for the action, and replaces the Label Text of a Modular Button placed for it.
+	 * Empty, a placed button keeps its own.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action")
 	FText DisplayName;
 
@@ -112,7 +118,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action", meta = (MultiLine = true))
 	FText Description;
 
-	/** Shown on buttons made for the action that have an Icon. */
+	/**
+	 * The entry's picture. It goes on the button made for the action, and replaces the Icon Texture of a Modular Button placed for it, each in
+	 * the button's Icon. Empty, a placed button keeps its own.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action")
 	TObjectPtr<UTexture2D> Icon;
 
@@ -174,7 +183,8 @@ public:
 
 	/**
 	 * The name of a button already in the menu's designer to use for this action, such as UseButton, instead of making one in its Action
-	 * Panel. For menus laid out by hand. The button keeps its own label. A menu without a button by that name makes one as usual.
+	 * Panel. For menus laid out by hand. On a Modular Button, Display Name and Icon replace its own label and picture, in the designer, too.
+	 * A menu without a button by that name makes one as usual.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Action")
 	FName ButtonName;

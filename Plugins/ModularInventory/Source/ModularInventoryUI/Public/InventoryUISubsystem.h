@@ -96,6 +96,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory UI")
 	void CancelHold();
 
+	/** Cancel Hold without Put Back, for holds that end some other way, such as with the click a mouse drag turned out to be. */
+	void EndHold();
+
+	/** The item a mouse drag holds stays in hand, as a click holds one, once the drag is over: for a drag that turned out to be a click that picks up. */
+	void KeepDragHold();
+
 	/**
 	 * Turns the held item a quarter turn around the cell it's held by, if Can Rotate Held. While an item is held that can't turn there, the turn
 	 * is refused, with On Hold Event's Refused, so a press of a rotate key always gets an answer.
@@ -263,6 +269,12 @@ public:
 	FInventoryPlacement GetLandingPlacementAt(FInventoryContainerHandle Container, const FInventoryPlacement& Placement) const { return FitInGrid(Container, Placement); }
 
 	/**
+	 * Whether putting the held item down at the target would leave it where it lies: in a grid, on the same cells and turned the same way;
+	 * elsewhere, in its own slot or list entry. False while nothing is held.
+	 */
+	bool IsHeldWhereItLies() const;
+
+	/**
 	 * Where the items in the held item's way would go if it were put down at the target, with Interaction Style's Make Room: each item, its
 	 * container and its spot, listed by where each is now, top row first. Empty when nothing would move aside, such as for a free spot, a stack
 	 * it joins, a trade with a slot or another grid, or a spot it can't go. Worked out with the real rules each time the target changes, and
@@ -419,8 +431,9 @@ public:
 	/**
 	 * What just happened to the held item, for sounds and effects: picked up, placed, merged, swapped, refused, rotated, split or put back.
 	 * After On Held Item Changed. A pick-up of part of a stack says so with Is Holding Part Of Stack. Every press that can't put the held item
-	 * down or turn it is refused. Holds that end because the item went away or was transferred send nothing, and so does a hold dropped by
-	 * Clear Interaction; an inventory screen puts the held item back, with Put Back, as it starts to close or its items page is left.
+	 * down or turn it is refused. Holds that end because the item went away or was transferred, or a mouse drag turned out to be a click, send
+	 * nothing, and so does a hold dropped by Clear Interaction; an inventory screen puts the held item back, with Put Back, as it starts to close
+	 * or its items page is left.
 	 */
 	UPROPERTY(BlueprintAssignable, Category = "Inventory UI")
 	FInventoryUIHoldEventSignature OnHoldEvent;
@@ -492,8 +505,6 @@ private:
 	/** Picked Up is announced unless bAnnounce is false, such as for the item a swap picks up. */
 	bool BeginHoldBy(FInventoryItemHandle Item, int32 Count, const FIntPoint& GrabCell, bool bAnnounce = true);
 
-	/** Cancel Hold without Put Back, for holds that end some other way. */
-	void EndHold();
 	void SetHeld(FInventoryItemHandle Item, int32 Count, bool bRotated);
 
 	/**

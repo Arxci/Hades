@@ -16,8 +16,10 @@
 #include "Framework/Application/SlateUser.h"
 #include "Input/CommonUIInputTypes.h"
 #include "InputCoreTypes.h"
+#include "Layout/ArrangedChildren.h"
 #include "Layout/WidgetPath.h"
 #include "UObject/ObjectKey.h"
+#include "Widgets/SWindow.h"
 
 #if WITH_EDITOR
 #include "Editor/WidgetCompilerLog.h"
@@ -35,8 +37,37 @@
 
 namespace
 {
-	FBox2D GetAbsoluteBox(const FGeometry& Geometry)
+	/** How long a menu goes along with an anchor that moves, in seconds, so it comes to rest beside one that never does, such as one that pulses. */
+	constexpr float MaxFollowTime = 1.0f;
+
+	/**
+	 * Where a widget is laid out now, whatever has moved it since it was last drawn, such as a screen that slides in, so it's where it will be drawn
+	 * next. Where it was last drawn, if it's hidden.
+	 */
+	FGeometry ArrangeNow(const TSharedRef<SWidget>& Widget)
 	{
+		if (Widget->Advanced_IsWindow())
+		{
+			return StaticCastSharedRef<SWindow>(Widget)->GetWindowGeometryInScreen();
+		}
+		if (const TSharedPtr<SWidget> Parent = Widget->GetParentWidget())
+		{
+			FArrangedChildren Arranged(EVisibility::Visible);
+			Parent->ArrangeChildren(ArrangeNow(Parent.ToSharedRef()), Arranged);
+			for (int32 Index = 0; Index < Arranged.Num(); ++Index)
+			{
+				if (Arranged[Index].Widget == Widget)
+				{
+					return Arranged[Index].Geometry;
+				}
+			}
+		}
+		return Widget->GetTickSpaceGeometry();
+	}
+
+	FBox2D GetAbsoluteBox(const TSharedPtr<SWidget>& Widget)
+	{
+		const FGeometry Geometry = Widget ? ArrangeNow(Widget.ToSharedRef()) : FGeometry();
 		return FBox2D(Geometry.GetAbsolutePosition(), Geometry.LocalToAbsolute(Geometry.GetLocalSize()));
 	}
 
@@ -130,6 +161,40 @@ void UModularContextMenuWidget::PostLoad()
 }
 
 #if WITH_EDITOR
+void UModularContextMenuWidget::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, IWidgetCompilerLog& CompileLog) const
+{
+	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
+
+	// A menu laid out in its parent class has no widgets of its own here, and one that asks in a dialog needs none for it.
+	const bool bAsksInDialog = PromptPresentation == EModularPromptPresentation::Dialog && PromptClass && PromptLayer.IsValid();
+	if (!BlueprintWidgetTree.RootWidget || bAsksInDialog)
+	{
+		return;
+	}
+
+	// Without a question's widgets, a menu does what asks first at once, on purpose. With some of them, but not the two that it takes, one was left
+	// out, or its name misspelled. A menu whose questions all list their answers needs no Confirm Button, and has no Cancel Button either.
+	const auto Has = [&BlueprintWidgetTree](const FName Name) { return BlueprintWidgetTree.FindWidget(Name) != nullptr; };
+	const FName PromptPanelName = GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, PromptPanel);
+	const FName ConfirmButtonName = GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, ConfirmButton);
+	const bool bHasCancelButton = Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, CancelButton));
+	const bool bListsAnswers = AnswerButtonClass && !bHasCancelButton && Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, AnswerPanel));
+	const bool bHasPanel = Has(PromptPanelName);
+	const bool bHasYes = Has(ConfirmButtonName) || bListsAnswers;
+	const bool bHasSome = bHasPanel || bHasYes || bHasCancelButton
+		|| Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, PromptBackdrop))
+		|| Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, PromptTitleText))
+		|| Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, PromptText))
+		|| Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, AnswerPanel))
+		|| Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, QuantitySlider))
+		|| Has(GET_MEMBER_NAME_CHECKED(UModularContextMenuWidget, QuantityText));
+	if (bHasSome && !(bHasPanel && bHasYes))
+	{
+		CompileLog.Warning(FText::Format(LOCTEXT("CannotAsk", "The menu has some of the widgets that ask a question, but none named {0}, so it can't ask one: what asks first, such as throwing something away, happens at once, as if the player had said yes. Give it a widget of that name, or remove the others if it never asks."),
+			FText::FromName(bHasPanel ? ConfirmButtonName : PromptPanelName)));
+	}
+}
+
 void UModularContextMenuWidget::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
 {
 	Super::ValidateCompiledDefaults(CompileLog);
@@ -285,7 +350,8 @@ void UModularContextMenuWidget::SetAnchorWidget(UWidget* InAnchorWidget)
 	}
 
 	AnchorWidget = InAnchorWidget;
-	AnchorBox = GetAbsoluteBox(InAnchorWidget->GetCachedGeometry());
+	MovingAnchor = InAnchorWidget->GetCachedWidget();
+	AnchorBox = GetAbsoluteBox(MovingAnchor.Pin());
 	OpeningCursor = GetPointerPosition();
 	bHasAnchor = true;
 	PlaceMenu();
@@ -294,6 +360,7 @@ void UModularContextMenuWidget::SetAnchorWidget(UWidget* InAnchorWidget)
 void UModularContextMenuWidget::SetAnchorBox(FVector2D AbsolutePosition, FVector2D AbsoluteSize)
 {
 	AnchorWidget.Reset();
+	MovingAnchor.Reset();
 	AnchorBox = FBox2D(AbsolutePosition, AbsolutePosition + AbsoluteSize.ComponentMax(FVector2D::ZeroVector));
 	OpeningCursor = GetPointerPosition();
 	bHasAnchor = true;
@@ -303,6 +370,7 @@ void UModularContextMenuWidget::SetAnchorBox(FVector2D AbsolutePosition, FVector
 void UModularContextMenuWidget::SetAnchorToFocusOrCursor()
 {
 	AnchorWidget.Reset();
+	MovingAnchor.Reset();
 	AnchorBox = FBox2D(ForceInit);
 	OpeningCursor = GetPointerPosition();
 
@@ -315,7 +383,8 @@ void UModularContextMenuWidget::SetAnchorToFocusOrCursor()
 		const TSharedPtr<SWidget> Focused = SlateUser->GetFocusedWidget();
 		if (Focused && !OpeningCursor.IsSet())
 		{
-			AnchorBox = GetAbsoluteBox(Focused->GetTickSpaceGeometry());
+			MovingAnchor = Focused;
+			AnchorBox = GetAbsoluteBox(Focused);
 		}
 		else
 		{
@@ -461,6 +530,10 @@ void UModularContextMenuWidget::NativeOnActivated()
 	{
 		SetAnchorToFocusOrCursor();
 	}
+	else
+	{
+		PlaceMenu();
+	}
 
 	Super::NativeOnActivated();
 
@@ -478,6 +551,7 @@ void UModularContextMenuWidget::NativeOnDeactivated()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(PlaceHandle);
 	PlaceHandle = FTSTicker::FDelegateHandle();
+	MovingAnchor.Reset();
 
 	// The screen says its own description again, if it didn't as the close started, such as for a menu closed at once.
 	StopSayingOnScreen();
@@ -1300,21 +1374,46 @@ void UModularContextMenuWidget::HandleDialogAnswered(bool bConfirmed, int32 Coun
 // Placing
 void UModularContextMenuWidget::PlaceMenu()
 {
+	// Placed as it shows, which can be a while after it was told its anchor, such as on a layer that first fades out what it showed before.
+	if (!IsActivated())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<SWidget> Anchor = MovingAnchor.Pin())
+	{
+		AnchorBox = GetAbsoluteBox(Anchor);
+	}
 	PlaceBeside(AnchorBox);
 	PlaceNextFrame();
 }
 
 void UModularContextMenuWidget::PlaceNextFrame()
 {
+	// The ticker also moves screens that slide in, by now for the next frame, so that's where the anchor is looked for.
 	FTSTicker::GetCoreTicker().RemoveTicker(PlaceHandle);
-	PlaceHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	PlaceHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, LastBox = TOptional<FBox2D>(), FollowTime = 0.0f](float DeltaTime) mutable
 	{
-		PlaceHandle = FTSTicker::FDelegateHandle();
-		if (IsActivated() && !IsClosing())
+		const TSharedPtr<SWidget> Anchor = MovingAnchor.Pin();
+		const bool bPlaces = IsActivated() && !IsClosing();
+		if (bPlaces && Anchor)
+		{
+			AnchorBox = GetAbsoluteBox(Anchor);
+		}
+		if (bPlaces)
 		{
 			PlaceBeside(AnchorBox);
 		}
-		return false;
+
+		FollowTime += DeltaTime;
+		const bool bFollows = bPlaces && Anchor && FollowTime < MaxFollowTime && LastBox != TOptional<FBox2D>(AnchorBox);
+		LastBox = AnchorBox;
+		if (!bFollows)
+		{
+			MovingAnchor.Reset();
+			PlaceHandle = FTSTicker::FDelegateHandle();
+		}
+		return bFollows;
 	}));
 }
 

@@ -76,7 +76,7 @@ void UModularButton::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidg
 	Super::ValidateCompiledWidgetTree(BlueprintWidgetTree, CompileLog);
 
 	// Highlight shows only while the button is the highlight, so on a button that never is, it would never show, without a word.
-	const bool bHasHighlightWidget = BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularButton, Highlight)) != nullptr;
+	const bool bHasHighlightWidget = HasHighlightWidget(BlueprintWidgetTree);
 	if (!CanBeHighlighted())
 	{
 		if (bHasHighlightWidget)
@@ -92,6 +92,11 @@ void UModularButton::ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidg
 	{
 		CompileLog.Note(LOCTEXT("NoHighlightStyle", "Always Show Highlight is on (Project Settings > Plugins > Modular UI > Highlight), but Highlight Style is empty and the designer has no widget named Highlight, so this button shows the highlight only through Style's hovered look, while the pointer, or the cursor hidden on it while the keys or a gamepad step, is on it: a menu opening on it with the mouse shows nothing. Give it a Highlight Style, a widget named Highlight, or both."));
 	}
+}
+
+bool UModularButton::HasHighlightWidget(const UWidgetTree& BlueprintWidgetTree) const
+{
+	return BlueprintWidgetTree.FindWidget(GET_MEMBER_NAME_CHECKED(UModularButton, Highlight)) != nullptr;
 }
 
 void UModularButton::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) const
@@ -116,9 +121,9 @@ void UModularButton::ValidateCompiledDefaults(IWidgetCompilerLog& CompileLog) co
 
 	// Highlight Style shows the highlight; Style is the look it goes back to, so it can't light a button the pointer only rests on.
 	UCommonButtonStyle* DesignedStyle = GetStyle();
-	if (HighlightStyle && !DesignedStyle)
+	if ((HighlightStyle || UnavailableStyle || UnavailableHighlightStyle) && !DesignedStyle)
 	{
-		CompileLog.Warning(LOCTEXT("HighlightStyleWithoutStyle", "Highlight Style is set, but Style isn't, so the button has no look to go back to and never shows Highlight Style. Give it a Style."));
+		CompileLog.Warning(LOCTEXT("HighlightStyleWithoutStyle", "Highlight Style or Unavailable Style is set, but Style isn't, so the button has no look to go back to and never shows them. Give it a Style."));
 	}
 	else if (HighlightStyle)
 	{
@@ -318,11 +323,6 @@ void UModularButton::UpdateInputActionWidget()
 	RefreshKeyWidget();
 }
 
-const UInputAction* UModularButton::GetKeyWidgetInputAction() const
-{
-	return GetEnhancedInputAction();
-}
-
 void UModularButton::RefreshKeyWidget()
 {
 	if (!KeyWidget)
@@ -330,10 +330,10 @@ void UModularButton::RefreshKeyWidget()
 		return;
 	}
 
-	// Only the button's own key, or the one it stands for, never Accept's: none without one, and none while the button can't be pressed,
-	// unless Common UI's Display Input Action When Not Interactable says to show it then too.
+	// Only the button's own key, never Accept's: none without one, and none while the button can't be pressed, unless Common UI's Display Input
+	// Action When Not Interactable says to show it then too.
 	const bool bPressable = GetIsEnabled() && IsInteractionEnabled();
-	const UInputAction* ShownAction = bPressable || bDisplayInputActionWhenNotInteractable ? GetKeyWidgetInputAction() : nullptr;
+	const UInputAction* ShownAction = bPressable || bDisplayInputActionWhenNotInteractable ? GetEnhancedInputAction() : nullptr;
 	if (KeyWidget->GetInputAction() != ShownAction)
 	{
 		KeyWidget->SetInputAction(ShownAction);
@@ -493,11 +493,10 @@ void UModularButton::RefreshHighlight()
 
 void UModularButton::RefreshHighlightWidget()
 {
-	// Hidden, not collapsed, so nothing moves. It never takes the pointer from the button. In the designer it stays as it was left, whoever
-	// asks.
+	// Hidden, not collapsed, so nothing moves. It never takes the pointer from the button. In the designer it stays as it was left.
 	if (Highlight && !IsDesignTime())
 	{
-		Highlight->SetVisibility(ShouldShowHighlightWidget() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		Highlight->SetVisibility(bHighlighted ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 }
 
@@ -520,6 +519,11 @@ void UModularButton::RefreshHighlightStyle()
 	ApplyHighlightStyle(/*bAdoptStyleSetElsewhere*/ true);
 }
 
+TSubclassOf<UCommonButtonStyle> UModularButton::GetHighlightStyleToShow() const
+{
+	return GetLocked() && UnavailableHighlightStyle ? UnavailableHighlightStyle : HighlightStyle;
+}
+
 void UModularButton::ApplyHighlightStyle(bool bAdoptStyleSetElsewhere)
 {
 	if (IsDesignTime())
@@ -530,19 +534,23 @@ void UModularButton::ApplyHighlightStyle(bool bAdoptStyleSetElsewhere)
 	// A style set some other way, such as with Set Style, becomes the look the highlight goes back to.
 	const UCommonButtonStyle* Current = GetStyle();
 	const UClass* CurrentClass = Current ? Current->GetClass() : nullptr;
-	if (bAdoptStyleSetElsewhere && CurrentClass && CurrentClass != BaseStyle.Get() && CurrentClass != ShownHighlightStyle.Get())
+	if (bAdoptStyleSetElsewhere && CurrentClass && CurrentClass != BaseStyle.Get() && CurrentClass != ShownInstead.Get())
 	{
 		BaseStyle = Current->GetClass();
 	}
 
-	// Without a base look to go back to, the button never takes a highlight look.
-	TSubclassOf<UCommonButtonStyle> HighlightToShow;
+	// Without a base look to go back to, the button never takes another one.
+	TSubclassOf<UCommonButtonStyle> Instead;
 	if (bHighlighted && BaseStyle)
 	{
-		HighlightToShow = GetHighlightStyleToShow();
+		Instead = GetHighlightStyleToShow();
 	}
-	ShownHighlightStyle = HighlightToShow;
-	const TSubclassOf<UCommonButtonStyle> Wanted = HighlightToShow ? HighlightToShow : BaseStyle;
+	if (!Instead && GetLocked() && BaseStyle)
+	{
+		Instead = UnavailableStyle;
+	}
+	ShownInstead = Instead;
+	const TSubclassOf<UCommonButtonStyle> Wanted = Instead ? Instead : BaseStyle;
 	if (Wanted && CurrentClass != Wanted.Get())
 	{
 		SetStyle(Wanted);
@@ -599,9 +607,15 @@ void UModularButton::NativeOnCurrentTextStyleChanged()
 {
 	Super::NativeOnCurrentTextStyleChanged();
 
+	// Common UI calls this each time it applies the Style, such as when Set Style changes it, and as the button is locked or unlocked, which it
+	// tells C++ in no other way.
+	if (bShownLocked != GetLocked())
+	{
+		bShownLocked = GetLocked();
+		RefreshHighlightStyle();
+	}
 	ApplyTextStyle();
-
-	// Common UI calls this each time it applies the Style, such as when Set Style changes it.
+	RefreshIconColor();
 	FitHoldFill();
 }
 
@@ -614,10 +628,14 @@ void UModularButton::FitHoldFill()
 
 void UModularButton::RefreshIconColor()
 {
+	// In a look for a button that can't be used now, the icon is as dim as the words, so nothing in the button looks as if it could be.
+	const UCommonTextStyle* LockedText = GetLocked() ? GetCurrentTextStyle() : nullptr;
+	const bool bUnavailableLook = LockedText && ShownInstead && (ShownInstead == UnavailableStyle || ShownInstead == UnavailableHighlightStyle);
+
 	// The highlight, not the pointer resting on it, lights the icon, so only one button's icon is ever lit.
 	if (Icon)
 	{
-		Icon->SetColorAndOpacity(bHighlighted || GetSelected() ? LitIconColor : IconColor);
+		Icon->SetColorAndOpacity(bUnavailableLook ? LockedText->Color : bHighlighted || GetSelected() ? LitIconColor : IconColor);
 	}
 }
 

@@ -8,6 +8,7 @@
 #include "CommonInputBaseTypes.h"
 #include "CommonTextBlock.h"
 #include "CommonUITypes.h"
+#include "Components/CanvasPanel.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
@@ -32,6 +33,7 @@
 #include "Messages/ModularMessageFeed.h"
 #include "Messages/ModularMessageKeyWidget.h"
 #include "ModularActivatableWidget.h"
+#include "ModularUIGameplayTags.h"
 #include "Widgets/ModularButton.h"
 #include "Widgets/ModularContextMenuWidget.h"
 #include "Widgets/ModularInputKeyWidget.h"
@@ -90,7 +92,7 @@ protected:
 #endif
 
 
-/** A text style of 20, and another of 28, as a button has one for each of its states. */
+/** A gray text style of 20, and a black one of 28, as a button has one for each of its states. */
 UCLASS(NotBlueprintable, HideDropdown)
 class UModularUITestTextStyle : public UCommonTextStyle
 {
@@ -100,6 +102,7 @@ public:
 	UModularUITestTextStyle()
 	{
 		Font = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 20.0f);
+		Color = FLinearColor::Gray;
 	}
 };
 
@@ -112,7 +115,46 @@ public:
 	UModularUITestLargeTextStyle()
 	{
 		Font.Size = 28.0f;
+		Color = FLinearColor::Black;
 	}
+};
+
+
+/** The looks of a button: its Style, its Highlight Style, and the two it has while it can't be used. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestStyle : public UCommonButtonStyle
+{
+	GENERATED_BODY()
+
+public:
+	UModularUITestStyle()
+	{
+		NormalTextStyle = UModularUITestTextStyle::StaticClass();
+	}
+};
+
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestHighlightStyle : public UModularUITestStyle
+{
+	GENERATED_BODY()
+
+public:
+	UModularUITestHighlightStyle()
+	{
+		NormalTextStyle = UModularUITestLargeTextStyle::StaticClass();
+	}
+};
+
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestUnavailableStyle : public UModularUITestStyle
+{
+	GENERATED_BODY()
+};
+
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestUnavailableHighlightStyle : public UModularUITestHighlightStyle
+{
+	GENERATED_BODY()
 };
 
 
@@ -300,6 +342,42 @@ protected:
 	{
 		++Clicks;
 		Super::NativeOnClicked();
+	}
+};
+
+
+/** A button with an icon, blue and green while the button is lit, and looks of its own for when it can't be used. */
+UCLASS(NotBlueprintable, HideDropdown)
+class UModularUITestLockableButton : public UModularButton
+{
+	GENERATED_BODY()
+
+public:
+	UImage& GetIcon() const { return *Icon; }
+
+	/** It has those looks. Say so before it's on the screen. */
+	bool bHasUnavailableStyles = true;
+
+protected:
+	virtual void NativeOnInitialized() override
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		WidgetTree->RootWidget = Row;
+		Icon = WidgetTree->ConstructWidget<UImage>();
+		Row->AddChild(Icon);
+		Label = WidgetTree->ConstructWidget<UModularTextBlock>();
+		Row->AddChild(Label);
+
+		IconColor = FLinearColor::Blue;
+		LitIconColor = FLinearColor::Green;
+		SetStyle(UModularUITestStyle::StaticClass());
+		HighlightStyle = UModularUITestHighlightStyle::StaticClass();
+		if (bHasUnavailableStyles)
+		{
+			UnavailableStyle = UModularUITestUnavailableStyle::StaticClass();
+			UnavailableHighlightStyle = UModularUITestUnavailableHighlightStyle::StaticClass();
+		}
+		Super::NativeOnInitialized();
 	}
 };
 
@@ -611,7 +689,7 @@ private:
 };
 
 
-/** A context menu that asks in place of its entries, with two answers and a place for more. */
+/** A context menu that asks in place of its entries, with two answers and a place for more. It's on a canvas, so it opens beside something. */
 UCLASS(NotBlueprintable, HideDropdown)
 class UModularUITestContextMenu : public UModularContextMenuWidget
 {
@@ -627,11 +705,24 @@ public:
 
 	TArray<UModularUITestButton*> GetAnswers() const { return FindModularUITestAnswers(*AnswerPanel); }
 
+	/** The menu itself, which is as big as what's in it. */
+	const UWidget& GetMenu() const { return *MenuPanel; }
+
+	/** It asks in a dialog of its own from now on. */
+	void AskInDialog()
+	{
+		PromptPresentation = EModularPromptPresentation::Dialog;
+		PromptClass = UModularUITestPrompt::StaticClass();
+		PromptLayer = ModularUIGameplayTags::UI_Layer_Modal;
+	}
+
 protected:
 	virtual void NativeOnInitialized() override
 	{
+		UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>();
+		WidgetTree->RootWidget = Canvas;
 		UVerticalBox* Panel = WidgetTree->ConstructWidget<UVerticalBox>();
-		WidgetTree->RootWidget = Panel;
+		Canvas->AddChild(Panel);
 		MenuPanel = Panel;
 		EntryPanel = WidgetTree->ConstructWidget<UVerticalBox>();
 		AnswerPanel = WidgetTree->ConstructWidget<UVerticalBox>();

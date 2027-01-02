@@ -295,6 +295,16 @@ void UInventoryUISubsystem::EndHold()
 	}
 }
 
+void UInventoryUISubsystem::KeepDragHold()
+{
+	// Drawn on the cells it would land on from now on, whatever Snap Held Item says, so grids hear of it.
+	if (IsHeldByDrag())
+	{
+		bHeldByDrag = false;
+		OnHeldItemChanged.Broadcast();
+	}
+}
+
 void UInventoryUISubsystem::RotateHeld()
 {
 	// A turn that can't happen answers, as a refused put-down does, so every press of a rotate key gets an answer.
@@ -736,6 +746,22 @@ FInventoryPlacement UInventoryUISubsystem::FitInGrid(FInventoryContainerHandle C
 	const bool bSameSize = OtherRecord && OtherRecord->Definition->GetSize(OtherRecord->Placement.bRotated) == HeldSize;
 	const bool bSnap = bSameSize && (Registry->CanStack(HeldItem, Other) || CanSwapWith(Container, Other));
 	return bSnap ? OtherRecord->Placement : Fitted;
+}
+
+bool UInventoryUISubsystem::IsHeldWhereItLies() const
+{
+	const FInventoryRegistry* Registry = GetRegistry();
+	const FInventoryItemRecord* Record = Registry ? Registry->FindItem(HeldItem) : nullptr;
+	if (!Record || TargetContainer != Record->Container)
+	{
+		return false;
+	}
+
+	// A list's item doesn't know which entry it's in, so outside grids, the spot is asked for its item.
+	const FInventoryPlacement Landing = GetLandingPlacement();
+	return IsGrid(*Registry, TargetContainer)
+		? Landing.Cell == Record->Placement.Cell && bHeldRotated == Record->Placement.bRotated
+		: Registry->GetItemAt(TargetContainer, Landing) == HeldItem;
 }
 
 bool UInventoryUISubsystem::CanSwapWith(FInventoryContainerHandle Container, FInventoryItemHandle Other) const

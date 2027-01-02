@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 
-#include "CommonButtonBase.h"
+#include "Blueprint/UserWidget.h"
 #include "GameplayTagContainer.h"
 
 #include "InventoryTypes.h"
@@ -11,6 +11,7 @@
 #include "InventoryShortcutWidget.generated.h"
 
 class APawn;
+class UInputAction;
 class UInventoryItemWidget;
 class UInventoryShortcutComponent;
 class UModularInputKeyWidget;
@@ -19,16 +20,17 @@ struct FInventoryChangeSet;
 
 
 /**
- * One slot of the owning player's Inventory Shortcut Component, such as on a HUD's shortcut bar or an inventory screen: the slot's item and its
- * name, the slot's own name, number and key, whether it's the selected slot, and a way to fill it. While an item is held, clicking the slot or
- * pressing Accept on it puts the item on the slot and puts the held item back where it was, as the slot only points at it; dropping a dragged
- * item on the slot does the same. A right-click empties the slot, as Right Click Clears says. It's a Common UI button: style it like the cells.
- * With Item Cell Size, its item is laid out on cells as in an inventory grid, so the slot is as big as the item's cells, up to Max Item
- * Cells, and one cell while it's empty: the same three settings a shortcut menu's entry has.
+ * One slot of the owning player's Inventory Shortcut Component, to look at: the slot's item and its name, the slot's own name, number and key,
+ * and whether it's the selected slot. It's the one widget for a slot wherever it shows. On its own, such as on a HUD's shortcut bar, it follows
+ * the player's slot by itself. Inside an Inventory Shortcut Button, such as on an inventory screen, the player fills and empties the slot. Inside
+ * an Inventory Shortcut Menu Entry, the player picks the slot for an item, and the menu says what it shows.
+ * Set Highlighted lights it: a menu's entry does so while it's the highlight, and on a HUD a game may, such as for the weapon in hand.
+ * With Item Cell Size, its item is laid out on cells as in an inventory grid, so the slot is as big as the item's cells, up to Max Item Cells,
+ * and one cell while it's empty.
  * Subclass it in C++ to show more of the slot, such as whether its item is the one in use, with Native On Refresh.
  */
 UCLASS(Abstract)
-class MODULARINVENTORYUI_API UInventoryShortcutWidget : public UCommonButtonBase
+class MODULARINVENTORYUI_API UInventoryShortcutWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
@@ -50,51 +52,66 @@ public:
 	UInventoryShortcutComponent* GetShortcuts() const { return Shortcuts.Get(); }
 
 	/**
-	 * Does what a right-click on the slot does: empties it, with Right Click Clears, while it has an item. False, doing nothing, while it's
-	 * empty or its interaction is off, and while an item is held and Interaction Style's Held Right Click isn't As Usual, as the inventory
-	 * screen answers the right-click then. The screen also asks it for a right-click during a mouse drag, which no widget gets from Slate.
+	 * Lights the slot, or puts it out: Highlight shows, or on an empty slot Empty Highlight, if there is one. A shortcut menu's entry calls it as
+	 * it becomes the highlight and stops being it. On a HUD it's yours to call, such as when the slot's weapon is taken in hand.
 	 */
-	bool RightClick();
+	UFUNCTION(BlueprintCallable, Category = "Inventory|Shortcut")
+	void SetHighlighted(bool bInHighlighted);
+
+	/** Whether the slot is lit, as Set Highlighted says. */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Shortcut")
+	bool IsHighlighted() const { return bHighlighted; }
+
+	/** Whether it's the one in a shortcut menu's entry, which lights it and says what it shows, rather than on its own, such as on a HUD. */
+	UFUNCTION(BlueprintPure, Category = "Inventory|Shortcut")
+	bool IsInMenuEntry() const { return bInMenuEntry; }
+
+	/** The input action whose key Key Widget shows: the slot's own. None without a Key Widget. */
+	const UInputAction* GetShownInputAction() const;
 
 #if WITH_EDITOR
 	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
+
+	/** Whether its Blueprint shows that it's lit: with a widget named Highlight, or through On Highlight Changed. */
+	bool ShowsHighlight() const;
 #endif
 
 protected:
 	//~ Begin UUserWidget Interface
-	virtual void NativeOnInitialized() override;
+	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
-	virtual bool NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) override;
-	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	//~ End UUserWidget Interface
 
 	/** The slot's item changed. Also fires with an unset item when the slot empties. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Shortcut")
 	void OnShortcutChanged(FInventoryItemHandle Item);
 
-	/** The slot was activated, such as by its key, to flash it. Item is unset for an empty slot. */
+	/** The slot was activated, such as by its key, to flash it. Item is unset for an empty slot. Never inside a shortcut menu's entry. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Shortcut")
 	void OnShortcutActivated(FInventoryItemHandle Item);
-
-	/** A held item was put on the slot, but the slot doesn't take it. The item is still held. Say why here, such as with a message. */
-	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Shortcut")
-	void OnAssignRefused(FInventoryItemHandle Item);
 
 	/** The slot became the selected one, or stopped being it, such as to light it on a hotbar. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Shortcut")
 	void OnSelectedChanged(bool bIsSelected);
 
+	/**
+	 * The slot was lit or put out, as Set Highlighted says. For whatever Highlight can't do, such as dark words while the light is behind them.
+	 * It also fires with false as a lit slot leaves the screen, so whatever it changed on true is put back on a HUD or a menu that's shown again.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Shortcut")
+	void OnHighlightChanged(bool bIsHighlighted);
+
 	/** After the slot was shown again, for C++ subclasses to show more of its item. */
 	virtual void NativeOnRefresh(FInventoryItemHandle Item) {}
-
-	/** Before On Assign Refused, for C++ subclasses. */
-	virtual void NativeOnAssignRefused(FInventoryItemHandle Item) {}
 
 	/** Whether a change in the inventory changes what the slot shows. By default, only a change to the slot's own item does. */
 	virtual bool ShouldRefreshFor(const FInventoryChangeSet& Changes) const;
 
-	/** Which slot of the component it shows, 0 for the first. */
+	/** Shows the slot as it is now. */
+	void Refresh();
+
+	/** Which slot of the component it shows, 0 for the first. Inside a shortcut button or a shortcut menu's entry, theirs counts instead. */
 	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut", meta = (ClampMin = "0"))
 	int32 SlotIndex = 0;
 
@@ -102,26 +119,15 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut")
 	FGameplayTag SlotTag;
 
-	/**
-	 * A right-click on it empties the slot. The item stays where it is. On an empty slot the right-click goes on, such as to Back with Right
-	 * Mouse Button in Modular UI's Extra Back Keys. While an item is held, the inventory screen's Held Right Click answers a right-click on the
-	 * slot first, during a mouse drag too, unless it's As Usual: Put Back and Rotate leave the slot as it is.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut")
-	bool bRightClickClears = true;
-
-	/**
-	 * The slot's item, upright. Hidden, not collapsed, while the slot is empty, so it keeps its space. It never takes clicks itself, so it
-	 * can't be dragged out of the slot. With Item Cell Size, it's laid out on cells as in an inventory grid.
-	 */
+	/** The slot's item, upright. Hidden, not collapsed, while the slot is empty, so it keeps its space. It never takes clicks itself. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UInventoryItemWidget> ItemWidget;
 
-	/** The name of the slot's item, such as Shotgun: the same named widget a shortcut menu's entry has. It says nothing while the slot is empty. */
+	/** The name of the slot's item, such as Shotgun, or Empty Text. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> NameText;
 
-	/** The slot's Display Name, such as Quick Use: the same name a shortcut menu's entry has for it. */
+	/** The slot's Display Name, such as Quick Use. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SlotNameText;
 
@@ -130,25 +136,26 @@ protected:
 	TObjectPtr<UTextBlock> NumberText;
 
 	/**
-	 * Shown only while the slot is empty, such as a dash or a faded outline. Collapsed while the slot holds an item, and it never takes the
-	 * pointer. Filled Marker is its opposite.
+	 * Shown only while the slot is empty, such as a dash or a faded outline. It's a widget of your own, where Empty Text is only what Name Text
+	 * says meanwhile, so either works without the other. Collapsed while the slot holds an item, and it never takes the pointer. Filled Marker is
+	 * its opposite.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> EmptyMarker;
 
 	/**
-	 * Optional. Shown only while the slot holds an item, the opposite of Empty Marker, such as the background a filled slot has: the same
-	 * named widget a shortcut menu's entry has. With one background in each, only one is ever drawn, so a fade of the slots never shows one
-	 * through the other. Collapsed while the slot is empty, and it never takes the pointer. Whatever is placed in it shows only on a filled
-	 * slot, such as Key Widget, for a key an empty slot shouldn't show. Place it beside Empty Marker, not inside it, and keep Item Widget
-	 * outside both. Without one, nothing changes.
+	 * Optional. Shown only while the slot holds an item, the opposite of Empty Marker, such as the background a filled slot has. With one
+	 * background in each, only one is ever drawn, so a fade of the slots never shows one through the other. Collapsed while the slot is empty, and
+	 * it never takes the pointer. Whatever is placed in it shows only on a filled slot, such as Key Widget, for a key an empty slot shouldn't
+	 * show. Place it beside Empty Marker, not inside it, and keep Item Widget outside both. Without one, nothing changes.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> FilledMarker;
 
 	/**
 	 * The key the player has mapped to the slot's input action, which follows rebinding. It shows on an empty slot too, so the player sees
-	 * which key the slot has; placed inside Filled Marker, it shows only on a filled slot.
+	 * which key the slot has; placed inside Filled Marker, it shows only on a filled slot. In a shortcut menu, the key shown lights the slot's
+	 * entry.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UModularInputKeyWidget> KeyWidget;
@@ -156,6 +163,26 @@ protected:
 	/** Shown only while the slot is the selected one, such as a frame around a hotbar's slot. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> SelectedMarker;
+
+	/**
+	 * Shown while the slot is lit, as Is Highlighted says, such as a glow or a frame. Hidden, not collapsed, the rest of the time, so nothing
+	 * moves, and it never takes the pointer. In the designer it shows as you left it. Give it an Image Size smaller than the slot, so it never
+	 * sizes the slot. Keep it outside Empty Marker, and outside Filled Marker unless there's an Empty Highlight.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> Highlight;
+
+	/**
+	 * Optional. The lit look of an empty slot, where it should differ from a filled one's: a lit slot that's empty shows this, and Highlight
+	 * stays hidden; a filled one shows Highlight. Without one, Highlight shows for both. Like Highlight, it's hidden the rest of the time, and it
+	 * never takes the pointer. Place the two side by side, and this one outside Filled Marker.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory|Shortcut", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> EmptyHighlight;
+
+	/** What Name Text says while the slot is empty. For a picture or an outline instead, name a widget EmptyMarker. */
+	UPROPERTY(EditAnywhere, Category = "Inventory|Shortcut")
+	FText EmptyText;
 
 	/**
 	 * Lays Item Widget out as a grid does, on cells this size: a 2 x 1 item is two cells wide, its icon unstretched, and an empty slot is one
@@ -178,6 +205,16 @@ protected:
 	FIntPoint MaxItemCells = FIntPoint::ZeroValue;
 
 private:
+	// The two kinds of buttons around it say which slot it shows.
+	friend class UInventoryShortcutButton;
+	friend class UInventoryShortcutMenuEntry;
+
+	/** Shows the slot with the tag when it's set, else the one at the index, as Slot Tag and Slot Index say on its own. */
+	void SetSlot(int32 InSlotIndex, const FGameplayTag& InSlotTag);
+
+	/** Shows a slot as it is now, and stays like that until it's called again. Only for a shortcut menu's entry, as its menu says when. */
+	void ShowSlotOnce(UInventoryShortcutComponent* InShortcuts, int32 InSlotIndex);
+
 	UFUNCTION()
 	void HandlePawnChanged(APawn* OldPawn, APawn* NewPawn);
 
@@ -190,23 +227,19 @@ private:
 	UFUNCTION()
 	void HandleShortcutSelected(int32 SelectedSlot, FInventoryItemHandle Item);
 
-	void HandleClicked();
-
-	/** Puts the held item on the slot and puts it back where it was. False when nothing is held or the slot doesn't take it. */
-	bool AssignHeldItem();
-
 	void BindShortcuts(UInventoryShortcutComponent* NewShortcuts);
 
-protected:
-	/** Shows the slot as it is now. */
-	void Refresh();
-
-private:
+	/** Shows Highlight or Empty Highlight while the slot is lit, and hides both otherwise. */
+	void RefreshHighlight();
 
 	TWeakObjectPtr<UInventoryShortcutComponent> Shortcuts;
 	FInventoryItemHandle ShownItem;
 	bool bShownOnce = false;
 	bool bShownSelected = false;
+	bool bHighlighted = false;
+
+	/** Set by the entry before this is constructed, so it never follows the player's slots by itself there: a menu that closes stays as it was. */
+	bool bInMenuEntry = false;
 
 	/** The item's state, such as a tag value, changes without the slots changing. */
 	FInventoryRegistryListener RegistryListener;

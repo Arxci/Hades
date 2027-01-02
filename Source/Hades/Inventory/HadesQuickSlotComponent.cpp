@@ -8,8 +8,6 @@
 #include "Equipment/InventoryEquipmentComponent.h"
 #include "InventoryWeaponComponent.h"
 
-#define LOCTEXT_NAMESPACE "HadesQuickSlots"
-
 UHadesQuickSlotComponent::UHadesQuickSlotComponent()
 {
 	// A slot per quick slot key, each told apart by the input tag of its key.
@@ -77,11 +75,6 @@ bool UHadesQuickSlotComponent::AcceptsItem_Implementation(int32 SlotIndex, FInve
 	return HadesInventory && HadesInventory->CanDraw(Item);
 }
 
-FText UHadesQuickSlotComponent::GetRefusedText()
-{
-	return LOCTEXT("Refused", "Only weapons go in quick slots.");
-}
-
 int32 UHadesQuickSlotComponent::GetSlotInHand() const
 {
 	const UHadesInventoryComponent* HadesInventory = GetHadesInventory();
@@ -137,5 +130,3 @@ void UHadesQuickSlotComponent::HandleSwitchStarted(UInventoryWeaponComponent* Co
 {
 	OnShortcutsChanged.Broadcast();
 }
-
-#undef LOCTEXT_NAMESPACE

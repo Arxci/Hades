@@ -187,6 +187,7 @@ public:
 	//~ End UModularActivatableWidget Interface
 
 #if WITH_EDITOR
+	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
 	virtual void ValidateCompiledDefaults(class IWidgetCompilerLog& CompileLog) const override;
 #endif
 
@@ -194,6 +195,7 @@ public:
 	/**
 	 * Opens the menu beside Anchor Widget, as Placement says. Call it as the menu is pushed, before it shows, or later to move it. Without
 	 * an anchor, it opens beside the focused widget while the keys or a gamepad step, or at the cursor while the player points with the mouse.
+	 * A widget that's still on its way then, such as with a screen that slides in, takes the menu along until it stands still.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Context Menu|Anchor")
 	void SetAnchorWidget(UWidget* InAnchorWidget);
@@ -339,7 +341,8 @@ protected:
 	/**
 	 * Places the menu beside its anchor, measured with the entries it shows now, such as after they changed. Again from the core ticker, at
 	 * the end of the engine frame, once the frame is drawn, as a menu placed before it's first drawn can't know its canvas yet; placed while
-	 * the core ticker runs, it's placed again later in that same pass.
+	 * the core ticker runs, it's placed again later in that same pass. And from there each frame for as long as an anchor widget that was on
+	 * its way as the menu opened still moves. Nothing before the menu shows, as that places it.
 	 */
 	void PlaceMenu();
 
@@ -610,6 +613,8 @@ private:
 	};
 
 	void PlaceBeside(const FBox2D& Box);
+
+	/** Places the menu once more from the core ticker, and each frame until the widget it opened beside stands still. */
 	void PlaceNextFrame();
 	bool GetCanvasGeometry(FGeometry& OutGeometry) const;
 	FVector2D AbsoluteToCanvas(const FVector2D& AbsolutePoint);
@@ -666,6 +671,9 @@ private:
 	TWeakObjectPtr<UWidget> AnchorWidget;
 	FBox2D AnchorBox = FBox2D(ForceInit);
 	bool bHasAnchor = false;
+
+	/** The widget the menu opened beside, until it has stood still for a frame. The menu stays where it is from then on, whatever becomes of it. */
+	TWeakPtr<SWidget> MovingAnchor;
 
 	/** Where the cursor was as the menu was anchored, for At Cursor, so the menu stays there as its size changes. */
 	TOptional<FVector2D> OpeningCursor;

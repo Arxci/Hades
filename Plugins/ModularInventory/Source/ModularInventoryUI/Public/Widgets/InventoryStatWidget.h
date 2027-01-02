@@ -18,9 +18,9 @@ struct FInventoryChangeSet;
  * Shows one number of an item, as text, as a bar, or both: a tag value such as durability, a stack's count, or a number the game works out.
  *
  * Stats lists what it may show, in order. It shows the first that applies to its item, and is collapsed, with everything in it, for an item
- * none applies to. An item widget, a slot or list row, a shortcut widget, a shortcut menu's entry, an equipped item widget and a details panel
- * each give their item to the stat widgets in their designer, so one placed there needs no wiring. Placed anywhere else, it gets its item from
- * Set Item, or from Show Item On Stat Widgets. It works its number out again each time the inventory reports a change to its item.
+ * none applies to. An item widget, a slot or list row, a shortcut widget, an equipped item widget and a details panel each give their item to
+ * the stat widgets in their designer, so one placed there needs no wiring. Placed anywhere else, it gets its item from Set Item, or from Show
+ * Item On Stat Widgets. It works its number out again each time the inventory reports a change to its item.
  *
  * A details panel also makes one for each row of its own Stats, from its Stat Class, and fills those itself. Their own Stats stay empty.
  */

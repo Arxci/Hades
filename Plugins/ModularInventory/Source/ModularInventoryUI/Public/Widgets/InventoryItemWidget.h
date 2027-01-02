@@ -25,8 +25,9 @@ class UTexture2D;
  * Shows one item and lets the mouse drag it. Grids position and size it over its cells; elsewhere it takes its icon's size,
  * so put it in a Scale Box to fit a slot.
  * A left click and a right-click on it do what the Inventory UI Subsystem's style says, such as pick it up or open its item menu, or put the
- * held item down on it. A click is a press and a release on the item, so the release that ends a drag never counts as one. A press gives
- * focus to the cell under it, so the arrow keys go on from there. With a gamepad, Common UI turns Accept into a left press at the focused
+ * held item down on it. A click is a press and a release on the item. The hand may move between them, as long as the item would stay where it
+ * lies: on the same cells, turned the same way, never aimed anywhere else. Any other drag moves the item, and its release is no click. A press
+ * gives focus to the cell under it, so the arrow keys go on from there. With a gamepad, Common UI turns Accept into a left press at the focused
  * cell, which reaches the item drawn over it: that press does what the style's Accept says, not Left Click.
  * In a grid, an item picked up with the mouse is held by the cell under the cursor, which then follows the cursor from cell to cell. A drag
  * that starts on it while another item is held carries that item instead: one item is in hand at a time.
@@ -88,8 +89,12 @@ public:
 	UInventoryDragDropOperation* BeginDrag(int32 Count = 0);
 
 	// What the mouse does to the item, for a press that something over the item took, such as an item menu: it then acts for the item.
-	/** Does what a left click on the item does: with Shift, moves it to the other side where the style allows; otherwise the style's Left Click, on its cell under the cursor. */
-	void Click(const FPointerEvent& MouseEvent);
+	/**
+	 * Does what a left click on the item does: with Shift, moves it to the other side where the style allows; otherwise the style's Left Click, on
+	 * its cell under the cursor. False when it did nothing. bEndsDrag for a drag of the item that turned out to be a click: Pick Up leaves the item
+	 * in hand then, anything else lets go of it first, and where a click does nothing, the drag still holds it.
+	 */
+	bool Click(const FPointerEvent& MouseEvent, bool bEndsDrag = false);
 
 	/**
 	 * Does what a right-click on the item does, as the style's Right Click says. False when that's nothing, such as while the style's
@@ -102,9 +107,10 @@ public:
 
 	/**
 	 * Picks the item up as a left-button drag on it does: the whole stack, or half of it with Shift. While an item is held, such as part of this
-	 * stack after a split, the drag carries the held item instead.
+	 * stack after a split, the drag carries the held item instead. Let go where the item lies without ever having moved it, the drag is a click
+	 * on this item, unless bMayBeClick is false, such as for a press that a click would do nothing with.
 	 */
-	UInventoryDragDropOperation* BeginMouseDrag(const FPointerEvent& MouseEvent);
+	UInventoryDragDropOperation* BeginMouseDrag(const FPointerEvent& MouseEvent, bool bMayBeClick = true);
 
 	/**
 	 * In a grid, the cell at that point on the screen, each cell taking half the gap around it: one of the item's own cells, or while an item is

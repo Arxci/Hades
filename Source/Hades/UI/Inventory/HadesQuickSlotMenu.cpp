@@ -6,8 +6,6 @@
 #include "Editor/WidgetCompilerLog.h"
 #endif
 
-#include "Hades/Inventory/HadesQuickSlotComponent.h"
-
 #define LOCTEXT_NAMESPACE "HadesQuickSlotMenu"
 
 UHadesQuickSlotMenu::UHadesQuickSlotMenu(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
@@ -41,7 +39,7 @@ UHadesQuickSlotMenu::UHadesQuickSlotMenu(const FObjectInitializer& ObjectInitial
 	ClearHint = LOCTEXT("ClearHint", "Take it off this slot.");
 	SwapHint = LOCTEXT("SwapHint", "Swap places with the {Item}.");
 	ReplaceHint = LOCTEXT("ReplaceHint", "Replace the {Item}.");
-	RefusedHint = UHadesQuickSlotComponent::GetRefusedText();
+	RefusedHint = LOCTEXT("RefusedHint", "Only weapons go in quick slots.");
 }
 
 #if WITH_EDITOR

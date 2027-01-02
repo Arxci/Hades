@@ -31,9 +31,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory|Shortcuts")
 	int32 GetSlotInHand() const;
 
-	/** What the player reads when a slot refuses an item, wherever it's said. */
-	static FText GetRefusedText();
-
 protected:
 	//~ Begin UActorComponent Interface
 	virtual void BeginPlay() override;

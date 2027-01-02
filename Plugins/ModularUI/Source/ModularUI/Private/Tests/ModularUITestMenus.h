@@ -27,6 +27,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
+#include "Widgets/SOverlay.h"
 
 #include "Layers/ModularUISubsystem.h"
 #include "ModularUIGameplayTags.h"
@@ -99,6 +100,7 @@ public:
 		{
 			FSlateApplication::Get().SetUserFocus(0, FocusBefore);
 		}
+		FSlateApplication::Get().ProcessApplicationActivationEvent(bWasActive);
 		GetInputDataProperty().SetObjectPropertyValue_InContainer(&ICommonInputModule::GetSettings(), InputDataBefore.Get());
 	}
 	UE_NONCOPYABLE(FModularUITestMenus);
@@ -126,6 +128,16 @@ public:
 	{
 		const TGuardValue<TFunction<void(UModularUITestMenu&)>> LaidOut(UModularUITestMenu::LayOut, MoveTemp(LayOut));
 		return OpenFully(ModularUIGameplayTags::UI_Layer_Menu, Mode);
+	}
+
+	/** Has the screen be the game's window, with the player at it, rather than at another one, such as the editor's. A menu lights nothing otherwise. */
+	void BringToFront()
+	{
+		FSlateApplication::Get().ProcessApplicationActivationEvent(true);
+		GetLocalPlayer().ViewportClient->SetViewportOverlayWidget(Screen->GetWindow(), SNew(SOverlay));
+
+		// To Slate, the window with the focus in it is the active one.
+		FocusGame();
 	}
 
 	/** Puts focus where the game has it, as Common UI does as the last menu closes: in the game on its viewport, here on the HUD. */
@@ -357,6 +369,9 @@ private:
 
 	/** What had the keyboard before the test, such as the editor's own window. It gets it back. */
 	TSharedPtr<SWidget> FocusBefore;
+
+	/** Whether the player was at one of the editor's windows before the test, and not at another program. */
+	bool bWasActive = FSlateApplication::Get().IsActive();
 };
 
 

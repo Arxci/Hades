@@ -78,7 +78,7 @@ You decided on 2026-12-22: the inventory screen is the style point. Every other 
 | Tile | `1E1E1E` | filled tile, key and button face of input icons | | |
 | Line | `3D3D3D` | 1 pixel lines: panel edges, tab rule, strip line, rules between blocks | 1.9 | 1.5 |
 | Line strong | `5F5F5F` | outline of input icons; text of a disabled button; the line in the ammo counter | 3.3 | 2.6 |
-| Text dim | `868686` | captions, closed tabs, prompt names, secondary values, the word Empty of a free quick slot; the plus sign between two keys, the line under an objective, the joints of a panel | 5.8 | 4.6 |
+| Text dim | `868686` | captions, closed tabs, prompt names, secondary values, the word Empty of a free quick slot, and an action of the item menu that cannot run, whose row is this grey while it is lit; the plus sign between two keys, the line under an objective, the joints of a panel | 5.8 | 4.6 |
 | Text | `B4B4B4` | sentences, button text, legends of input icons, menu row icons, spare rounds; the title of an objective that is done | 10.1 | 8.0 |
 | Text bright | `E4E4E4` | headings, open tab, single-line labels, counts, loaded rounds, the lines of a crosshair, the diamond of an objective | 16.5 | 13.1 |
 | White | `F8F8F8` | the highlight: lit tile, lit row; the dot of a crosshair; a notice for a moment, when it is sent again | 19.8 | 15.7 |
@@ -220,6 +220,8 @@ Every style has Single Material off.
 | `BS_Button_Action` | none | 0 | 0 | Normal `TS_Button_Dim`; Hovered and Selected `TS_Button`; Disabled `TS_Button_Disabled` |
 | `BS_Button_ContextMenu` | none | 12, 0, 12, 0 | 40 | every state `TS_Button`; Disabled `TS_Button_Disabled` |
 | `BS_Button_ContextMenu_Highlight` | `T_UI_RowHighlight`, 8 x 40, on every state but Disabled | 12, 0, 12, 0 | 40 | every state `TS_Button_Inverse`; Disabled `TS_Button_Disabled` |
+| `BS_Button_ContextMenu_Unavailable` | none | inherited | inherited | every state `TS_Button_Dim`; Disabled inherited |
+| `BS_Button_ContextMenu_Unavailable_Highlight` | as `BS_Button_ContextMenu_Highlight`, with Tint `868686` | inherited | inherited | inherited |
 | `BS_Button_Menu` | none | 12 on every side | 40, and Min Width 350 | every state `TS_Button`; Disabled `TS_Button_Disabled` |
 | `BS_Button_Menu_Highlight` | `T_UI_RowHighlight`, 8 x 40, on every state but Disabled | inherited | inherited | every state `TS_Button_Inverse`; Disabled inherited |
 | `BS_Button_Large` | none | 20, 0, 20, 0 | 54, and Min Width 442 | every state `TS_Button_Large`; Disabled `TS_Button_Large_Disabled` |
@@ -228,7 +230,7 @@ Every style has Single Material off.
 | `BS_InventoryCell_Highlight` | `T_UI_CellEmpty` 96 x 96 with Tint `D3D3D3`; Disabled `T_UI_CellLocked` | 0 | 0 | none |
 | `BS_QuickSlot` | none | 0 | 0 | none |
 
-While a button is lit, its Highlight Style takes the place of its Style, sizes included. So a highlight style is a child of its normal style and changes no size. `BS_Button_Large` is a child of `BS_Button_Menu`.
+While a button is lit, its Highlight Style takes the place of its Style, sizes included. So a highlight style is a child of its normal style and changes no size. `BS_Button_Large` is a child of `BS_Button_Menu`. The two Unavailable styles take the place of those two while the button is locked, so they are children of them. They also have the sound that answers a press: Locked Clicked Sound is `UI_Confirm_07_Cue`, which the inventory plays when something cannot be put down.
 
 `BS_ItemSlot` and `BS_Slot` belong to the item box, which is not designed yet.
 
@@ -238,9 +240,9 @@ While a button is lit, its Highlight Style takes the place of its Style, sizes i
 | `W_BoundActionButton` | `BS_Button_Action` | it has no such field |
 | `W_MenuButton` by itself: the Controls screen. Its child `W_PromptAnswer`, with Min Height 54: the answers of `W_PromptConfirm` | `BS_Button_Menu` | `BS_Button_Menu_Highlight` |
 | rows of `W_PauseMenu` (`W_MenuButton`) | `BS_Button_Large` | `BS_Button_Large_Highlight` |
-| rows of `W_ItemMenu` (`W_MenuButton`) | `BS_Button_ContextMenu` | `BS_Button_ContextMenu_Highlight` |
+| rows of `W_ItemMenu` (`W_MenuButton`) | `BS_Button_ContextMenu`; Unavailable Style `BS_Button_ContextMenu_Unavailable` | `BS_Button_ContextMenu_Highlight`; Unavailable Highlight Style `BS_Button_ContextMenu_Unavailable_Highlight` |
 | `W_GridCell` | `BS_InventoryCell` | `BS_InventoryCell_Highlight`; Holding Style `BS_InventoryCell` |
-| `W_QuickSlot`, `W_QuickSlotMenuEntry` | `BS_QuickSlot` | none; the look is drawn by widgets inside the row |
+| `W_QuickSlotMenuEntry` | `BS_QuickSlot` | none; the look is drawn by the row inside it, `W_QuickSlot`, which is no button |
 
 ## 10. Components
 
@@ -311,11 +313,13 @@ The strip's height is in one widget, `W_MenuFooter`: at least 102, and higher wi
 
 Black panel with a 1 pixel border, at least 236 wide, soft shadow around it. Rows are 40 high. The lit row is white with black text; other rows have `B4B4B4` text and icons. The icon on the lit row keeps its own colors, white with black lines. Only Store and Take turn black there: they have no border, so in white nobody would see them. It opens to the right of the item, 8 away, level with its top.
 
+You decided on 2027-01-01 how an action looks that cannot run now, such as Use at full health: it stays in its place, in grey. Its text and icon are `868686`. While it is lit, its row is `868686` instead of white, with black text and icon, and the sentence above the prompts says why it cannot run. A press does nothing but answer: the row shakes once, and a short sound plays.
+
 ### Quick slots and the quick slot menu (`W_QuickSlot`, `W_QuickSlotMenu`)
 
 You decided on 2026-12-26: a list of names in both places, without pictures. It takes the place of the plus of four tiles, and of your decision of 2026-12-22 to leave the quick slots as they were.
 
-A row shows the key of its slot, on the device in use, then the weapon's name and the rounds in it. The lit row is `W_RowHighlight`: white, with the glow and the pulse of a lit tile. The name and the rounds are black on it, and the key stays as it is.
+A row is one widget in both places, `W_QuickSlot`. In the menu it lies in a button, `W_QuickSlotMenuEntry`, which draws nothing itself. A row shows the key of its slot, on the device in use, then the weapon's name and the rounds in it. The lit row is `W_RowHighlight`: white, with the glow and the pulse of a lit tile. The name and the rounds are black on it, and the key stays as it is.
 
 | | On the HUD | In the quick slot menu |
 |---|---|---|
@@ -640,6 +644,7 @@ The first version of the script stopped in the editor at the first icon, before 
 | Quick slots on the HUD | fade in within 0.15 seconds, stay 2, fade out within 0.25 |
 | Pause menu | fades in within 0.22 seconds. Its parts start 0.03 later and slide 16 into place: the rows and the objective from the left, the condition from the right. Fades out within 0.15 |
 | Quick slot menu | fades in within 0.12 seconds, and goes the same way |
+| An action that cannot run, when it is pressed | its row shakes once within 0.25 seconds, 4 pixels to a side at most. `Shake` in `W_MenuButton` |
 | Question | fades in within 0.18 seconds, while its box grows from 60 percent within 0.26, with its lines and joints. Its words start 0.05 later and take 0.15. Goes the same way |
 | Low health | what comes is there within a quarter of a second, and what goes takes two. A hit's light and blood are gone after 0.95 seconds |
 | Messages | each kind has its own, in section 11 |
@@ -652,7 +657,7 @@ Motion is short and tied to an action. Nothing moves for decoration. The glow of
 |---|---|---|
 | Widget | `W_` | `W_ItemMenu` |
 | Text style | `TS_` | `TS_Heading`; a variant adds a suffix, for its colour or its size: `TS_Button_Dim`, `TS_Button_Large` |
-| Button style | `BS_` | `BS_Button_ContextMenu`; the lit version adds `_Highlight` |
+| Button style | `BS_` | `BS_Button_ContextMenu`; the lit version adds `_Highlight`, the one for what cannot be used now `_Unavailable` |
 | UI texture | `T_UI_` | `T_UI_CellFilled` |
 | Input icon | `T_Key_`, `T_Pad_`, `T_Xbox_`, `T_PS_`, `T_Switch_` | `T_Key_E` |
 | Hint | `DA_Hint_` | `DA_Hint_Reload` |
@@ -669,7 +674,7 @@ Motion is short and tied to an action. Nothing moves for decoration. The glow of
 | Widgets of the HUD | `/Game/_/UI/HUD`; the HUD itself is `/Game/_/UI/W_HUDLayout` |
 | Full-screen menus | `/Game/_/UI/Screens` |
 | The question and its answers | `/Game/_/UI/Prompts` |
-| What different menus or folders share: the frame, its footer, the menu button, the keys, the footer prompt, the tabs, the lights, the condition, the objective in a menu, the rounds in a weapon's row | `/Game/_/UI/Foundation` |
+| What different menus or folders share: the frame, its footer, the menu button, the keys, the footer prompt, the tabs, the lights, the condition, the objective in a menu, a weapon's row and the rounds in it | `/Game/_/UI/Foundation` |
 | What the inventory and the item box are made of | `/Game/_/UI/Inventory`, with the folders `Grid`, `List`, `Stat` and `QuickSlotMenu` |
 | What the Controls screen is made of, and later the settings menu | `/Game/_/UI/Options` |
 | What marks a thing in the world, such as one to pick up | `/Game/_/UI/WorldMarkers` |
@@ -695,7 +700,7 @@ A part inside a widget is named for what it is: `Layers`, `Band`, `KeyBox`. It n
 5. Before deleting or changing a shared asset, open its Reference Viewer. Only what nothing uses is deleted.
 6. A new texture gets a row in section 8 with its Draw As, Margin and Image Size. A new style gets a row in section 6 or 9.
 7. Design in 1080p pixels. Box textures at 1 to 1, icons at double size. The icons of the item menu are the exception, because of their thin lines (section 8).
-8. When a widget's look changes, every other widget that shows the same thing changes with it: the row of a weapon is the same on the HUD and in the quick slot menu.
+8. What looks the same in two places is one widget in both, as the row of a weapon is on the HUD and in the quick slot menu. Where that is not possible, every widget that shows the same thing changes when one does.
 9. A new input icon is a texture, a line in `InputIcons.csv` and a run of the script. Rows are not typed into the controller data by hand, so the list and the engine cannot drift apart.
 10. A line of 1 pixel is a **Modular Line** from the Palette, never an Image: a small screen can lose an Image that thin.
 11. A row or a box with text in it gets a least size (Min Desired Height), not a fixed one (Height Override), so larger text and longer words fit.
@@ -754,7 +759,6 @@ Anything fixed that you must not change:
 | Captions in front of a bright wall | On a band or the cover, `868686` is 3.2 to 1 in front of a pure white wall, and 3.6 in front of the brightest wall in your test level (measured). For a small text, 4.5 would be right. Those texts are only captions and the word Empty. |
 | Crosshair on a bright wall | The lines and the dot reach 4.5 to 1 there in every colour. The very ends of the lines do not (2.8 to 3.8 to 1), and neither do the shotgun's arcs (2.5 to 3.3, and their ends 1.6 to 2.1). On a dark wall everything does, and on a middle grey one (`808080`) everything but the ends of the arcs (3.2 to 3.9). A shadow strong enough for the arcs, too, would look like an outline. |
 | The shotgun's crosshair | Drawn from one photo. How it moves is made up to fit the handgun's. A recording of it in Requiem would settle it. |
-| Greyed look for a menu action that cannot run | Not built. Needs a second row widget and two button styles. |
 | Glow on a highlighted empty cell | Not built. Needs a small change to the grid's code. |
 | Cells while an item is held, placement preview | Not designed. Holding Style is the normal style, so nothing shows it yet. |
 | The Controls screen and the item box | They do not use the frame `W_MenuFrame` yet, and have no room for larger text: at 200%, a long description in the item box leaves the screen. |
@@ -786,3 +790,4 @@ Anything fixed that you must not change:
 | 2026-12-29 | Round 2 of the UI review. Sections 7 and 10: an item description has room for six lines, so a translation fits, with new limits for its length, and the condition block stands 60 lower. The item menu grows with its text, and a click beside it closes it. How long the names of the tabs may be, and where an objective in a menu breaks. Corrected, because the game has it that way: the least height of a tab, the pulse of what is lit, and what the D-pad does in the shortcut menu. The other way round, the game now does what this file says for the page change, the shotgun's snap and `9mm Rounds x10`. Sections 5, 8 and 10, and rule 7: the icons of the item menu come from your Figma file, at 1x because of their thin lines, and on the lit row they keep their own colors. |
 | 2026-12-30 | Round 4 of the UI review: names and folders. The shortcut menu is called quick slot menu, as the player reads Quick Slot everywhere. Section 14: which folder a widget lies in, the three folders that were missing, and how a widget is named. Section 10: one light with a child for tiles and one for rows, one row of tabs for every menu, and the footer prompt without its empty box. Section 13: the two other lights that pulse as fast. Section 16: where an animation ends. |
 | 2026-12-30 | Round 5 of the UI review: room for larger text, and questions with more than two answers. Every text is a Modular Text and grows with the setting Text Size: sections 6 and 15. The footer strip grows with its texts, everything above it goes by it, and `W_MenuFooter` is the one place for its height: sections 7 and 10. Your decisions: the inventory's condition stands at the bottom left, and an item's description gets the rest of the column and ends with "…" where that isn't enough: sections 5, 7 and 10. The question has as many answers as it needs, each a `W_PromptAnswer`: sections 7, 9 and 10. Section 16: how a text is cut, and the room for a part that isn't there. Section 18: the messages and the menus were looked at with larger text, so two items are gone, and Inspect is new. |
+| 2027-01-01 | Round 6 of the UI review. An action of the item menu that cannot run is grey, as you decided, says why, and answers a press with a shake and a sound: sections 5, 9, 10, 13 and 14. So section 18 has one item less. A weapon's row is one widget on the HUD and in the quick slot menu, `W_QuickSlot` in the folder Foundation: sections 9, 10, 14 and 15. |

@@ -797,16 +797,6 @@ void UInventoryGridWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
 	Super::NativeOnMouseLeave(InMouseEvent);
 	SetPointedCell(TOptional<FIntPoint>(), /*bByPlayer*/ false);
 	bGapPressed = false;
-
-	// A held item that isn't snapped stops being aimed here as the pointer leaves, as it's drawn under the cursor instead. Every other hold
-	// keeps its aim, so it stays drawn here, such as while another window takes the pointer.
-	UInventoryUISubsystem* Interaction = GetInteraction();
-	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
-	const bool bAimedHere = Interaction && Interaction->IsHolding() && Container.IsSet() && Interaction->GetTargetContainer() == Container;
-	if (bAimedHere && !Interaction->IsHeldItemSnapped() && CursorSubsystem && CursorSubsystem->IsPointing())
-	{
-		Interaction->ClearTarget();
-	}
 }
 
 void UInventoryGridWidget::SetPointedCell(const TOptional<FIntPoint>& Cell, bool bByPlayer)
@@ -946,12 +936,19 @@ bool UInventoryGridWidget::NativeOnDrop(const FGeometry& InGeometry, const FDrag
 		InventoryWidgets::FocusByPointer(*DroppedOn, InDragDropEvent);
 	}
 
+	// A hand that only moved a little while it clicked.
+	UInventoryDragDropOperation* Operation = CastChecked<UInventoryDragDropOperation>(InOperation);
+	if (Operation->DropAsClick(InDragDropEvent))
+	{
+		return true;
+	}
+
 	// Refused, it says so once here, and the drag puts the held item back rather than trying again.
 	UInventoryUISubsystem* Interaction = GetInteraction();
 	const bool bPlaced = Interaction->PlaceHeld(Container, Dropped);
 	if (!bPlaced && Interaction->IsHolding())
 	{
-		CastChecked<UInventoryDragDropOperation>(InOperation)->MarkDropRefused();
+		Operation->MarkDropRefused();
 	}
 	return bPlaced;
 }

@@ -606,10 +606,10 @@ namespace InventoryWidgets
 		return bSlotTaken ? EInventoryShortcutPick::Replace : EInventoryShortcutPick::Assign;
 	}
 
-	/** Which widget shows that a shortcut menu entry is the highlight. See Get Shortcut Entry Highlight. */
-	enum class EInventoryShortcutEntryHighlight : uint8
+	/** Which widget shows that a shortcut slot is lit. See Get Shortcut Highlight. */
+	enum class EInventoryShortcutHighlight : uint8
 	{
-		/** Neither: the entry isn't the highlight. */
+		/** Neither: the slot isn't lit. */
 		None,
 		/** The widget named Highlight. */
 		Highlight,
@@ -618,18 +618,18 @@ namespace InventoryWidgets
 	};
 
 	/**
-	 * Which widget shows that a shortcut menu entry is the highlight, so the entry and the checks made as its Blueprint compiles always agree:
-	 * neither while it isn't the highlight, bHighlighted; Empty Highlight while its slot is empty, not bSlotFilled, and its designer has one,
-	 * bHasEmptyHighlight; else Highlight. So an entry without an Empty Highlight lights Highlight on a filled and an empty slot alike, and one
-	 * with both never lights the two at once.
+	 * Which widget shows that a shortcut slot is lit, so the widget that shows the slot and the checks made as its Blueprint compiles always
+	 * agree: neither while it isn't, bHighlighted; Empty Highlight while it's empty, not bSlotFilled, and its designer has one,
+	 * bHasEmptyHighlight; else Highlight. So without an Empty Highlight, Highlight lights a filled and an empty slot alike, and with both, the
+	 * two never light at once.
 	 */
-	inline EInventoryShortcutEntryHighlight GetShortcutEntryHighlight(bool bHighlighted, bool bSlotFilled, bool bHasEmptyHighlight)
+	inline EInventoryShortcutHighlight GetShortcutHighlight(bool bHighlighted, bool bSlotFilled, bool bHasEmptyHighlight)
 	{
 		if (!bHighlighted)
 		{
-			return EInventoryShortcutEntryHighlight::None;
+			return EInventoryShortcutHighlight::None;
 		}
-		return !bSlotFilled && bHasEmptyHighlight ? EInventoryShortcutEntryHighlight::EmptyHighlight : EInventoryShortcutEntryHighlight::Highlight;
+		return !bSlotFilled && bHasEmptyHighlight ? EInventoryShortcutHighlight::EmptyHighlight : EInventoryShortcutHighlight::Highlight;
 	}
 
 #if WITH_EDITOR

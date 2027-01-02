@@ -553,8 +553,8 @@ FReply UInventoryItemWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry
 FReply UInventoryItemWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	// A click needs the press to have been here too, and the mouse leaving the item forgets the press. A press that turned into a drag
-	// ends on the drop target instead, and a release whose press began elsewhere does nothing, such as at the end of a drag whose item
-	// was put back with a right-click.
+	// ends on the drop target instead, which has the drag click the item if it never moved it, and a release whose press began elsewhere does
+	// nothing, such as at the end of a drag whose item was put back with a right-click.
 	if (!bDragVisual && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		StopLongPress();
@@ -599,13 +599,13 @@ bool UInventoryItemWidget::DoubleClick(const FPointerEvent& MouseEvent)
 	return true;
 }
 
-void UInventoryItemWidget::Click(const FPointerEvent& MouseEvent)
+bool UInventoryItemWidget::Click(const FPointerEvent& MouseEvent, bool bEndsDrag)
 {
 	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
 	UInventoryUISubsystem* Interaction = GetInteraction();
 	if (bDragVisual || !Inventory || !Interaction)
 	{
-		return;
+		return false;
 	}
 
 	// With a gamepad, the press is its Accept, which Common UI turns into a left press at the focused cell, reaching the item drawn over it. A
@@ -613,15 +613,28 @@ void UInventoryItemWidget::Click(const FPointerEvent& MouseEvent)
 	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
 	const bool bGamepad = CursorSubsystem && CursorSubsystem->GetNavigationInput() == EModularNavigationInput::Gamepad;
 	const bool bTransfer = !bGamepad && MouseEvent.IsShiftDown() && Interaction->GetStyle().bShiftClickTransfers && Interaction->GetTransferContainer().IsSet();
+	const EInventoryItemPress Press = InventoryWidgets::GetLeftPress(Interaction->GetStyle(), bGamepad);
+	if (bEndsDrag)
+	{
+		if (!bTransfer && Press == EInventoryItemPress::None)
+		{
+			return false;
+		}
+
+		// The drag picked the item up, and said so. That's what Pick Up does, unless the drag took only part of the stack. Anything else lets go
+		// of the item first, as a press puts down what's held.
+		if (!bTransfer && Press == EInventoryItemPress::PickUp && !Interaction->IsHoldingPartOfStack())
+		{
+			Interaction->KeepDragHold();
+			return true;
+		}
+		Interaction->EndHold();
+	}
 	if (bTransfer)
 	{
-		Interaction->TransferItem(Item);
+		return Interaction->TransferItem(Item);
 	}
-	else
-	{
-		const EInventoryItemPress Press = InventoryWidgets::GetLeftPress(Interaction->GetStyle(), bGamepad);
-		Interaction->PressPlacement(Inventory->GetItemContainer(Item), GetPlacementAt(MouseEvent.GetScreenSpacePosition()), Press);
-	}
+	return Interaction->PressPlacement(Inventory->GetItemContainer(Item), GetPlacementAt(MouseEvent.GetScreenSpacePosition()), Press);
 }
 
 bool UInventoryItemWidget::RightClick(const FPointerEvent& MouseEvent)
@@ -684,7 +697,6 @@ void UInventoryItemWidget::NativeOnMouseLeave(const FPointerEvent& InMouseEvent)
 
 void UInventoryItemWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation)
 {
-	bPressed = false;
 	StopLongPress();
 
 	// The finger already did a long press, such as opening the item's menu, so moving it now picks nothing up.
@@ -693,7 +705,14 @@ void UInventoryItemWidget::NativeOnDragDetected(const FGeometry& InGeometry, con
 		bLongPressed = false;
 		return;
 	}
-	OutOperation = BeginMouseDrag(InMouseEvent);
+
+	// The drag says what becomes of the press from here on. An item that can't be picked up now, such as while one is chosen, starts none, so
+	// the press goes on, and is a click once it's let go here.
+	if (UInventoryDragDropOperation* Operation = BeginMouseDrag(InMouseEvent))
+	{
+		bPressed = false;
+		OutOperation = Operation;
+	}
 }
 
 void UInventoryItemWidget::StartLongPress(const FPointerEvent& TouchEvent)
@@ -736,7 +755,7 @@ void UInventoryItemWidget::HandleLongPress(const FVector2D& ScreenPosition)
 	Interaction->PressPlacement(Inventory->GetItemContainer(Item), GetPlacementAt(ScreenPosition), Interaction->GetStyle().LongPress);
 }
 
-UInventoryDragDropOperation* UInventoryItemWidget::BeginMouseDrag(const FPointerEvent& MouseEvent)
+UInventoryDragDropOperation* UInventoryItemWidget::BeginMouseDrag(const FPointerEvent& MouseEvent, bool bMayBeClick)
 {
 	// While an item is held, such as part of this stack after a split, the drag carries it, whichever item it starts on.
 	const UInventoryUISubsystem* Interaction = GetInteraction();
@@ -744,7 +763,13 @@ UInventoryDragDropOperation* UInventoryItemWidget::BeginMouseDrag(const FPointer
 	{
 		return BeginDrag(0);
 	}
-	return BeginDrag(MouseEvent.IsShiftDown() ? FMath::Max(1, GetCount() / 2) : 0);
+
+	UInventoryDragDropOperation* Operation = BeginDrag(MouseEvent.IsShiftDown() ? FMath::Max(1, GetCount() / 2) : 0);
+	if (Operation && bMayBeClick)
+	{
+		Operation->PressedItemWidget = this;
+	}
+	return Operation;
 }
 
 UInventoryDragDropOperation* UInventoryItemWidget::BeginDrag(int32 Count)
@@ -764,12 +789,17 @@ UInventoryDragDropOperation* UInventoryItemWidget::BeginDrag(int32 Count)
 		return nullptr;
 	}
 
-	// Aimed at the cell under the cursor first: the cell an item picked up now is held by, drawn where it lies until the cursor moves on.
+	// Aimed at the cell under the cursor first, or the slot or list entry it's in: in a grid, the cell an item picked up now is held by, drawn where
+	// it lies until the cursor moves on. Focus goes back to where it's aimed, such as from a menu that closes as this drag begins.
 	const FVector2D CursorPosition = GetCursorPosition();
 	const bool bFromGrid = CellSize > 0.0f;
 	if (bFromGrid)
 	{
 		Interaction->SetTarget(Inventory->GetItemContainer(Item), GetPlacementAt(CursorPosition));
+	}
+	else if (const UInventoryCellWidget* Cell = FindCellAt(CursorPosition))
+	{
+		Interaction->SetTarget(Cell->GetContainer(), Cell->GetPlacement());
 	}
 
 	// Marked as the drag's before anything hears of the hold, so no grid draws it on its cells beside the drag visual.

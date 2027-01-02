@@ -224,7 +224,8 @@ void UInventorySlotWidget::NativeOnDragLeave(const FDragDropEvent& InDragDropEve
 bool UInventorySlotWidget::NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
 {
 	UInventoryUISubsystem* Interaction = GetInteraction();
-	if (!Cast<UInventoryDragDropOperation>(InOperation) || !Interaction || !GetContainer().IsSet())
+	UInventoryDragDropOperation* Operation = Cast<UInventoryDragDropOperation>(InOperation);
+	if (!Operation || !Interaction || !GetContainer().IsSet())
 	{
 		return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 	}
@@ -235,11 +236,17 @@ bool UInventorySlotWidget::NativeOnDrop(const FGeometry& InGeometry, const FDrag
 		InventoryWidgets::FocusByPointer(*this, InDragDropEvent);
 	}
 
+	// A hand that only moved a little while it clicked.
+	if (Operation->DropAsClick(InDragDropEvent))
+	{
+		return true;
+	}
+
 	// Refused, it says so once here, and the drag puts the held item back rather than trying again.
 	const bool bPlaced = Interaction->PlaceHeld(GetContainer(), GetPlacement());
 	if (!bPlaced && Interaction->IsHolding())
 	{
-		CastChecked<UInventoryDragDropOperation>(InOperation)->MarkDropRefused();
+		Operation->MarkDropRefused();
 	}
 	return bPlaced;
 }

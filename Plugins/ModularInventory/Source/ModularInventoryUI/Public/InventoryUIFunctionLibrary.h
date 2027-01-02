@@ -22,9 +22,8 @@ public:
 	/**
 	 * Gives an item to every Inventory Stat Widget in a widget's designer, and in the user widgets placed there, at any depth: each then
 	 * shows the first of its Stats that applies to the item, and keeps it up to date as the item changes. For a widget of your own that shows
-	 * an item, such as one on a HUD. An item widget, a slot, a shortcut widget, a shortcut menu's entry, an equipped item widget and a details
-	 * panel do this themselves, and the stat widgets inside one of those are left to it. Given a stat widget, it's Set Item. An unset item
-	 * shows nothing.
+	 * an item, such as one on a HUD. An item widget, a slot, a shortcut widget, an equipped item widget and a details panel do this themselves,
+	 * and the stat widgets inside one of those are left to it. Given a stat widget, it's Set Item. An unset item shows nothing.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory|UI", meta = (DefaultToSelf = "Widget"))
 	static void ShowItemOnStatWidgets(UUserWidget* Widget, FInventoryItemHandle Item);

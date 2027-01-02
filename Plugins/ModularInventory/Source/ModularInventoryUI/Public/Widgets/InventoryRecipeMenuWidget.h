@@ -159,8 +159,8 @@ private:
 /**
  * One recipe in a recipe menu: what it makes, how many of that the player has, how many times it can be made now, and what it takes, each in
  * a named widget, each optional. A Modular Button: picking it crafts the recipe, and it shows the highlight as every Modular Button does, with
- * Highlight Style. A recipe that can't be made now takes Unavailable Style, and can still be highlighted, so the player sees why, in Unavailable
- * Highlight Style while it is.
+ * Highlight Style. A recipe that can't be made now locks it: it shows Unavailable Style, as every locked Modular Button does, and can still be
+ * highlighted, so the player sees why.
  */
 UCLASS(Abstract)
 class MODULARINVENTORYUI_API UInventoryRecipeMenuEntry : public UModularButton
@@ -181,7 +181,6 @@ public:
 
 protected:
 	//~ Begin UUserWidget Interface
-	virtual void NativeOnInitialized() override;
 	virtual void NativePreConstruct() override;
 	virtual void NativeDestruct() override;
 	//~ End UUserWidget Interface
@@ -190,11 +189,7 @@ protected:
 	virtual void NativeOnCurrentTextStyleChanged() override;
 	//~ End UCommonButtonBase Interface
 
-	//~ Begin UModularButton Interface
-	virtual TSubclassOf<UCommonButtonStyle> GetHighlightStyleToShow() const override;
-	//~ End UModularButton Interface
-
-	/** The recipe shown changed, or what the player holds did. Show anything else about it here, such as greying out one that can't be made. */
+	/** The recipe shown changed, or what the player holds did. Show anything else about it here. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory|Recipe")
 	void OnRecipeChanged(const FInventoryRecipeView& NewView);
 
@@ -249,24 +244,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Inventory|Recipe")
 	FText CraftableFormat = INVTEXT("{Count}");
 
-	/** Used instead of Style while the recipe can't be made now, such as a greyed-out look. */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Recipe")
-	TSubclassOf<UCommonButtonStyle> UnavailableStyle;
-
-	/**
-	 * Used instead of Highlight Style while the recipe can't be made now and the entry is the highlight, such as Unavailable Style's greyed-out
-	 * look with the highlight's outline, so the player sees both. Empty uses Highlight Style.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Inventory|Recipe")
-	TSubclassOf<UCommonButtonStyle> UnavailableHighlightStyle;
-
 private:
 	/** Name Text takes the button Style's text style for the button's state, as Modular Button's Label does. */
 	void ApplyNameTextStyle();
 	void RefreshIngredients();
 
 	FInventoryRecipeView View;
-	TSubclassOf<UCommonButtonStyle> AvailableStyle;
 	TSharedPtr<FStreamableHandle> IconHandle;
 
 	UPROPERTY(Transient)

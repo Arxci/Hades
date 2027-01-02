@@ -11,7 +11,6 @@
 #include "ModularButton.generated.h"
 
 class UImage;
-class UInputAction;
 class UModularInputKeyWidget;
 class UModularUICursorSubsystem;
 class USoundBase;
@@ -47,6 +46,9 @@ enum class EModularButtonJustify : uint8
  * button is the highlight, and On Highlight Changed fires as that changes. Both work beside Highlight Style: neither replaces the other.
  * With Requires Hold, it has to be held to be pressed, such as for hold to confirm: Hold Fill shows the hold, and the button's own key holds
  * too, through the Modular UI Hold Subsystem. Buttons without Requires Hold behave as they always did.
+ * A button for something the player can't do now, such as an item action that can't run, is locked with Common UI's Set Is Locked, rather than
+ * disabled: it can still be the highlight, so its screen can say why, and a press only calls On Lock Clicked. It shows Unavailable Style
+ * meanwhile, or Unavailable Highlight Style while it's the highlight.
  */
 UCLASS(Abstract)
 class MODULARUI_API UModularButton : public UCommonButtonBase
@@ -80,7 +82,7 @@ public:
 	bool IsHighlighted() const { return bHighlighted; }
 
 	/**
-	 * Sets the look the button has while it isn't the highlight, its Style, such as one for an action that can't run now. While it's the
+	 * Sets the look the button has while it isn't the highlight, its Style, such as one for an option that's the one in use. While it's the
 	 * highlight, Highlight Style shows instead, if it has one. Use it rather than Set Style, whose look the highlight would replace.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modular Button")
@@ -102,6 +104,14 @@ public:
 #endif
 
 protected:
+#if WITH_EDITOR
+	/**
+	 * Whether the designer has a widget that shows the highlight: one named Highlight. Override it for a button that lights a widget of its own
+	 * from Native On Highlight Changed, so compiling doesn't say that nothing shows it.
+	 */
+	virtual bool HasHighlightWidget(const UWidgetTree& BlueprintWidgetTree) const;
+#endif
+
 	//~ Begin UUserWidget Interface
 	virtual void NativeOnInitialized() override;
 	virtual void NativePreConstruct() override;
@@ -138,24 +148,16 @@ protected:
 	void OnHoldProgress(float Progress);
 
 	/**
-	 * The look shown while the button is the highlight: Highlight Style. Override it to show another for a state of the button's own, such as
-	 * an action that can't run now, and call Refresh Highlight Style as that state changes.
+	 * The look shown while the button is the highlight: Highlight Style, or Unavailable Highlight Style, if it has one, while it's locked.
+	 * Override it to show another for a state of the button's own, and call Refresh Highlight Style as that state changes.
 	 */
-	virtual TSubclassOf<UCommonButtonStyle> GetHighlightStyleToShow() const { return HighlightStyle; }
-
-	/** Shows Get Highlight Style To Show while the button is the highlight, and its base style otherwise, such as after either changed. */
-	void RefreshHighlightStyle();
+	virtual TSubclassOf<UCommonButtonStyle> GetHighlightStyleToShow() const;
 
 	/**
-	 * Whether the widget named Highlight shows now: while the button is the highlight. Override it to leave Highlight hidden in a state of
-	 * the button's own that shows the highlight with another widget, such as a button that stands for an empty slot and lights a widget made
-	 * for that, and call Refresh Highlight Widget as that state changes. A button that leaves Highlight hidden while it's the highlight has
-	 * to show the highlight another way just then, so it never looks unlit.
+	 * Shows Get Highlight Style To Show while the button is the highlight, and otherwise its base style, or Unavailable Style while it's locked,
+	 * such as after one of them changed.
 	 */
-	virtual bool ShouldShowHighlightWidget() const { return bHighlighted; }
-
-	/** Shows Highlight while Should Show Highlight Widget says so, and hides it otherwise, such as after a state of the button's own changed. */
-	void RefreshHighlightWidget();
+	void RefreshHighlightStyle();
 
 	/** Before On Highlight Changed, for C++ subclasses. */
 	virtual void NativeOnHighlightChanged(bool bIsHighlighted) {}
@@ -167,16 +169,6 @@ protected:
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Modular Button")
 	void OnHighlightChanged(bool bIsHighlighted);
-
-	/**
-	 * The input action whose key Key Widget shows: by default the button's own, its Triggering Enhanced Input Action. Override it to show
-	 * another key, such as the key of a slot the button stands for, without that key pressing the button; call Refresh Key Widget as it
-	 * changes. Null collapses Key Widget.
-	 */
-	virtual const UInputAction* GetKeyWidgetInputAction() const;
-
-	/** Shows Get Key Widget Input Action's key in Key Widget while the button can be pressed, or nothing. */
-	void RefreshKeyWidget();
 
 	/**
 	 * Shows Icon Texture at the Image Size set on it in the designer, or the size of a Size Box around it, tinted Icon Color, or Lit Icon
@@ -191,10 +183,9 @@ protected:
 
 	/**
 	 * Shows the button's own key, its Triggering Enhanced Input Action, such as an item action's key on its button in an item menu, in a
-	 * Modular Input Key Widget of your own, so buttons show keys as the rest of the game does. Buttons made for something else may show
-	 * another key there, such as a slot's. Collapsed while the button has no such action, and while it's disabled, unless Display Input Action
-	 * When Not Interactable is ticked. Its own Show On says which devices it shows the key for, such as Gamepad on a menu the mouse clicks. Use
-	 * it instead of Common UI's Input Action Widget, not as well.
+	 * Modular Input Key Widget of your own, so buttons show keys as the rest of the game does. Collapsed while the button has no such action,
+	 * and while it's disabled, unless Display Input Action When Not Interactable is ticked. Its own Show On says which devices it shows the key
+	 * for, such as Gamepad on a menu the mouse clicks. Use it instead of Common UI's Input Action Widget, not as well.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
 	TObjectPtr<UModularInputKeyWidget> KeyWidget;
@@ -206,7 +197,6 @@ protected:
 	 * the button's own background and text, and this widget is drawn where you put it, so use either, or both. Hidden keeps its space, so
 	 * nothing moves, and it never takes the pointer. In the designer it shows as you left it. Give it an Image Size smaller than the
 	 * button, so it never sizes the button, and a cue beside color, such as an outline, so players who can't tell the colors apart see it.
-	 * A button made for something else may show it in only some of its states, as Should Show Highlight Widget says.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Modular Button", meta = (BindWidgetOptional))
 	TObjectPtr<UWidget> Highlight;
@@ -220,7 +210,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	FLinearColor IconColor = FLinearColor::White;
 
-	/** The icon's tint while the button is its menu's highlight, as Highlight Style shows, or selected, such as the open tab. */
+	/**
+	 * The icon's tint while the button is its menu's highlight, as Highlight Style shows, or selected, such as the open tab. In Unavailable Style
+	 * and Unavailable Highlight Style, it takes the color of their text instead.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Modular Button")
 	FLinearColor LitIconColor = FLinearColor::Black;
 
@@ -262,6 +255,21 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Modular Button", meta = (MultiLine = true))
 	FText Description;
+
+	/**
+	 * Used instead of Style while the player can't use the button now, such as a greyed-out look: while it's locked, as Common UI's Locked and
+	 * Set Is Locked say. An item menu locks the button of an action that can't run. Its Locked Clicked Sound answers a press, and its text's
+	 * color goes to the icon, too. Empty, a locked button looks like any other.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Modular Button|Unavailable")
+	TSubclassOf<UCommonButtonStyle> UnavailableStyle;
+
+	/**
+	 * Used instead of Highlight Style while the button is locked and the highlight, such as Unavailable Style's greyed-out look with the
+	 * highlight's outline, so the player sees both. Empty uses Highlight Style.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Modular Button|Unavailable")
+	TSubclassOf<UCommonButtonStyle> UnavailableHighlightStyle;
 
 	/**
 	 * Shows the hold while the button requires one, such as for hold to confirm: an Image, whose material's Hold Progress Parameter goes from
@@ -312,17 +320,23 @@ private:
 	 */
 	void RefreshHighlight();
 
+	/** Shows Highlight while the button is the highlight, and hides it otherwise. */
+	void RefreshHighlightWidget();
+
 	/** Tells C++ subclasses, then Blueprint, that the button became or stopped being the highlight. */
 	void ReportHighlightChanged();
 
 	/**
-	 * Refresh Highlight Style's work. With bAdoptStyleSetElsewhere, a style shown now that's neither the base look nor the highlight look, such as
-	 * one set with Set Style, becomes the base look first; Set Base Style passes false, as the look shown then is the last base look.
+	 * Refresh Highlight Style's work. With bAdoptStyleSetElsewhere, a style shown now that's neither the base look nor the one shown in its place,
+	 * such as one set with Set Style, becomes the base look first; Set Base Style passes false, as the look shown then is the last base look.
 	 */
 	void ApplyHighlightStyle(bool bAdoptStyleSetElsewhere);
 
 	void HandleNavigationInputChanged(EModularNavigationInput NavigationInput);
 	void HandleGameWindowActiveChanged(bool bActive);
+
+	/** Shows the button's own key in Key Widget while the button can be pressed, or nothing. */
+	void RefreshKeyWidget();
 
 	void RefreshIconColor();
 	void ApplyTextStyle();
@@ -336,9 +350,12 @@ private:
 	UPROPERTY(Transient)
 	TSubclassOf<UCommonButtonStyle> BaseStyle;
 
-	/** The highlight look the button last took, so it's never mistaken for a style set some other way. None while it isn't the highlight. */
+	/**
+	 * The look the button last took in place of its base look, as the highlight or while locked, so it's never mistaken for a style set some other
+	 * way. None while it shows its base look.
+	 */
 	UPROPERTY(Transient)
-	TSubclassOf<UCommonButtonStyle> ShownHighlightStyle;
+	TSubclassOf<UCommonButtonStyle> ShownInstead;
 
 	// What the highlight rule reads: focus on the button or inside it, and the pointer on it. Focus still counts while Highlight Hold keeps
 	// it through a focus change the button's menu is about to undo.
@@ -347,6 +364,9 @@ private:
 
 	/** The button is the highlight. */
 	bool bHighlighted = false;
+
+	/** It's shown as locked, as Common UI's Locked last said. */
+	bool bShownLocked = false;
 
 	/** A button that can't be the highlight says what it does in the screen's Description Text, as the pointer is on it. */
 	bool bDescribingOnHover = false;

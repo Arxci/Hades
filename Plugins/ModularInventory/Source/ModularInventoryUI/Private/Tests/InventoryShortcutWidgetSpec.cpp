@@ -3,95 +3,124 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
-#include "Engine/Engine.h"
-#include "Engine/GameInstance.h"
-#include "Engine/GameViewportClient.h"
-#include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
-#include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
 #include "Input/UIActionBinding.h"
 #include "Misc/AutomationTest.h"
-#include "Tests/AutomationCommon.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/SVirtualWindow.h"
 
-#include "Data/InventoryContainerLayout.h"
-#include "Data/InventoryItemDefinition.h"
 #include "InputAction.h"
-#include "InventoryComponent.h"
+#include "InventoryUISubsystem.h"
+#include "ModularUICursorSubsystem.h"
 #include "ModularUIInput.h"
 #include "Shortcuts/InventoryShortcutComponent.h"
+#include "Tests/InventoryUITestPlayer.h"
+#include "Tests/InventoryUITestTypes.h"
+#include "Widgets/InventoryDragDropOperation.h"
 #include "Widgets/InventoryShortcutMenuWidget.h"
 #include "Widgets/ModularInputKeyWidget.h"
 
 BEGIN_DEFINE_SPEC(FInventoryShortcutWidgetSpec, "ModularInventory.ShortcutWidgets", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
-	TUniquePtr<FTestWorldWrapper> World;
-	TStrongObjectPtr<ULocalPlayer> LocalPlayer;
-	APlayerController* Controller = nullptr;
-	UInventoryComponent* Inventory = nullptr;
+	TUniquePtr<FInventoryUITestPlayer> Player;
 
 	/** Three slots, each with an input action. */
 	UInventoryShortcutComponent* Shortcuts = nullptr;
 	TArray<TStrongObjectPtr<UInputAction>> SlotActions;
 
-	/** What's on the screen. */
-	TStrongObjectPtr<UUserWidget> Shown;
-	TSharedPtr<SWidget> Screen;
+	/** A widget that shows a slot, with its parts, as a Blueprint of it has them. */
+	struct FShownSlot
+	{
+		UInventoryShortcutWidget* Widget = nullptr;
+		UTextBlock* Name = nullptr;
+		UImage* Highlight = nullptr;
+		UImage* EmptyHighlight = nullptr;
+
+		FString GetName() const { return Name->GetText().ToString(); }
+
+		/** What shows that it's lit, such as "Highlight", and nothing while it isn't. */
+		FString GetLight() const
+		{
+			TArray<FString> Shown;
+			if (Highlight->IsVisible())
+			{
+				Shown.Add(TEXT("Highlight"));
+			}
+			if (EmptyHighlight->IsVisible())
+			{
+				Shown.Add(TEXT("Empty Highlight"));
+			}
+			return FString::Join(Shown, TEXT(" and "));
+		}
+	};
+
+	/** What a shortcut menu on the screen says, and its entries, each with what shows its slot. */
 	UTextBlock* Description = nullptr;
+	TArray<UInventoryShortcutMenuEntry*> Entries;
+	TArray<FShownSlot> Rows;
 
 	/** A window Slate knows, for a test that needs focus, and what had it before, such as the editor's own window. It gets it back. */
 	TSharedPtr<SVirtualWindow> Window;
 	TSharedPtr<SWidget> FocusBefore;
 
-	template<typename ObjectType>
-	static void Set(ObjectType& Object, const TCHAR* Name, UObject* Value)
-	{
-		FindFProperty<FObjectProperty>(Object.GetClass(), Name)->SetObjectPropertyValue_InContainer(&Object, Value);
-	}
 	static void SetHint(UObject& Menu, const TCHAR* Name, const FText& Hint)
 	{
 		FindFProperty<FTextProperty>(Menu.GetClass(), Name)->SetPropertyValue_InContainer(&Menu, Hint);
 	}
 
-	FInventoryItemHandle Give(const TCHAR* Name);
-
-	/** Puts a widget on the player's screen. */
-	void Show(UUserWidget& Widget);
+	static FShownSlot MakeShownSlot(UObject& Outer, bool bShowsKey = false);
 
 	/** A shortcut menu with an entry for each slot, all but the last of which show their slot's key. */
 	UInventoryShortcutMenuWidget* MakeMenu();
+
+	/** Puts what's on the player's screen into a window Slate knows, so it can have the focus. */
+	void PutInWindow(const TSharedRef<SWidget>& Screen);
+
+	/** Clicks a button, as Common UI does once the mouse, the keys or a gamepad pressed it. */
+	static void Press(UCommonButtonBase& Button) { Button.ProcessEvent(Button.FindFunctionChecked(TEXT("HandleButtonClicked")), nullptr); }
 
 	/** Those of the menu's bound keys that are one slot's. */
 	static TArray<TSharedRef<FUIActionBinding>> FindKeysOf(const UInventoryShortcutMenuWidget& Menu, const UInputAction& SlotAction);
 END_DEFINE_SPEC(FInventoryShortcutWidgetSpec)
 
-FInventoryItemHandle FInventoryShortcutWidgetSpec::Give(const TCHAR* Name)
+FInventoryShortcutWidgetSpec::FShownSlot FInventoryShortcutWidgetSpec::MakeShownSlot(UObject& Outer, bool bShowsKey)
 {
-	UInventoryItemDefinition* Definition = NewObject<UInventoryItemDefinition>(Inventory);
-	Definition->DisplayName = FText::FromString(Name);
-	TArray<FInventoryItemHandle> Added;
-	TestEqual(FString::Printf(TEXT("The %s fits"), Name), Inventory->AddItem(FInventoryItemSpec(Definition, 1), /*bAllowPartial*/ false, Added), 1);
-	return Added.IsEmpty() ? FInventoryItemHandle() : Added.Last();
-}
-
-void FInventoryShortcutWidgetSpec::Show(UUserWidget& Widget)
-{
-	Shown.Reset(&Widget);
-	Widget.SetPlayerContext(FLocalPlayerContext(Controller));
-	Widget.Initialize();
-	Screen = Widget.TakeWidget();
+	// These classes are only meant for a Blueprint to be made of them, so they're abstract.
+	FScopedAllowAbstractClassAllocation AllowAbstract;
+	FShownSlot Slot;
+	Slot.Widget = NewObject<UInventoryShortcutWidget>(&Outer);
+	Slot.Widget->WidgetTree = NewObject<UWidgetTree>(Slot.Widget);
+	UVerticalBox* Parts = NewObject<UVerticalBox>(Slot.Widget->WidgetTree);
+	Slot.Widget->WidgetTree->RootWidget = Parts;
+	const auto Place = [&Slot, Parts](UWidget* Part, const TCHAR* Name)
+	{
+		Parts->AddChild(Part);
+		SetInventoryUITestObject(*Slot.Widget, Name, Part);
+	};
+	Slot.Name = NewObject<UTextBlock>(Slot.Widget->WidgetTree);
+	Place(Slot.Name, TEXT("NameText"));
+	Slot.Highlight = NewObject<UImage>(Slot.Widget->WidgetTree);
+	Place(Slot.Highlight, TEXT("Highlight"));
+	Slot.EmptyHighlight = NewObject<UImage>(Slot.Widget->WidgetTree);
+	Place(Slot.EmptyHighlight, TEXT("EmptyHighlight"));
+	if (bShowsKey)
+	{
+		Place(NewObject<UModularInputKeyWidget>(Slot.Widget->WidgetTree), TEXT("KeyWidget"));
+	}
+	FindFProperty<FTextProperty>(Slot.Widget->GetClass(), TEXT("EmptyText"))->SetPropertyValue_InContainer(Slot.Widget, INVTEXT("Nothing"));
+	return Slot;
 }
 
 UInventoryShortcutMenuWidget* FInventoryShortcutWidgetSpec::MakeMenu()
 {
 	// These classes are only meant for a Blueprint to be made of them, so they're abstract.
 	FScopedAllowAbstractClassAllocation AllowAbstract;
-	UInventoryShortcutMenuWidget* Menu = NewObject<UInventoryShortcutMenuWidget>(World->GetTestWorld());
+	UInventoryShortcutMenuWidget* Menu = NewObject<UInventoryShortcutMenuWidget>(&Player->GetWorld());
 
 	// Back's input action is in the project's settings, which a test can't count on.
 	FindFProperty<FBoolProperty>(Menu->GetClass(), TEXT("bIsBackHandler"))->SetPropertyValue_InContainer(Menu, false);
@@ -99,25 +128,33 @@ UInventoryShortcutMenuWidget* FInventoryShortcutWidgetSpec::MakeMenu()
 	Menu->WidgetTree = NewObject<UWidgetTree>(Menu);
 	UVerticalBox* Panel = NewObject<UVerticalBox>(Menu->WidgetTree);
 	Menu->WidgetTree->RootWidget = Panel;
-	Set(*Menu, TEXT("MenuPanel"), Panel);
+	SetInventoryUITestObject(*Menu, TEXT("MenuPanel"), Panel);
 	Description = NewObject<UTextBlock>(Menu->WidgetTree);
 	Panel->AddChild(Description);
-	Set(*Menu, TEXT("DescriptionText"), Description);
+	SetInventoryUITestObject(*Menu, TEXT("DescriptionText"), Description);
 
 	for (int32 SlotIndex = 0; SlotIndex < SlotActions.Num(); ++SlotIndex)
 	{
 		UInventoryShortcutMenuEntry* Entry = NewObject<UInventoryShortcutMenuEntry>(Menu->WidgetTree);
 		Entry->WidgetTree = NewObject<UWidgetTree>(Entry);
-		if (SlotIndex + 1 < SlotActions.Num())
-		{
-			UModularInputKeyWidget* Key = NewObject<UModularInputKeyWidget>(Entry->WidgetTree);
-			Entry->WidgetTree->RootWidget = Key;
-			Set(*Entry, TEXT("KeyWidget"), Key);
-		}
+		const FShownSlot Row = MakeShownSlot(*Entry->WidgetTree, /*bShowsKey*/ SlotIndex + 1 < SlotActions.Num());
+		Entry->WidgetTree->RootWidget = Row.Widget;
+		SetInventoryUITestObject(*Entry, TEXT("ShortcutWidget"), Row.Widget);
 		FindFProperty<FIntProperty>(Entry->GetClass(), TEXT("SlotIndex"))->SetPropertyValue_InContainer(Entry, SlotIndex);
 		Panel->AddChild(Entry);
+		Entries.Add(Entry);
+		Rows.Add(Row);
 	}
 	return Menu;
+}
+
+void FInventoryShortcutWidgetSpec::PutInWindow(const TSharedRef<SWidget>& Screen)
+{
+	Window = SNew(SVirtualWindow).Size(FVector2D(400.0, 300.0));
+	Window->SetContent(Screen);
+	FSlateApplication::Get().RegisterVirtualWindow(Window.ToSharedRef());
+	Window->SlatePrepass(1.0f);
+	FocusBefore = Player->GetLocalPlayer().GetSlateUser()->GetFocusedWidget();
 }
 
 TArray<TSharedRef<FUIActionBinding>> FInventoryShortcutWidgetSpec::FindKeysOf(const UInventoryShortcutMenuWidget& Menu, const UInputAction& SlotAction)
@@ -138,36 +175,8 @@ void FInventoryShortcutWidgetSpec::Define()
 {
 	BeforeEach([this]()
 	{
-		World = MakeUnique<FTestWorldWrapper>();
-		if (!TestTrue(TEXT("The test has a world"), World->CreateTestWorld(EWorldType::Game) && World->BeginPlayInTestWorld()))
-		{
-			return;
-		}
-
-		// The first player on the machine, who has the keyboard. The game counts them among its own, and through the viewport they find the game.
-		// Common UI binds actions only for one who does.
-		UGameInstance* Game = World->GetTestWorld()->GetGameInstance();
-		UGameViewportClient* Viewport = NewObject<UGameViewportClient>(GEngine);
-		Viewport->Init(GEngine->GetWorldContextFromWorldChecked(World->GetTestWorld()), Game);
-		LocalPlayer.Reset(NewObject<ULocalPlayer>(GEngine));
-		Game->AddLocalPlayer(LocalPlayer.Get(), FPlatformUserId::CreateFromInternalId(0));
-		LocalPlayer->ViewportClient = Viewport;
-
-		// Nothing shows in the viewport, so the controller's tick, which reads input from there, stays off.
-		Controller = World->GetTestWorld()->SpawnActor<APlayerController>();
-		Controller->SetActorTickEnabled(false);
-		Controller->SetPlayer(LocalPlayer.Get());
-
-		// A pawn with a bag and three shortcut slots.
-		APawn* Pawn = World->GetTestWorld()->SpawnActor<APawn>();
-		Inventory = NewObject<UInventoryComponent>(Pawn);
-		UInventoryContainerLayout* Layout = NewObject<UInventoryContainerLayout>(Pawn);
-		Layout->Type = EInventoryContainerType::List;
-		FindFProperty<FArrayProperty>(UInventoryComponent::StaticClass(), TEXT("Containers"))->ContainerPtrToValuePtr<TArray<FInventoryContainerConfig>>(Inventory)
-			->AddDefaulted_GetRef().Layout = Layout;
-		Inventory->RegisterComponent();
-
-		Shortcuts = NewObject<UInventoryShortcutComponent>(Pawn);
+		Player = MakeUnique<FInventoryUITestPlayer>(*this);
+		Shortcuts = NewObject<UInventoryShortcutComponent>(Player->Pawn);
 		TArray<FInventoryShortcutSlotDefinition>& Slots = FindFProperty<FStructProperty>(UInventoryShortcutComponent::StaticClass(), TEXT("Rules"))
 			->ContainerPtrToValuePtr<FInventoryShortcutRules>(Shortcuts)->Slots;
 		Slots.SetNum(3);
@@ -177,7 +186,6 @@ void FInventoryShortcutWidgetSpec::Define()
 			Slot.InputAction = SlotActions.Last().Get();
 		}
 		Shortcuts->RegisterComponent();
-		Controller->Possess(Pawn);
 	});
 
 	AfterEach([this]()
@@ -192,48 +200,126 @@ void FInventoryShortcutWidgetSpec::Define()
 		}
 		FocusBefore.Reset();
 		Window.Reset();
-
-		// A widget holds on to the world, so it goes first.
-		Screen.Reset();
-		Shown.Reset();
+		Rows.Reset();
+		Entries.Reset();
 		Description = nullptr;
 		SlotActions.Reset();
 		Shortcuts = nullptr;
-		Inventory = nullptr;
-		Controller = nullptr;
-		if (LocalPlayer)
-		{
-			World->GetTestWorld()->GetGameInstance()->RemoveLocalPlayer(LocalPlayer.Get());
-		}
-		LocalPlayer.Reset();
-		World->DestroyTestWorld(true);
-		World->ForwardErrorMessages(this);
-		World.Reset();
+		Player.Reset();
 	});
 
 	Describe("A slot on the HUD", [this]()
 	{
-		It("says the name of the item on it, and nothing while it's empty", [this]()
+		It("says the name of the item on it, and Empty Text while it's empty", [this]()
 		{
-			UInventoryShortcutWidget* Slot = nullptr;
-			{
-				FScopedAllowAbstractClassAllocation AllowAbstract;
-				Slot = NewObject<UInventoryShortcutWidget>(World->GetTestWorld());
-			}
-			Slot->WidgetTree = NewObject<UWidgetTree>(Slot);
-			UTextBlock* Name = NewObject<UTextBlock>(Slot->WidgetTree);
-			Slot->WidgetTree->RootWidget = Name;
-			Set(*Slot, TEXT("NameText"), Name);
-			Show(*Slot);
-			TestEqual(TEXT("Empty"), Name->GetText().ToString(), TEXT(""));
+			const FShownSlot Slot = MakeShownSlot(Player->GetWorld());
+			Player->Show(*Slot.Widget);
+			TestEqual(TEXT("Empty"), Slot.GetName(), TEXT("Nothing"));
 
-			const FInventoryItemHandle Handgun = Give(TEXT("Handgun"));
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
 			Shortcuts->AssignItem(0, Handgun);
-			TestEqual(TEXT("With the handgun"), Name->GetText().ToString(), TEXT("Handgun"));
-			Shortcuts->AssignItem(0, Give(TEXT("Shotgun")));
-			TestEqual(TEXT("With the shotgun in its place"), Name->GetText().ToString(), TEXT("Shotgun"));
+			TestEqual(TEXT("With the handgun"), Slot.GetName(), TEXT("Handgun"));
+			Shortcuts->AssignItem(0, Player->Give(TEXT("Shotgun")));
+			TestEqual(TEXT("With the shotgun in its place"), Slot.GetName(), TEXT("Shotgun"));
 			Shortcuts->ClearSlot(0);
-			TestEqual(TEXT("Taken off again"), Name->GetText().ToString(), TEXT(""));
+			TestEqual(TEXT("Taken off again"), Slot.GetName(), TEXT("Nothing"));
+		});
+
+		It("is lit by what suits it, filled or empty, until it's put out or leaves the screen", [this]()
+		{
+			const FShownSlot Slot = MakeShownSlot(Player->GetWorld());
+			Player->Show(*Slot.Widget);
+			TestEqual(TEXT("At first, its light"), Slot.GetLight(), TEXT(""));
+			Slot.Widget->SetHighlighted(true);
+			TestEqual(TEXT("Lit while it's empty, its light"), Slot.GetLight(), TEXT("Empty Highlight"));
+			Shortcuts->AssignItem(0, Player->Give(TEXT("Handgun")));
+			TestEqual(TEXT("Once it's filled, its light"), Slot.GetLight(), TEXT("Highlight"));
+			Shortcuts->ClearSlot(0);
+			TestEqual(TEXT("Once it's empty again, its light"), Slot.GetLight(), TEXT("Empty Highlight"));
+			Slot.Widget->SetHighlighted(false);
+			TestEqual(TEXT("Put out, its light"), Slot.GetLight(), TEXT(""));
+
+			Slot.Widget->SetHighlighted(true);
+			Player->Show(*MakeShownSlot(Player->GetWorld()).Widget);
+			TestFalse(TEXT("It's still lit once another slot shows in its place"), Slot.Widget->IsHighlighted());
+		});
+	});
+
+	Describe("A slot the player fills and empties", [this]()
+	{
+		// Around what shows the second slot.
+		const auto ShowButton = [this](FShownSlot& OutSlot)
+		{
+			UInventoryUITestShortcutButton* Button = NewObject<UInventoryUITestShortcutButton>(&Player->GetWorld());
+			Button->WidgetTree = NewObject<UWidgetTree>(Button);
+			OutSlot = MakeShownSlot(*Button->WidgetTree);
+			Button->WidgetTree->RootWidget = OutSlot.Widget;
+			SetInventoryUITestObject(*Button, TEXT("ShortcutWidget"), OutSlot.Widget);
+			Button->SetSlotIndex(1);
+			Player->Show(*Button);
+			return Button;
+		};
+
+		It("takes the held item as it's pressed or the item is dropped on it, and the item goes back to where it was", [this, ShowButton]()
+		{
+			FShownSlot Slot;
+			UInventoryUITestShortcutButton* Button = ShowButton(Slot);
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
+			UInventoryUISubsystem* Interaction = UInventoryUISubsystem::Get(&Player->GetLocalPlayer());
+			Press(*Button);
+			TestEqual(TEXT("With nothing held, the slot the handgun is on"), Shortcuts->FindSlotOfItem(Handgun), INDEX_NONE);
+
+			TestTrue(TEXT("The handgun can be picked up"), Interaction->BeginHold(Handgun));
+			Press(*Button);
+			TestEqual(TEXT("The slot the handgun is on"), Shortcuts->FindSlotOfItem(Handgun), 1);
+			TestEqual(TEXT("It says"), Slot.GetName(), TEXT("Handgun"));
+			TestFalse(TEXT("The handgun is still held"), Interaction->IsHolding());
+			TestEqual(TEXT("How many items were refused"), Button->Refused.Num(), 0);
+
+			const FInventoryItemHandle Shotgun = Player->Give(TEXT("Shotgun"));
+			UInventoryDragDropOperation* Drag = NewObject<UInventoryDragDropOperation>();
+			Drag->Interaction = Interaction;
+			TestTrue(TEXT("The shotgun can be dragged"), Interaction->BeginDragHold(Shotgun, 0));
+			TestTrue(TEXT("It takes the shotgun dropped on it"), Button->Drop(*Drag));
+			TestEqual(TEXT("The slot the shotgun is on"), Shortcuts->FindSlotOfItem(Shotgun), 1);
+			TestFalse(TEXT("The shotgun is still held"), Interaction->IsHolding());
+		});
+
+		It("leaves an item it doesn't take in the player's hand, and says so", [this, ShowButton]()
+		{
+			const FInventoryItemHandle Herb = Player->Give(TEXT("Herb"));
+			FindFProperty<FStructProperty>(UInventoryShortcutComponent::StaticClass(), TEXT("Rules"))->ContainerPtrToValuePtr<FInventoryShortcutRules>(Shortcuts)
+				->Slots[1].Filter.Definitions.Add(NewObject<UInventoryItemDefinition>(Player->Pawn));
+			FShownSlot Slot;
+			UInventoryUITestShortcutButton* Button = ShowButton(Slot);
+			UInventoryUISubsystem* Interaction = UInventoryUISubsystem::Get(&Player->GetLocalPlayer());
+			TestTrue(TEXT("The herb can be picked up"), Interaction->BeginHold(Herb));
+			Press(*Button);
+			TestTrue(TEXT("It refused the herb, once"), Button->Refused.Num() == 1 && Button->Refused[0] == Herb);
+			TestEqual(TEXT("The slot the herb is on"), Shortcuts->FindSlotOfItem(Herb), INDEX_NONE);
+			TestTrue(TEXT("The herb is still held"), Interaction->GetHeldItem() == Herb);
+
+			// Dropped on it, the herb goes back where it was rather than down wherever it was aimed last.
+			UInventoryDragDropOperation* Drag = NewObject<UInventoryDragDropOperation>();
+			Drag->Interaction = Interaction;
+			TestTrue(TEXT("The herb can be dragged"), Interaction->BeginDragHold(Herb, 0));
+			TestFalse(TEXT("It takes the herb dropped on it"), Button->Drop(*Drag));
+			TestEqual(TEXT("How many items were refused"), Button->Refused.Num(), 2);
+			TestTrue(TEXT("The drag hears that the herb was refused"), Drag->IsDropRefused());
+			Interaction->CancelHold();
+		});
+
+		It("is emptied by a right-click, and lets one go on that finds it empty", [this, ShowButton]()
+		{
+			FShownSlot Slot;
+			UInventoryUITestShortcutButton* Button = ShowButton(Slot);
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
+			Shortcuts->AssignItem(1, Handgun);
+			TestEqual(TEXT("It says"), Slot.GetName(), TEXT("Handgun"));
+			TestTrue(TEXT("The first right-click is taken"), Button->RightClick());
+			TestEqual(TEXT("After it, the slot the handgun is on"), Shortcuts->FindSlotOfItem(Handgun), INDEX_NONE);
+			TestEqual(TEXT("After it, it says"), Slot.GetName(), TEXT("Nothing"));
+			TestFalse(TEXT("The second right-click is taken"), Button->RightClick());
 		});
 	});
 
@@ -246,10 +332,10 @@ void FInventoryShortcutWidgetSpec::Define()
 			SetHint(*Menu, TEXT("ClearHint"), INVTEXT("Take the {Item} off."));
 			SetHint(*Menu, TEXT("SwapHint"), INVTEXT("Swap with the {Item}."));
 			SetHint(*Menu, TEXT("ReplaceHint"), INVTEXT("Replace the {Item}."));
-			const FInventoryItemHandle Handgun = Give(TEXT("Handgun"));
-			const FInventoryItemHandle Shotgun = Give(TEXT("Shotgun"));
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
+			const FInventoryItemHandle Shotgun = Player->Give(TEXT("Shotgun"));
 			Shortcuts->AssignItem(0, Handgun);
-			Show(*Menu);
+			Player->Show(*Menu);
 
 			// The menu opens on the slot its item is on, or on the first one.
 			const auto TestSays = [this, Menu](const TCHAR* When, FInventoryItemHandle Item, const TCHAR* Words)
@@ -268,13 +354,70 @@ void FInventoryShortcutWidgetSpec::Define()
 			TestSays(TEXT("On an empty slot"), Shotgun, TEXT("Put it here."));
 		});
 
+		It("stays as it was while it closes, whatever was picked, and shows the slots as they are as it opens again", [this]()
+		{
+			UInventoryShortcutMenuWidget* Menu = MakeMenu();
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
+			Shortcuts->AssignItem(0, Handgun);
+			Player->Show(*Menu);
+			const auto TestRows = [this](const TCHAR* When, const TCHAR* First, const TCHAR* Second)
+			{
+				TestEqual(FString::Printf(TEXT("%s, the first slot says"), When), Rows[0].GetName(), First);
+				TestEqual(FString::Printf(TEXT("%s, the second slot says"), When), Rows[1].GetName(), Second);
+			};
+			Menu->SetItem(Handgun, nullptr);
+			Menu->ActivateWidget();
+			TestRows(TEXT("As it opens"), TEXT("Handgun"), TEXT("Nothing"));
+
+			Press(*Entries[1]);
+			TestFalse(TEXT("The menu is still open after a pick"), Menu->IsActivated());
+			TestEqual(TEXT("The slot the handgun is on"), Shortcuts->FindSlotOfItem(Handgun), 1);
+			TestRows(TEXT("As it closes"), TEXT("Handgun"), TEXT("Nothing"));
+
+			FindFProperty<FBoolProperty>(Menu->GetClass(), TEXT("bCloseOnPick"))->SetPropertyValue_InContainer(Menu, false);
+			Menu->SetItem(Handgun, nullptr);
+			Menu->ActivateWidget();
+			TestRows(TEXT("As it opens again"), TEXT("Nothing"), TEXT("Handgun"));
+			Press(*Entries[0]);
+			TestTrue(TEXT("The menu stays open after a pick"), Menu->IsActivated());
+			TestRows(TEXT("After a pick that leaves it open"), TEXT("Handgun"), TEXT("Nothing"));
+			Menu->DeactivateWidget();
+		});
+
+		It("lights the row of the slot the player is on, and no other", [this]()
+		{
+			UInventoryShortcutMenuWidget* Menu = MakeMenu();
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
+			Shortcuts->AssignItem(0, Handgun);
+			PutInWindow(Player->Show(*Menu));
+
+			FSlateApplication::Get().ProcessApplicationActivationEvent(true);
+			Player->GetLocalPlayer().ViewportClient->SetViewportOverlayWidget(Window, SNew(SOverlay));
+			Menu->SetItem(Handgun, nullptr);
+			Menu->ActivateWidget();
+
+			// Something is only lit while the game's window is the active one, and to Slate, that's the one that already has the focus in it.
+			UModularUICursorSubsystem* Cursor = UModularUICursorSubsystem::Get(&Player->GetLocalPlayer());
+			Cursor->StepTo(Entries.Last());
+			const TCHAR* Lights[] = { TEXT("Highlight"), TEXT("Empty Highlight"), TEXT("Empty Highlight") };
+			for (int32 On = 0; On < Entries.Num(); ++On)
+			{
+				Cursor->StepTo(Entries[On]);
+				for (int32 Row = 0; Row < Rows.Num(); ++Row)
+				{
+					TestEqual(FString::Printf(TEXT("On slot %d, the light of slot %d"), On + 1, Row + 1), Rows[Row].GetLight(), Row == On ? Lights[Row] : TEXT(""));
+				}
+			}
+			Menu->DeactivateWidget();
+		});
+
 		It("listens to the keys its entries show, each once, however often it opens", [this]()
 		{
 			// Common UI only takes an input action for a key with its Enhanced Input support on.
 			const int32 Bound = ModularUI::IsEnhancedInputSupportEnabled() ? 1 : 0;
 			UInventoryShortcutMenuWidget* Menu = MakeMenu();
-			const FInventoryItemHandle Handgun = Give(TEXT("Handgun"));
-			Show(*Menu);
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
+			Player->Show(*Menu);
 			for (int32 Opening = 1; Opening <= 3; ++Opening)
 			{
 				Menu->SetItem(Handgun, nullptr);
@@ -291,15 +434,9 @@ void FInventoryShortcutWidgetSpec::Define()
 			UInventoryShortcutMenuWidget* Menu = MakeMenu();
 			SetHint(*Menu, TEXT("AssignHint"), INVTEXT("Put it here."));
 			SetHint(*Menu, TEXT("ClearHint"), INVTEXT("Take the {Item} off."));
-			const FInventoryItemHandle Handgun = Give(TEXT("Handgun"));
+			const FInventoryItemHandle Handgun = Player->Give(TEXT("Handgun"));
 			Shortcuts->AssignItem(0, Handgun);
-			Show(*Menu);
-
-			Window = SNew(SVirtualWindow).Size(FVector2D(400.0, 300.0));
-			Window->SetContent(Screen.ToSharedRef());
-			FSlateApplication::Get().RegisterVirtualWindow(Window.ToSharedRef());
-			Window->SlatePrepass(1.0f);
-			FocusBefore = LocalPlayer->GetSlateUser()->GetFocusedWidget();
+			PutInWindow(Player->Show(*Menu));
 
 			Menu->SetItem(Handgun, nullptr);
 			Menu->ActivateWidget();
@@ -319,8 +456,8 @@ void FInventoryShortcutWidgetSpec::Define()
 			UInventoryShortcutMenuWidget* Menu = MakeMenu();
 			FindFProperty<FArrayProperty>(UInventoryShortcutMenuWidget::StaticClass(), TEXT("CloseInputActions"))
 				->ContainerPtrToValuePtr<TArray<TObjectPtr<UInputAction>>>(Menu)->Add(SlotActions[0].Get());
-			Show(*Menu);
-			Menu->SetItem(Give(TEXT("Handgun")), nullptr);
+			Player->Show(*Menu);
+			Menu->SetItem(Player->Give(TEXT("Handgun")), nullptr);
 			Menu->ActivateWidget();
 			TestEqual(TEXT("The first slot's key closes the menu and nothing else"), FindKeysOf(*Menu, *SlotActions[0]).Num(), ModularUI::IsEnhancedInputSupportEnabled() ? 1 : 0);
 		});

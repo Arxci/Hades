@@ -7,14 +7,6 @@
 
 #include "Actions/InventoryItemAction.h"
 
-void UInventoryItemActionButton::NativeOnInitialized()
-{
-	Super::NativeOnInitialized();
-
-	// Style as the button was made, which Modular Button keeps as its base look: the look an action that can run has.
-	AvailableStyle = GetBaseStyle();
-}
-
 void UInventoryItemActionButton::NativePreConstruct()
 {
 	Super::NativePreConstruct();
@@ -41,32 +33,32 @@ void UInventoryItemActionButton::ApplyNameTextStyle()
 	}
 }
 
-TSubclassOf<UCommonButtonStyle> UInventoryItemActionButton::GetHighlightStyleToShow() const
-{
-	// An action that can't run lights up in a look of its own, when it has one.
-	return !bAvailable && UnavailableHighlightStyle ? UnavailableHighlightStyle : Super::GetHighlightStyleToShow();
-}
-
 void UInventoryItemActionButton::SetAction(UInventoryItemAction* InAction, const FText& InLabel, bool bInAvailable, const FText& UnavailableReason)
 {
 	Action = InAction;
-	bAvailable = bInAvailable;
 
-	// The name goes in Modular Button's Label, and in Name Text too while the button still has one, from before it was a Modular Button.
-	SetLabelText(InLabel);
-	if (NameText)
+	// Without a name or a picture to show, the button keeps its own. The name goes in Modular Button's Label, and in Name Text too while the
+	// button still has one, from before it was a Modular Button.
+	if (!InLabel.IsEmpty())
 	{
-		NameText->SetText(InLabel);
+		SetLabelText(InLabel);
+		if (NameText)
+		{
+			NameText->SetText(InLabel);
+		}
 	}
-	SetIconTexture(Action ? Action->Icon.Get() : nullptr);
+	if (Action && Action->Icon)
+	{
+		SetIconTexture(Action->Icon);
+	}
 	if (ReasonText)
 	{
-		const bool bShowReason = !bAvailable && !UnavailableReason.IsEmpty();
+		const bool bShowReason = !bInAvailable && !UnavailableReason.IsEmpty();
 		ReasonText->SetText(bShowReason ? UnavailableReason : FText::GetEmpty());
 		ReasonText->SetVisibility(bShowReason ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
-	// The look while it isn't the highlight. Modular Button shows Get Highlight Style To Show while it is, which follows whether it can run.
-	SetBaseStyle(!bAvailable && UnavailableStyle ? UnavailableStyle : AvailableStyle);
-	OnActionChanged(bAvailable);
+	// Locked, it can still be the highlight and be pressed, so its menu can say why it can't run.
+	SetIsLocked(!bInAvailable);
+	OnActionChanged(bInAvailable);
 }

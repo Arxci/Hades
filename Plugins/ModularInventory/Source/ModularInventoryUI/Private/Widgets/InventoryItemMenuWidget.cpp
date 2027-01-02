@@ -223,6 +223,25 @@ void UInventoryItemMenuWidget::HandleScreenDeactivated()
 	CloseMenuNow();
 }
 
+void UInventoryItemMenuWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+	// In the designer, a button placed for an action looks as it does in the game.
+	if (IsDesignTime())
+	{
+		TArray<UInventoryItemAction*> Gathered;
+		GatherActions(Gathered);
+		for (const UInventoryItemAction* Action : Gathered)
+		{
+			if (UCommonButtonBase* Button = FindPlacedButton(*Action))
+			{
+				ShowOnPlacedButton(*Action, *Button);
+			}
+		}
+	}
+}
+
 void UInventoryItemMenuWidget::NativeOnActivated()
 {
 	Super::NativeOnActivated();
@@ -321,6 +340,24 @@ void UInventoryItemMenuWidget::GatherActions(TArray<UInventoryItemAction*>& OutA
 	}
 }
 
+UCommonButtonBase* UInventoryItemMenuWidget::FindPlacedButton(const UInventoryItemAction& Action) const
+{
+	return WidgetTree && !Action.ButtonName.IsNone() ? Cast<UCommonButtonBase>(WidgetTree->FindWidget(Action.ButtonName)) : nullptr;
+}
+
+void UInventoryItemMenuWidget::ShowOnPlacedButton(const UInventoryItemAction& Action, UCommonButtonBase& Button)
+{
+	UModularButton* ModularButton = Cast<UModularButton>(&Button);
+	if (ModularButton && !Action.DisplayName.IsEmpty())
+	{
+		ModularButton->SetLabelText(Action.DisplayName);
+	}
+	if (ModularButton && Action.Icon)
+	{
+		ModularButton->SetIconTexture(Action.Icon);
+	}
+}
+
 void UInventoryItemMenuWidget::RefreshActions()
 {
 	ClearHighlight();
@@ -336,24 +373,23 @@ void UInventoryItemMenuWidget::RefreshActions()
 		const bool bAvailable = bApplies && Action->CanRunFor(Context);
 		const bool bShown = bAvailable || (bApplies && Action->WhenUnavailable == EInventoryActionUnavailable::ShowDisabled);
 
-		UCommonButtonBase* Button = nullptr;
-		if (!Action->ButtonName.IsNone())
+		UCommonButtonBase* Button = FindPlacedButton(*Action);
+		if (Button)
 		{
-			Button = WidgetTree ? Cast<UCommonButtonBase>(WidgetTree->FindWidget(Action->ButtonName)) : nullptr;
-			if (Button)
-			{
-				Button->SetVisibility(bShown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-			}
-			else if (bShown)
-			{
-				UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s: no button named %s for the action %s."),
-					*GetPathNameSafe(this), *Action->ButtonName.ToString(), *GetNameSafe(Action));
-			}
+			Button->SetVisibility(bShown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		}
+		else if (bShown && !Action->ButtonName.IsNone())
+		{
+			UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s: no button named %s for the action %s."),
+				*GetPathNameSafe(this), *Action->ButtonName.ToString(), *GetNameSafe(Action));
 		}
 		if (!Button && bShown)
 		{
 			if (UInventoryItemActionButton* Made = ActionButtonClass && ActionPanel ? CreateWidget<UInventoryItemActionButton>(this, ActionButtonClass) : nullptr)
 			{
+				// Only what the action has shows on it. A name and a picture of its class's own are there to lay it out in the designer.
+				Made->SetLabelText(FText::GetEmpty());
+				Made->SetIconTexture(nullptr);
 				ActionPanel->AddChild(Made);
 				MadeActionButtons.Add(Made);
 				Button = Made;
@@ -374,17 +410,10 @@ void UInventoryItemMenuWidget::RefreshActions()
 		{
 			ActionButton->SetAction(Action, Action->DisplayName, bAvailable, Reason);
 		}
-		else if (UModularButton* PlacedButton = Cast<UModularButton>(Button))
+		else
 		{
-			// A placed Modular Button shows the action's name and icon when the action sets them, and the designer's otherwise.
-			if (!Action->DisplayName.IsEmpty())
-			{
-				PlacedButton->SetLabelText(Action->DisplayName);
-			}
-			if (Action->Icon)
-			{
-				PlacedButton->SetIconTexture(Action->Icon);
-			}
+			ShowOnPlacedButton(*Action, *Button);
+			Button->SetIsLocked(!bAvailable);
 		}
 		if (Action->InputAction)
 		{
@@ -400,6 +429,7 @@ void UInventoryItemMenuWidget::RefreshActions()
 		// The mouse and focus highlight it as they reach it, as they do any entry.
 		const int32 Index = ShownActions.Num();
 		Button->OnClicked().AddUObject(this, &ThisClass::HandleActionClicked, Index);
+		Button->OnLockClicked().AddUObject(this, &ThisClass::HandleActionClicked, Index);
 
 		FShownAction& Shown = ShownActions.AddDefaulted_GetRef();
 		Shown.Action = Action;
@@ -436,6 +466,7 @@ void UInventoryItemMenuWidget::ClearActionButtons()
 		if (UCommonButtonBase* Button = Shown.Button.Get())
 		{
 			Button->OnClicked().RemoveAll(this);
+			Button->OnLockClicked().RemoveAll(this);
 		}
 	}
 	ShownActions.Reset();
@@ -745,20 +776,26 @@ FReply UInventoryItemMenuWidget::NativeOnMouseButtonDoubleClick(const FGeometry&
 
 void UInventoryItemMenuWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation)
 {
-	// The press became a drag of the item it was on, so it won't be a click: the drag picks the item up, as it does without a menu. The menu
-	// closes either way, even when the item can't be picked up, as any press passed through does.
+	// The press became a drag of the item it was on: the drag picks the item up, as it does without a menu, and the menu closes. Should it turn
+	// out to be a click, it does what a click on the item does here: with this menu's own item, which it would only open again, nothing more.
+	UInventoryUISubsystem* Interaction = GetInteraction();
 	UInventoryItemWidget* ItemWidget = TakePressedItemWidget();
-	if (!ItemWidget || IsClosing())
+	if (!Interaction || !ItemWidget || IsClosing())
 	{
 		return;
 	}
 
-	if (UInventoryUISubsystem* Interaction = GetInteraction())
+	Interaction->SetHoveredItem(ItemWidget->GetItem());
+	OutOperation = ItemWidget->BeginMouseDrag(InMouseEvent, /*bMayBeClick*/ !WouldReopen(ItemWidget, Interaction->GetStyle().LeftClick));
+	if (OutOperation)
 	{
-		Interaction->SetHoveredItem(ItemWidget->GetItem());
+		CloseMenuNow();
+		return;
 	}
-	OutOperation = ItemWidget->BeginMouseDrag(InMouseEvent);
-	CloseMenuNow();
+
+	// An item that can't be picked up starts no drag, so the press goes on, and closes the menu as it's let go.
+	PressedItemWidget = ItemWidget;
+	PressedItem = ItemWidget->GetItem();
 }
 
 UInventoryItemWidget* UInventoryItemMenuWidget::FindItemWidgetUnder(const FVector2D& ScreenPosition) const

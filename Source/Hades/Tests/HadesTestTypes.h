@@ -6,7 +6,6 @@
 
 #include "Hades/Condition/HadesConditionComponent.h"
 #include "Hades/UI/HUD/HadesHUDLayout.h"
-#include "Hades/UI/Inventory/HadesQuickSlotWidget.h"
 
 #include "InputAction.h"
 #include "Messages/ModularMessageFeed.h"
@@ -71,17 +70,6 @@ public:
 		PauseInputAction = CreateDefaultSubobject<UInputAction>(TEXT("Pause"));
 		InventoryInputAction = CreateDefaultSubobject<UInputAction>(TEXT("Inventory"));
 	}
-};
-
-
-/** A quick slot on the HUD that refuses an item when it's asked to. */
-UCLASS(NotBlueprintable, HideDropdown)
-class UHadesTestQuickSlot : public UHadesQuickSlotWidget
-{
-	GENERATED_BODY()
-
-public:
-	void Refuse() { NativeOnAssignRefused(FInventoryItemHandle()); }
 };
 
 

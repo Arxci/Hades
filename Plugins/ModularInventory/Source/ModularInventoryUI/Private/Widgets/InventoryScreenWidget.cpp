@@ -44,7 +44,7 @@
 #include "Widgets/InventoryItemMenuWidget.h"
 #include "Widgets/InventoryItemWidget.h"
 #include "Widgets/InventoryListWidget.h"
-#include "Widgets/InventoryShortcutWidget.h"
+#include "Widgets/InventoryShortcutButton.h"
 #include "Widgets/InventorySlotWidget.h"
 #include "Widgets/ModularPageSwitcher.h"
 #include "Widgets/ModularTabListWidget.h"
@@ -967,7 +967,7 @@ bool UInventoryScreenWidget::RightClickUnderPointer(const FPointerEvent& Press)
 			break;
 		}
 		UUserWidget* Widget = SlateWidget->GetType() == ObjectWidgetType ? StaticCastSharedRef<SObjectWidget>(SlateWidget)->GetWidgetObject() : nullptr;
-		if (UInventoryShortcutWidget* Shortcut = Cast<UInventoryShortcutWidget>(Widget))
+		if (UInventoryShortcutButton* Shortcut = Cast<UInventoryShortcutButton>(Widget))
 		{
 			if (Shortcut->RightClick())
 			{

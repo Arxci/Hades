@@ -15,7 +15,6 @@
 #include "Widgets/InventoryEquippedItemWidget.h"
 #include "Widgets/InventoryItemDetailsWidget.h"
 #include "Widgets/InventoryItemWidget.h"
-#include "Widgets/InventoryShortcutMenuWidget.h"
 #include "Widgets/InventoryShortcutWidget.h"
 #include "Widgets/InventorySlotWidget.h"
 
@@ -27,7 +26,7 @@ namespace
 	bool GivesItemToStatWidgets(const UWidget& Widget)
 	{
 		return Widget.IsA<UInventoryItemWidget>() || Widget.IsA<UInventorySlotWidget>() || Widget.IsA<UInventoryShortcutWidget>()
-			|| Widget.IsA<UInventoryShortcutMenuEntry>() || Widget.IsA<UInventoryEquippedItemWidget>() || Widget.IsA<UInventoryItemDetailsWidget>();
+			|| Widget.IsA<UInventoryEquippedItemWidget>() || Widget.IsA<UInventoryItemDetailsWidget>();
 	}
 
 	/**
@@ -521,7 +520,7 @@ void UInventoryStatWidget::WarnIfGivenNothing() const
 	Warned.Add(FObjectKey(GetClass()), &bAlreadyWarned);
 	if (!bAlreadyWarned)
 	{
-		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s lists Stats to show, but nothing has given it an item, so it shows nothing. It isn't inside an item widget, a slot, a shortcut widget, a shortcut menu's entry, an equipped item widget or a details panel, which give their item to the stat widgets in their designer. Give it one with Set Item, or with Show Item On Stat Widgets on the widget it's placed in, as that widget is constructed: an unset item will do until there's one to show."),
+		UE_LOG(LogInventory, Warning, TEXT("[Inventory UI] %s lists Stats to show, but nothing has given it an item, so it shows nothing. It isn't inside an item widget, a slot, a shortcut widget, an equipped item widget or a details panel, which give their item to the stat widgets in their designer. Give it one with Set Item, or with Show Item On Stat Widgets on the widget it's placed in, as that widget is constructed: an unset item will do until there's one to show."),
 			*GetPathNameSafe(this));
 	}
 }

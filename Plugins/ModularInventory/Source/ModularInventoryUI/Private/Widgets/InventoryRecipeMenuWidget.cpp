@@ -88,14 +88,6 @@ void UInventoryRecipeIngredientWidget::SetIngredient(const FInventoryRecipeIngre
 }
 
 // Entry
-void UInventoryRecipeMenuEntry::NativeOnInitialized()
-{
-	Super::NativeOnInitialized();
-
-	// Style as the entry was made, which Modular Button keeps as its base look: the look a recipe that can be made has.
-	AvailableStyle = GetBaseStyle();
-}
-
 void UInventoryRecipeMenuEntry::NativePreConstruct()
 {
 	Super::NativePreConstruct();
@@ -115,12 +107,6 @@ void UInventoryRecipeMenuEntry::NativeOnCurrentTextStyleChanged()
 	Super::NativeOnCurrentTextStyleChanged();
 
 	ApplyNameTextStyle();
-}
-
-TSubclassOf<UCommonButtonStyle> UInventoryRecipeMenuEntry::GetHighlightStyleToShow() const
-{
-	// A recipe that can't be made now lights up in a look of its own, when it has one.
-	return !View.CanCraft() && UnavailableHighlightStyle ? UnavailableHighlightStyle : Super::GetHighlightStyleToShow();
 }
 
 void UInventoryRecipeMenuEntry::ApplyNameTextStyle()
@@ -172,8 +158,8 @@ void UInventoryRecipeMenuEntry::SetRecipe(const FInventoryRecipeView& InView)
 		RefreshIngredients();
 	}
 
-	// The look while it isn't the highlight. Modular Button shows Get Highlight Style To Show while it is, which follows whether it can be made.
-	SetBaseStyle(!View.CanCraft() && UnavailableStyle ? UnavailableStyle : AvailableStyle);
+	// Locked, it can still be the highlight and be pressed, so the menu can say why it can't be made.
+	SetIsLocked(!View.CanCraft());
 	OnRecipeChanged(View);
 }
 
@@ -438,10 +424,9 @@ void UInventoryRecipeMenuWidget::RefreshRecipes()
 		RecipePanel->AddChild(Entry);
 		Entry->SetRecipe(View);
 		const TWeakObjectPtr<UInventoryRecipeMenuEntry> WeakEntry = Entry;
-		Entry->OnClicked().AddWeakLambda(this, [this, WeakEntry]()
-		{
-			HandleRecipeEntryClicked(WeakEntry.Get());
-		});
+		const auto HandleClick = [this, WeakEntry]() { HandleRecipeEntryClicked(WeakEntry.Get()); };
+		Entry->OnClicked().AddWeakLambda(this, HandleClick);
+		Entry->OnLockClicked().AddWeakLambda(this, HandleClick);
 		RecipeEntries.Add(Entry);
 	}
 
@@ -465,6 +450,7 @@ void UInventoryRecipeMenuWidget::ClearRecipeEntries()
 				ClearHighlight();
 			}
 			Entry->OnClicked().RemoveAll(this);
+			Entry->OnLockClicked().RemoveAll(this);
 			Entry->RemoveFromParent();
 		}
 	}

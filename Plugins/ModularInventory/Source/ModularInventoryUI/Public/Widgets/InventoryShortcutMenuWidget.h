@@ -11,18 +11,15 @@
 #include "InventoryShortcutMenuWidget.generated.h"
 
 class UInputAction;
-class UInventoryItemWidget;
 class UInventoryShortcutComponent;
-class UTextBlock;
+class UInventoryShortcutWidget;
 
 
 /**
- * One shortcut slot in a shortcut menu, a Modular Button: its key, its number and name, and the item on it now. It shows the highlight as every
- * Modular Button does, with Highlight Style and a widget named Highlight, and, for an empty slot that should light differently, a widget
- * named EmptyHighlight in Highlight's place. Key Widget, Modular Button's, shows the slot's key, which follows rebinding. In the menu, that key
- * lights the entry, and Accept or a click picks it.
- * With Item Cell Size, its item is laid out on cells as in an inventory grid, so the entry is as big as the item's cells, up to Max Item Cells,
- * and one cell while the slot is empty: the same three settings an Inventory Shortcut Widget has.
+ * One shortcut slot in a shortcut menu: a Modular Button around an Inventory Shortcut Widget, which shows the slot's key, its number and name, and
+ * the item on it. The entry lights that widget while it's the highlight, beside whatever a Modular Button shows of its own, such as Highlight
+ * Style. In the menu, the key the widget shows lights the entry, and Accept or a click picks it.
+ * The menu says when its entries show their slots again, so a menu that closes stays as it was, whatever the pick changed.
  * Placed straight in a Canvas Panel, it's drawn over the entries beside it while it's the highlight, so a look that reaches past it, such as a
  * glow, isn't covered by them.
  */
@@ -33,37 +30,35 @@ class MODULARINVENTORYUI_API UInventoryShortcutMenuEntry : public UModularButton
 
 public:
 	/** Shows a slot of Shortcuts. The menu calls it for the entries it makes, and for those placed in its designer, with their own Slot Index. */
-	void SetShortcutSlot(const UInventoryShortcutComponent* Shortcuts, int32 InSlotIndex);
+	void SetShortcutSlot(UInventoryShortcutComponent* Shortcuts, int32 InSlotIndex);
 
 	int32 GetSlotIndex() const { return SlotIndex; }
 
-	/** The input action whose key the entry shows for its slot, which lights the entry in a shortcut menu. None for an entry without a Key Widget. */
+	/** The input action whose key the entry shows for its slot, which lights the entry in a shortcut menu. None for an entry that shows no key. */
 	const UInputAction* GetShownSlotAction() const;
-
-#if WITH_EDITOR
-	virtual void ValidateCompiledWidgetTree(const UWidgetTree& BlueprintWidgetTree, class IWidgetCompilerLog& CompileLog) const override;
-#endif
 
 protected:
 	//~ Begin UUserWidget Interface
+	virtual void NativeOnInitialized() override;
 	virtual void NativePreConstruct() override;
-	virtual void NativeConstruct() override;
 	//~ End UUserWidget Interface
 
 	//~ Begin UModularButton Interface
-	/** The slot's input action, whose key the player has mapped to the slot, for Key Widget. */
-	virtual const UInputAction* GetKeyWidgetInputAction() const override;
+#if WITH_EDITOR
+	virtual bool HasHighlightWidget(const UWidgetTree& BlueprintWidgetTree) const override;
+#endif
 
-	/** Highlight shows while the entry is the highlight, except on an empty slot of an entry with an Empty Highlight, which shows then. */
-	virtual bool ShouldShowHighlightWidget() const override;
-
-	/** Draws the entry over the ones beside it while it's the highlight, and shows Empty Highlight on an empty slot. */
+	/** Lights the shortcut widget, and draws the entry over the ones beside it, while it's the highlight. */
 	virtual void NativeOnHighlightChanged(bool bIsHighlighted) override;
 	//~ End UModularButton Interface
 
 	/** The slot was shown, such as to mark the slot the item is on already. Item is the slot's item now, unset while it's empty. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Shortcut Menu Entry")
 	void OnShortcutSlotShown(int32 ShownSlotIndex, FInventoryItemHandle Item);
+
+	/** Shows the slot, as it does on a HUD. */
+	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidget))
+	TObjectPtr<UInventoryShortcutWidget> ShortcutWidget;
 
 	/**
 	 * The slot this entry shows, 0 being the first, for entries placed in the shortcut menu's designer, such as the spokes of a wheel.
@@ -72,87 +67,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0"))
 	int32 SlotIndex = 0;
 
-	/** Slot Index + 1, such as a number in the slot's corner. */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> NumberText;
-
-	/** The slot's Display Name, such as Quick Use. */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> SlotNameText;
-
-	/**
-	 * The item on the slot, upright. Hidden, not collapsed, while the slot is empty, so it keeps its space. With Item Cell Size, it's laid out
-	 * on cells as in an inventory grid.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UInventoryItemWidget> ItemWidget;
-
-	/** The name of the item on the slot, or Empty Text. */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> NameText;
-
-	/**
-	 * Shown only while the slot is empty, such as a dimmed outline: the same named widget an Inventory Shortcut Widget has. It's a widget of
-	 * your own, where Empty Text is only what Name Text says meanwhile, so either works without the other, and both can be used. Collapsed
-	 * while the slot holds an item, and it never takes the pointer. Filled Marker is its opposite.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> EmptyMarker;
-
-	/**
-	 * Optional. Shown only while the slot holds an item, the opposite of Empty Marker, such as the background a filled slot has: the same
-	 * named widget an Inventory Shortcut Widget has. With one background in each, only one is ever drawn, so a fade of the menu never shows
-	 * one through the other. Collapsed while the slot is empty, and it never takes the pointer. Place it beside Empty Marker, not inside it,
-	 * and keep Item Widget outside both. Without one, nothing changes.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> FilledMarker;
-
-	/**
-	 * Optional. The lit look of an empty slot, where it should differ from a filled one's: while the entry is the highlight and its slot is
-	 * empty, this shows and Modular Button's Highlight stays hidden; on a filled slot, Highlight shows and this stays hidden. Without one,
-	 * Highlight shows for both. Hidden keeps its space, so nothing moves, and it never takes the pointer. In the designer it shows as you
-	 * left it. Empty Marker and Filled Marker say what the slot holds; Highlight and Empty Highlight say the entry is the highlight, so keep
-	 * it outside Filled Marker and Highlight. Highlight Style, if the entry has one, shows on both.
-	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Shortcut Menu Entry", meta = (BindWidgetOptional))
-	TObjectPtr<UWidget> EmptyHighlight;
-
-	/** What Name Text says while the slot is empty. For a picture or an outline instead, name a widget EmptyMarker. */
-	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry")
-	FText EmptyText;
-
-	/**
-	 * Lays Item Widget out as a grid does, on cells this size: a 2 x 1 item is two cells wide, its icon unstretched, and an empty slot is one
-	 * cell. Match the inventory grid's Cell Size. 0 leaves Item Widget at its icon's own size, for an entry of one fixed size: put it in a Scale
-	 * Box then.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0"))
-	float ItemCellSize = 0.0f;
-
-	/** Space between those cells, for items bigger than one cell. Match the inventory grid's Cell Gap. Shown while Item Cell Size is set. */
-	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0", EditCondition = "ItemCellSize > 0", EditConditionHides))
-	float ItemCellGap = 0.0f;
-
-	/**
-	 * The most cells Item Widget covers, across and down, such as 2 x 1 for an entry that's never more than two cells wide and one tall. An item
-	 * with more cells that way is drawn smaller, to fit, keeping its shape. 0 is no limit that way, so 0 x 0, the default, shows every item at
-	 * its full size. Shown while Item Cell Size is set.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Shortcut Menu Entry", meta = (ClampMin = "0", EditCondition = "ItemCellSize > 0", EditConditionHides))
-	FIntPoint MaxItemCells = FIntPoint::ZeroValue;
-
 private:
-	/** Shows Empty Highlight while the entry is the highlight and its slot is empty, and hides it otherwise. */
-	void RefreshEmptyHighlight();
-
-	/** The slot's input action, whose key Key Widget shows. It isn't the entry's own, so the key lights the entry without pressing it. */
-	UPROPERTY(Transient)
-	TObjectPtr<const UInputAction> SlotInputAction;
-
-	/** The slot shown last holds an item, which says whether Highlight or Empty Highlight lights. */
-	bool bSlotFilled = false;
-
 	/** Its ZOrder in a Canvas Panel is one higher than in the designer, while it's the highlight. */
 	bool bDrawnOnTop = false;
 };
@@ -179,8 +94,7 @@ enum class EInventoryShortcutTakenSlot : uint8
  * lay Menu Panel out in the middle of the screen, and give the root a dim full-screen backdrop.
  * Picking a slot puts the item on it, moving it from any other slot; picking the slot it's on already takes it off. A slot that holds another
  * item gives it up, or trades it for the slot the menu's item was on, as Taken Slot says.
- * The key an entry shows in its Key Widget lights the entry, as stepping there does, unless the menu uses that input action itself, such as for
- * Back.
+ * The key an entry shows for its slot lights the entry, as stepping there does, unless the menu uses that input action itself, such as for Back.
  * Its entries are made one of two ways, never both: from Slot Entry Class into Entry Panel, one per slot in order, or placed in the designer
  * anywhere inside Menu Panel but Entry Panel, each with its Slot Index, such as the spokes of a wheel. Don't put entries of your own inside
  * Entry Panel: it's emptied each time. It can list item actions too, under the slots.

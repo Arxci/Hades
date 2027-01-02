@@ -888,19 +888,9 @@ void UInventoryCellWidget::HandleHovered()
 
 void UInventoryCellWidget::HandleUnhovered()
 {
-	if (GetGrid())
+	if (!GetGrid())
 	{
-		return;
-	}
-	RefreshHighlight();
-
-	// A held item that isn't snapped, a mouse drag's without Snap Held Item, stops being aimed here as the pointer leaves, as it's drawn under the
-	// cursor instead. Not for the cursor Modular UI hides on the highlight, which the keys and a gamepad aim with.
-	const UInventoryUISubsystem* Interaction = GetInteraction();
-	const UModularUICursorSubsystem* CursorSubsystem = UModularUICursorSubsystem::Get(GetOwningLocalPlayer());
-	if (Interaction && Interaction->IsHolding() && !Interaction->IsHeldItemSnapped() && CursorSubsystem && CursorSubsystem->IsPointing())
-	{
-		StopAiming();
+		RefreshHighlight();
 	}
 }
 
